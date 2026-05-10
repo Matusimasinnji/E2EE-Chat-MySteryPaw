@@ -576,6 +576,8 @@ class SecureIdentityKeyStore implements IdentityKeyStore {
       serverDeviceId: await _storage.read(key: _serverDeviceIdKey),
     );
   }
+} // 加这一行：结束 SecureIdentityKeyStore
+
 
 class IdentityKeyManager {
   IdentityKeyManager({
