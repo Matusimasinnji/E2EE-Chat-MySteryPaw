@@ -44,10 +44,9 @@ jobs:
       - name: Build iOS app without code signing
         run: |
           set -euo pipefail
-
           cd apps/flutter_app
 
-          flutter build ios --release --config-only \
+          flutter build ios --release --no-codesign --config-only \
             --target=lib/main.dart \
             --dart-define=API_BASE_URL=https://e2ee-chat-worker-production.mingshifurry.workers.dev
 
@@ -56,13 +55,16 @@ jobs:
             -scheme Runner \
             -configuration Release \
             -sdk iphoneos \
+            -destination generic/platform=iOS \
             -derivedDataPath build/ios_xcode \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_STYLE=Manual \
             CODE_SIGN_IDENTITY="" \
             EXPANDED_CODE_SIGN_IDENTITY="" \
             DEVELOPMENT_TEAM="" \
             PROVISIONING_PROFILE_SPECIFIER="" \
+            OTHER_CODE_SIGN_FLAGS="" \
             build
 
           rm -rf build/ios/iphoneos
