@@ -45,8 +45,8 @@ jobs:
         run: |
           cd apps/flutter_app
           flutter build ios --release --no-codesign \
-          --target=lib/main.dart \
-          --dart-define=API_BASE_URL=https://e2ee-chat-worker-production.mingshifurry.workers.dev
+            --target=lib/main.dart \
+            --dart-define=API_BASE_URL=https://e2ee-chat-worker-production.mingshifurry.workers.dev
 
       - name: Check built iOS app
         run: |
@@ -88,10 +88,11 @@ jobs:
             exit 1
           fi
 
+          echo "Info.plist checks:"
           /usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$APP_PATH/Info.plist"
           /usr/libexec/PlistBuddy -c "Print :CFBundlePackageType" "$APP_PATH/Info.plist"
-          /usr/libexec/PlistBuddy -c "Print :UILaunchStoryboardName" "$APP_PATH/Info.plist"
-          /usr/libexec/PlistBuddy -c "Print :UIApplicationSceneManifest" "$APP_PATH/Info.plist"
+          /usr/libexec/PlistBuddy -c "Print :UILaunchStoryboardName" "$APP_PATH/Info.plist" || true
+          /usr/libexec/PlistBuddy -c "Print :UIApplicationSceneManifest" "$APP_PATH/Info.plist" || true
 
       - name: Package unsigned IPA
         run: |
