@@ -43,11 +43,32 @@ jobs:
 
       - name: Build iOS app without code signing
         run: |
+          set -euo pipefail
+
           cd apps/flutter_app
-          flutter build ios --release --no-codesign \
+
+          flutter build ios --release --config-only \
             --target=lib/main.dart \
             --dart-define=API_BASE_URL=https://e2ee-chat-worker-production.mingshifurry.workers.dev
 
+          xcodebuild \
+            -workspace ios/Runner.xcworkspace \
+            -scheme Runner \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build/ios_xcode \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            EXPANDED_CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            PROVISIONING_PROFILE_SPECIFIER="" \
+            build
+
+          rm -rf build/ios/iphoneos
+          mkdir -p build/ios/iphoneos
+          cp -R build/ios_xcode/Build/Products/Release-iphoneos/*.app build/ios/iphoneos/
+          
       - name: Check built iOS app
         run: |
           cd apps/flutter_app/build/ios/iphoneos
