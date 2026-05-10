@@ -54,6 +54,43 @@ class IdentityKeyMaterial {
   final String x25519PrivateKey;
 }
 
+/// Simple storage interface for testing flexibility
+abstract class SimpleSecureStorage {
+  Future<void> write({required String key, required String value});
+  Future<String?> read({required String key});
+  Future<void> delete({required String key});
+  Future<void> deleteAll();
+  Future<Map<String, String>> readAll();
+  Future<bool> containsKey({required String key});
+}
+
+/// Adapter to use FlutterSecureStorage with SimpleSecureStorage interface
+class _FlutterSecureStorageAdapter implements SimpleSecureStorage {
+  _FlutterSecureStorageAdapter(this._storage);
+
+  final FlutterSecureStorage _storage;
+
+  @override
+  Future<void> write({required String key, required String value}) =>
+      _storage.write(key: key, value: value);
+
+  @override
+  Future<String?> read({required String key}) => _storage.read(key: key);
+
+  @override
+  Future<void> delete({required String key}) => _storage.delete(key: key);
+
+  @override
+  Future<void> deleteAll() => _storage.deleteAll();
+
+  @override
+  Future<Map<String, String>> readAll() => _storage.readAll();
+
+  @override
+  Future<bool> containsKey({required String key}) =>
+      _storage.containsKey(key: key);
+}
+
 abstract class IdentityKeyStore {
   Future<IdentityKeyRecord?> read();
 
@@ -96,8 +133,14 @@ abstract class IdentityKeyStore {
 }
 
 class SecureIdentityKeyStore implements IdentityKeyStore {
-  SecureIdentityKeyStore({FlutterSecureStorage? storage, String? userId})
-      : _storage = storage ?? const FlutterSecureStorage(),
+  SecureIdentityKeyStore({
+    FlutterSecureStorage? storage,
+    SimpleSecureStorage? simpleStorage,
+    String? userId,
+  })  : _storage = simpleStorage ??
+            (storage == null
+                ? _FlutterSecureStorageAdapter(const FlutterSecureStorage())
+                : _FlutterSecureStorageAdapter(storage)),
         _userId = userId;
 
   static const ed25519PrivateKeyKey = 'e2ee.identity.ed25519.privateKey';
@@ -111,7 +154,7 @@ class SecureIdentityKeyStore implements IdentityKeyStore {
   static const keyringIndexKey = 'e2ee.keyring.index';
   static const activeKeyIdKey = 'e2ee.keyring.activeKeyId';
 
-  final FlutterSecureStorage _storage;
+  final SimpleSecureStorage _storage;
   final String? _userId;
 
   @override
@@ -301,7 +344,8 @@ class SecureIdentityKeyStore implements IdentityKeyStore {
       encryptionPublicKey: encryptionPublicKey,
       fingerprint: fingerprint,
       createdAt: createdAt,
-      serverDeviceId: await _storage.read(key: _entryKey(keyId, 'serverDeviceId')),
+      serverDeviceId:
+          await _storage.read(key: _entryKey(keyId, 'serverDeviceId')),
     );
   }
 
@@ -331,7 +375,7 @@ class SecureIdentityKeyStore implements IdentityKeyStore {
       key: _entryKey(keyId, 'createdAt'),
       value: material.record.createdAt.toString(),
     );
-    if (material.record.serverDeviceId != null && 
+    if (material.record.serverDeviceId != null &&
         material.record.serverDeviceId!.isNotEmpty) {
       await _storage.write(
         key: _entryKey(keyId, 'serverDeviceId'),
@@ -376,7 +420,8 @@ class SecureIdentityKeyStore implements IdentityKeyStore {
         unique.add(keyId);
       }
     }
-    return _storage.write(key: _getKeyringIndexKey(), value: jsonEncode(unique));
+    return _storage.write(
+        key: _getKeyringIndexKey(), value: jsonEncode(unique));
   }
 
   Future<void> _addToIndex(String keyId) async {
@@ -407,10 +452,10 @@ class SecureIdentityKeyStore implements IdentityKeyStore {
     final fingerprint = await _storage.read(key: _fingerprintKey) ??
         _fingerprintText(identityPublicKey);
     final keyId = keyIdFromFingerprint(fingerprint, createdAt);
-    
+
     // Read old global serverDeviceId if it exists
     final oldServerDeviceId = await _storage.read(key: _serverDeviceIdKey);
-    
+
     await _writeEntry(
       IdentityKeyMaterial(
         record: IdentityKeyRecord(
@@ -472,6 +517,7 @@ class SecureIdentityKeyStore implements IdentityKeyStore {
 
   /// Detects if there are legacy (non-user-isolated) keys in storage
   /// Returns the legacy key record if found, null otherwise
+  @override
   Future<IdentityKeyRecord?> detectLegacyKey() async {
     // Only check for legacy keys if we have a userId (i.e., user is logged in)
     if (_userId == null) {
@@ -490,6 +536,7 @@ class SecureIdentityKeyStore implements IdentityKeyStore {
   }
 
   /// Binds legacy key to current user (migrates to user namespace)
+  @override
   Future<void> bindLegacyKeyToUser() async {
     if (_userId == null) {
       throw StateError('Cannot bind legacy key: user not authenticated');
@@ -526,6 +573,7 @@ class SecureIdentityKeyStore implements IdentityKeyStore {
   }
 
   /// Deletes legacy key without binding
+  @override
   Future<void> deleteLegacyKeyWithoutBinding() async {
     await _deleteLegacy();
   }
@@ -576,8 +624,7 @@ class SecureIdentityKeyStore implements IdentityKeyStore {
       serverDeviceId: await _storage.read(key: _serverDeviceIdKey),
     );
   }
-} // 加这一行：结束 SecureIdentityKeyStore
-
+}
 
 class IdentityKeyManager {
   IdentityKeyManager({

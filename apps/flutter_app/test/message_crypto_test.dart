@@ -104,6 +104,15 @@ class FakeIdentityKeyStore implements IdentityKeyStore {
       x25519PrivateKey: material.x25519PrivateKey,
     );
   }
+
+  @override
+  Future<IdentityKeyRecord?> detectLegacyKey() async => null;
+
+  @override
+  Future<void> bindLegacyKeyToUser() async {}
+
+  @override
+  Future<void> deleteLegacyKeyWithoutBinding() async {}
 }
 
 DevicePublicKeys publicDevice(IdentityKeyRecord record, String deviceId) {

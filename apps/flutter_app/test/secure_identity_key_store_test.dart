@@ -1,61 +1,37 @@
 import 'package:flutter_app/security/identity_key_manager.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-/// In-memory implementation of FlutterSecureStorage for testing
-class InMemorySecureStorage implements FlutterSecureStorage {
+/// In-memory storage mock for testing (simple implementation)
+class InMemorySecureStorage implements SimpleSecureStorage {
   final _store = <String, String>{};
 
   @override
-  Future<void> write({
-    required String key,
-    required String value,
-    required Map<String, String> aOptions,
-    required Map<String, String> iOptions,
-  }) async {
+  Future<void> write({required String key, required String value}) async {
     _store[key] = value;
   }
 
   @override
-  Future<String?> read({
-    required String key,
-    required Map<String, String> aOptions,
-    required Map<String, String> iOptions,
-  }) async {
+  Future<String?> read({required String key}) async {
     return _store[key];
   }
 
   @override
-  Future<void> delete({
-    required String key,
-    required Map<String, String> aOptions,
-    required Map<String, String> iOptions,
-  }) async {
+  Future<void> delete({required String key}) async {
     _store.remove(key);
   }
 
   @override
-  Future<void> deleteAll({
-    required Map<String, String> aOptions,
-    required Map<String, String> iOptions,
-  }) async {
+  Future<void> deleteAll() async {
     _store.clear();
   }
 
   @override
-  Future<Map<String, String>> readAll({
-    required Map<String, String> aOptions,
-    required Map<String, String> iOptions,
-  }) async {
+  Future<Map<String, String>> readAll() async {
     return Map.from(_store);
   }
 
   @override
-  Future<bool> containsKey({
-    required String key,
-    required Map<String, String> aOptions,
-    required Map<String, String> iOptions,
-  }) async {
+  Future<bool> containsKey({required String key}) async {
     return _store.containsKey(key);
   }
 }
@@ -67,7 +43,7 @@ void main() {
 
       // Store A generates a key with userId 'user_a'
       final storeA =
-          SecureIdentityKeyStore(storage: storage, userId: 'user_a');
+          SecureIdentityKeyStore(simpleStorage: storage, userId: 'user_a');
       final recordA = IdentityKeyRecord(
         keyId: 'key_1',
         identityPublicKey: 'ed25519:public_a',
@@ -84,7 +60,7 @@ void main() {
 
       // Store B uses the same storage but different userId 'user_b'
       final storeB =
-          SecureIdentityKeyStore(storage: storage, userId: 'user_b');
+          SecureIdentityKeyStore(simpleStorage: storage, userId: 'user_b');
       final recordB = IdentityKeyRecord(
         keyId: 'key_2',
         identityPublicKey: 'ed25519:public_b',
@@ -112,8 +88,10 @@ void main() {
 
     test('different users have independent active key states', () async {
       final storage = InMemorySecureStorage();
-      final storeA = SecureIdentityKeyStore(storage: storage, userId: 'user_a');
-      final storeB = SecureIdentityKeyStore(storage: storage, userId: 'user_b');
+      final storeA =
+          SecureIdentityKeyStore(simpleStorage: storage, userId: 'user_a');
+      final storeB =
+          SecureIdentityKeyStore(simpleStorage: storage, userId: 'user_b');
 
       // User A has two keys, second is active
       final recordA1 = IdentityKeyRecord(
@@ -167,8 +145,10 @@ void main() {
 
     test('updating serverDeviceId only affects current user', () async {
       final storage = InMemorySecureStorage();
-      final storeA = SecureIdentityKeyStore(storage: storage, userId: 'user_a');
-      final storeB = SecureIdentityKeyStore(storage: storage, userId: 'user_b');
+      final storeA =
+          SecureIdentityKeyStore(simpleStorage: storage, userId: 'user_a');
+      final storeB =
+          SecureIdentityKeyStore(simpleStorage: storage, userId: 'user_b');
 
       final recordA = IdentityKeyRecord(
         keyId: 'key_a',
