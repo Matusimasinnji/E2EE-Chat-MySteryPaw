@@ -34,10 +34,10 @@ jobs:
           cd apps/flutter_app
           flutter clean
 
-          test -f lib/boot_test.dart
-
-          rm -rf ios
-          flutter create . --platforms=ios --org com.e2eechat
+          test -f lib/main.dart
+          test -d ios/Runner.xcodeproj
+          test -f ios/Runner/AppDelegate.swift
+          test -f ios/Runner/Info.plist
 
           flutter pub get
 
