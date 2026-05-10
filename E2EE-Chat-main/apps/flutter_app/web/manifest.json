@@ -1,0 +1,10 @@
+{
+  "name": "E2EE Chat",
+  "short_name": "E2EE Chat",
+  "start_url": ".",
+  "display": "standalone",
+  "background_color": "#fbfbfd",
+  "theme_color": "#1f6feb",
+  "description": "E2EE Chat MVP",
+  "orientation": "portrait-primary"
+}

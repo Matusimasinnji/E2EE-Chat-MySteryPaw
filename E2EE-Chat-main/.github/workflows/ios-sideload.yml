@@ -1,0 +1,141 @@
+name: Build iOS IPA for sideload
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-ios:
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install root dependencies
+        run: |
+          pnpm install
+          pnpm cf:types
+
+      - name: Prepare Flutter project
+        run: |
+          cd apps/flutter_app
+          flutter clean
+
+          test -f lib/boot_test.dart
+
+          rm -rf ios
+          flutter create . --platforms=ios --org com.e2eechat
+
+          flutter pub get
+
+      - name: Build iOS app without code signing
+        run: |
+          cd apps/flutter_app
+          flutter build ios --release --no-codesign \
+          --target=lib/main.dart \
+          --dart-define=API_BASE_URL=https://e2ee-chat-worker-production.mingshifurry.workers.dev
+
+      - name: Check built iOS app
+        run: |
+          cd apps/flutter_app/build/ios/iphoneos
+
+          echo "Build output:"
+          ls -lah
+
+          APP_PATH=$(find . -maxdepth 1 -name "*.app" -type d | head -n 1)
+
+          if [ -z "$APP_PATH" ]; then
+            echo "No .app found"
+            exit 1
+          fi
+
+          echo "Found app: $APP_PATH"
+          du -sh "$APP_PATH"
+
+          echo "App bundle files:"
+          find "$APP_PATH" -maxdepth 3 | sort | head -200
+
+          if [ ! -d "$APP_PATH/Frameworks" ]; then
+            echo "Missing Frameworks folder"
+            exit 1
+          fi
+
+          if [ ! -d "$APP_PATH/Frameworks/App.framework" ]; then
+            echo "Missing App.framework"
+            exit 1
+          fi
+
+          if [ ! -d "$APP_PATH/Frameworks/Flutter.framework" ]; then
+            echo "Missing Flutter.framework"
+            exit 1
+          fi
+
+          if [ ! -d "$APP_PATH/Frameworks/App.framework/flutter_assets" ]; then
+            echo "Missing flutter_assets"
+            exit 1
+          fi
+
+          /usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$APP_PATH/Info.plist"
+          /usr/libexec/PlistBuddy -c "Print :CFBundlePackageType" "$APP_PATH/Info.plist"
+          /usr/libexec/PlistBuddy -c "Print :UILaunchStoryboardName" "$APP_PATH/Info.plist"
+          /usr/libexec/PlistBuddy -c "Print :UIApplicationSceneManifest" "$APP_PATH/Info.plist"
+
+      - name: Package unsigned IPA
+        run: |
+          cd apps/flutter_app/build/ios/iphoneos
+          rm -rf Payload e2ee-chat-unsigned.ipa
+          mkdir Payload
+
+          APP_PATH=$(find . -maxdepth 1 -name "*.app" -type d | head -n 1)
+          APP_NAME=$(basename "$APP_PATH")
+
+          ditto "$APP_PATH" "Payload/$APP_NAME"
+
+          EXECUTABLE_NAME=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "Payload/$APP_NAME/Info.plist" 2>/dev/null || true)
+
+          if [ -z "$EXECUTABLE_NAME" ]; then
+            echo "CFBundleExecutable is missing. Trying to find executable file..."
+            EXECUTABLE_PATH=$(find "Payload/$APP_NAME" -maxdepth 1 -type f -perm -111 | head -n 1)
+
+            if [ -z "$EXECUTABLE_PATH" ]; then
+              echo "No executable file found in app bundle"
+              ls -lah "Payload/$APP_NAME"
+              exit 1
+            fi
+
+            EXECUTABLE_NAME=$(basename "$EXECUTABLE_PATH")
+            echo "Detected executable: $EXECUTABLE_NAME"
+            /usr/libexec/PlistBuddy -c "Add :CFBundleExecutable string $EXECUTABLE_NAME" "Payload/$APP_NAME/Info.plist"
+          fi
+
+          chmod +x "Payload/$APP_NAME/$EXECUTABLE_NAME"
+
+          echo "Payload size:"
+          du -sh Payload
+
+          ditto -c -k --sequesterRsrc --keepParent Payload e2ee-chat-unsigned.ipa
+
+          echo "IPA size:"
+          ls -lh e2ee-chat-unsigned.ipa
+
+          echo "IPA content:"
+          unzip -l e2ee-chat-unsigned.ipa | head -200
+
+      - name: Upload unsigned IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2ee-chat-ios-unsigned
+          path: apps/flutter_app/build/ios/iphoneos/e2ee-chat-unsigned.ipa

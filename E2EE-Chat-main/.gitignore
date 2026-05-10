@@ -1,0 +1,36 @@
+node_modules/
+.pnpm-store/
+.wrangler/
+.dev.vars
+.dev.vars.*
+.env
+.env.*
+dist/
+coverage/
+build/
+
+# Flutter
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+.pub-cache/
+.pub/
+build/
+
+# Android signing
+*.jks
+*.keystore
+key.properties
+android/key.properties
+apps/flutter_app/android/key.properties
+apps/flutter_app/android/app/*.jks
+apps/flutter_app/android/app/*.keystore
+
+# IDE
+.vscode/
+.idea/
+
+# JVM / Android crash heap dumps
+*.hprof
+java_pid*.hprof

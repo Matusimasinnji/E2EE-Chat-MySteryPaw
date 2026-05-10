@@ -1,0 +1,98 @@
+﻿{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "e2ee-chat-worker",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-05-06",
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
+
+  "vars": {
+    "APP_ENV": "local",
+    "ALLOWED_ORIGINS": "http://localhost:8081,http://127.0.0.1:8081",
+    "COOKIE_SECURE": "false",
+    "TURNSTILE_ENABLED": "false",
+    "R2_BUCKET_NAME": "e2ee-chat-attachments-dev"
+  },
+
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "e2ee-chat-local",
+      "database_id": "local-dev-placeholder",
+      "migrations_dir": "../../packages/db/migrations"
+    }
+  ],
+
+  "r2_buckets": [
+    {
+      "binding": "ATTACHMENTS_BUCKET",
+      "bucket_name": "e2ee-chat-attachments-dev"
+    }
+  ],
+
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "CHAT_ROOMS",
+        "class_name": "ChatRoom"
+      }
+    ]
+  },
+
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": [
+        "ChatRoom"
+      ]
+    }
+  ],
+
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1
+  },
+
+  "env": {
+    "production": {
+      "vars": {
+        "APP_ENV": "production",
+        "ALLOWED_ORIGINS": "https://e2ee-chat-web-6nr.pages.dev,https://e1de7f72.e2ee-chat-web-6nr.pages.dev",
+        "COOKIE_SECURE": "true",
+        "TURNSTILE_ENABLED": "false",
+        "R2_BUCKET_NAME": "e2ee-chat-attachments-production"
+      },
+
+      "observability": {
+        "enabled": true,
+        "head_sampling_rate": 1
+      },
+
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "e2ee-chat-production",
+          "database_id": "d582320b-a748-4a22-b725-8f06a9ed0991",
+          "migrations_dir": "../../packages/db/migrations"
+        }
+      ],
+
+      "r2_buckets": [
+        {
+          "binding": "ATTACHMENTS_BUCKET",
+          "bucket_name": "e2ee-chat-attachments-production"
+        }
+      ],
+
+      "durable_objects": {
+        "bindings": [
+          {
+            "name": "CHAT_ROOMS",
+            "class_name": "ChatRoom"
+          }
+        ]
+      }
+    }
+  }
+}

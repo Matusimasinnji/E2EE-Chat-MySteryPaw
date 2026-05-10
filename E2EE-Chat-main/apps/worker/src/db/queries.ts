@@ -1,0 +1,638 @@
+export type UserRow = {
+  id: string;
+  email: string;
+  display_name: string;
+  password_hash: string;
+  password_salt: string;
+  password_algorithm: string;
+  password_params_json: string;
+  created_at: number;
+  updated_at: number;
+  disabled_at: number | null;
+};
+
+export type UserPublicRow = {
+  id: string;
+  email: string;
+  display_name: string;
+};
+
+export type ActiveSessionRow = {
+  session_id: string;
+  user_id: string;
+  email: string;
+  display_name: string;
+  disabled_at: number | null;
+};
+
+export type DeviceRow = {
+  id: string;
+  user_id: string;
+  device_name: string;
+  platform: string | null;
+  public_identity_key: string | null;
+  created_at: number;
+  revoked_at: number | null;
+};
+
+export type DeviceKeyRow = {
+  id: string;
+  device_id: string;
+  user_id: string;
+  identity_public_key: string;
+  identity_algorithm: string;
+  encryption_public_key: string;
+  encryption_algorithm: string;
+  public_fingerprint: string;
+  is_active: number;
+  created_at: number;
+  revoked_at: number | null;
+};
+
+export const DEVICE_KEYS_REQUIRED_COLUMNS = [
+  "id",
+  "device_id",
+  "user_id",
+  "identity_public_key",
+  "identity_algorithm",
+  "encryption_public_key",
+  "encryption_algorithm",
+  "public_fingerprint",
+  "is_active",
+  "created_at",
+  "revoked_at"
+] as const;
+
+export type ConversationMemberKeyRow = {
+  user_id: string;
+  display_name: string;
+  key_id: string;
+  device_id: string;
+  identity_public_key: string;
+  identity_algorithm: string;
+  encryption_public_key: string;
+  encryption_algorithm: string;
+  public_fingerprint: string;
+  is_active: number;
+};
+
+export type ConversationRow = {
+  id: string;
+  title: string | null;
+  created_by_user_id: string;
+  created_at: number;
+  updated_at: number;
+  deleted_at: number | null;
+};
+
+export type MessageRow = {
+  id: string;
+  conversation_id: string;
+  client_message_id: string | null;
+  sender_user_id: string;
+  sender_device_id: string;
+  ciphertext: string;
+  nonce: string;
+  header_json: string;
+  created_at: number;
+  deleted_at: number | null;
+};
+
+export type AttachmentRow = {
+  id: string;
+  conversation_id: string;
+  uploader_user_id: string;
+  r2_object_key: string;
+  byte_size: number;
+  mime_hint: string | null;
+  completed_at: number | null;
+};
+
+export const selectUserByEmail = (db: D1Database, email: string) =>
+  db.prepare("SELECT * FROM users WHERE email = ? LIMIT 1").bind(email).first<UserRow>();
+
+export const selectUserById = (db: D1Database, userId: string) =>
+  db.prepare("SELECT * FROM users WHERE id = ? LIMIT 1").bind(userId).first<UserRow>();
+
+export const searchUsersByEmail = (
+  db: D1Database,
+  emailQuery: string,
+  requesterUserId: string,
+  limit: number
+) =>
+  db
+    .prepare(
+      `SELECT id, email, display_name
+      FROM users
+      WHERE email LIKE ?
+        AND id != ?
+        AND disabled_at IS NULL
+      ORDER BY email ASC
+      LIMIT ?`
+    )
+    .bind(`%${emailQuery}%`, requesterUserId, limit)
+    .all<UserPublicRow>();
+
+export const insertUser = (
+  db: D1Database,
+  user: {
+    id: string;
+    email: string;
+    displayName: string;
+    passwordHash: string;
+    passwordSalt: string;
+    passwordAlgorithm: string;
+    passwordParamsJson: string;
+    createdAt: number;
+    updatedAt: number;
+  }
+) =>
+  db
+    .prepare(
+      `INSERT INTO users (
+        id, email, display_name, password_hash, password_salt,
+        password_algorithm, password_params_json, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    )
+    .bind(
+      user.id,
+      user.email,
+      user.displayName,
+      user.passwordHash,
+      user.passwordSalt,
+      user.passwordAlgorithm,
+      user.passwordParamsJson,
+      user.createdAt,
+      user.updatedAt
+    )
+    .run();
+
+export const insertSession = (
+  db: D1Database,
+  session: {
+    id: string;
+    userId: string;
+    tokenHash: string;
+    userAgentHash: string | null;
+    ipHash: string | null;
+    createdAt: number;
+    expiresAt: number;
+  }
+) =>
+  db
+    .prepare(
+      `INSERT INTO sessions (
+        id, user_id, token_hash, user_agent_hash, ip_hash, created_at, expires_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?)`
+    )
+    .bind(
+      session.id,
+      session.userId,
+      session.tokenHash,
+      session.userAgentHash,
+      session.ipHash,
+      session.createdAt,
+      session.expiresAt
+    )
+    .run();
+
+export const selectActiveSessionByTokenHash = (db: D1Database, tokenHash: string, now: number) =>
+  db
+    .prepare(
+      `SELECT
+        sessions.id AS session_id,
+        sessions.user_id AS user_id,
+        users.email AS email,
+        users.display_name AS display_name,
+        users.disabled_at AS disabled_at
+      FROM sessions
+      INNER JOIN users ON users.id = sessions.user_id
+      WHERE sessions.token_hash = ?
+        AND sessions.expires_at > ?
+        AND sessions.revoked_at IS NULL
+      LIMIT 1`
+    )
+    .bind(tokenHash, now)
+    .first<ActiveSessionRow>();
+
+export const revokeSession = (db: D1Database, sessionId: string, revokedAt: number) =>
+  db
+    .prepare("UPDATE sessions SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL")
+    .bind(revokedAt, sessionId)
+    .run();
+
+export const insertDevice = (
+  db: D1Database,
+  device: {
+    id: string;
+    userId: string;
+    deviceName: string;
+    platform: string | null;
+    publicIdentityKey: string | null;
+    createdAt: number;
+  }
+) =>
+  db
+    .prepare(
+      `INSERT INTO devices (
+        id, user_id, device_name, platform, public_identity_key, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?)`
+    )
+    .bind(
+      device.id,
+      device.userId,
+      device.deviceName,
+      device.platform,
+      device.publicIdentityKey,
+      device.createdAt
+    )
+    .run();
+
+export const insertIdentityKey = (
+  db: D1Database,
+  identityKey: {
+    id: string;
+    userId: string;
+    deviceId: string;
+    publicKey: string;
+    createdAt: number;
+  }
+) =>
+  db
+    .prepare(
+      `INSERT INTO identity_keys (id, user_id, device_id, public_key, created_at)
+      VALUES (?, ?, ?, ?, ?)`
+    )
+    .bind(
+      identityKey.id,
+      identityKey.userId,
+      identityKey.deviceId,
+      identityKey.publicKey,
+      identityKey.createdAt
+    )
+    .run();
+
+export const listDevicesByUserId = (db: D1Database, userId: string) =>
+  db
+    .prepare(
+      `SELECT * FROM devices
+      WHERE user_id = ? AND revoked_at IS NULL
+      ORDER BY created_at DESC`
+    )
+    .bind(userId)
+    .all<DeviceRow>();
+
+export const selectDeviceForUser = (db: D1Database, deviceId: string, userId: string) =>
+  db
+    .prepare(
+      `SELECT * FROM devices
+      WHERE id = ? AND user_id = ? AND revoked_at IS NULL
+      LIMIT 1`
+    )
+    .bind(deviceId, userId)
+    .first<DeviceRow>();
+
+export const selectDeviceKeyForUser = (db: D1Database, keyId: string, userId: string) =>
+  db
+    .prepare(
+      `SELECT * FROM device_keys
+      WHERE id = ? AND user_id = ?
+      LIMIT 1`
+    )
+    .bind(keyId, userId)
+    .first<DeviceKeyRow>();
+
+export const insertPrekey = (
+  db: D1Database,
+  prekey: { id: string; userId: string; deviceId: string; publicKey: string; createdAt: number }
+) =>
+  db
+    .prepare(
+      `INSERT INTO prekeys (id, user_id, device_id, public_key, created_at)
+      VALUES (?, ?, ?, ?, ?)`
+    )
+    .bind(prekey.id, prekey.userId, prekey.deviceId, prekey.publicKey, prekey.createdAt)
+    .run();
+
+export const selectPrekeysForUser = (db: D1Database, userId: string) =>
+  db
+    .prepare(
+      `SELECT id, user_id, device_id, public_key, used_at, created_at
+      FROM prekeys
+      WHERE user_id = ? AND used_at IS NULL
+      ORDER BY created_at ASC
+      LIMIT 100`
+    )
+    .bind(userId)
+    .all<{
+      id: string;
+      user_id: string;
+      device_id: string;
+      public_key: string;
+      used_at: number | null;
+      created_at: number;
+    }>();
+
+export const deactivateActiveDeviceKeys = (db: D1Database, deviceId: string, revokedAt: number) =>
+  db
+    .prepare(
+      `UPDATE device_keys
+      SET is_active = 0, revoked_at = ?
+      WHERE device_id = ?
+        AND is_active = 1
+        AND revoked_at IS NULL`
+    )
+    .bind(revokedAt, deviceId)
+    .run();
+
+export const insertDeviceKeyVersion = (
+  db: D1Database,
+  keys: {
+    id: string;
+    deviceId: string;
+    userId: string;
+    identityPublicKey: string;
+    identityAlgorithm: string;
+    encryptionPublicKey: string;
+    encryptionAlgorithm: string;
+    publicFingerprint: string;
+    createdAt: number;
+  }
+) =>
+  db
+    .prepare(
+      `INSERT INTO device_keys (
+        id, device_id, user_id, identity_public_key, identity_algorithm,
+        encryption_public_key, encryption_algorithm, public_fingerprint,
+        is_active, created_at, revoked_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, NULL)`
+    )
+    .bind(
+      keys.id,
+      keys.deviceId,
+      keys.userId,
+      keys.identityPublicKey,
+      keys.identityAlgorithm,
+      keys.encryptionPublicKey,
+      keys.encryptionAlgorithm,
+      keys.publicFingerprint,
+      keys.createdAt
+    )
+    .run();
+
+export const activateDeviceKeyVersion = (
+  db: D1Database,
+  key: {
+    id: string;
+    deviceId: string;
+    userId: string;
+    identityPublicKey: string;
+    encryptionPublicKey: string;
+  }
+) =>
+  db
+    .prepare(
+      `UPDATE device_keys
+      SET is_active = 1, revoked_at = NULL
+      WHERE id = ?
+        AND device_id = ?
+        AND user_id = ?
+        AND identity_public_key = ?
+        AND encryption_public_key = ?`
+    )
+    .bind(key.id, key.deviceId, key.userId, key.identityPublicKey, key.encryptionPublicKey)
+    .run();
+
+export const listMemberDeviceKeysForConversation = (db: D1Database, conversationId: string) =>
+  db
+    .prepare(
+      `SELECT
+        users.id AS user_id,
+        users.display_name AS display_name,
+        device_keys.id AS key_id,
+        devices.id AS device_id,
+        device_keys.identity_public_key AS identity_public_key,
+        device_keys.identity_algorithm AS identity_algorithm,
+        device_keys.encryption_public_key AS encryption_public_key,
+        device_keys.encryption_algorithm AS encryption_algorithm,
+        device_keys.public_fingerprint AS public_fingerprint,
+        device_keys.is_active AS is_active
+      FROM conversation_members
+      INNER JOIN users ON users.id = conversation_members.user_id
+      INNER JOIN devices ON devices.user_id = users.id AND devices.revoked_at IS NULL
+      INNER JOIN device_keys ON device_keys.device_id = devices.id
+      WHERE conversation_members.conversation_id = ?
+        AND conversation_members.removed_at IS NULL
+        AND users.disabled_at IS NULL
+        AND device_keys.is_active = 1
+        AND device_keys.revoked_at IS NULL
+      ORDER BY users.display_name ASC, devices.created_at ASC`
+    )
+    .bind(conversationId)
+    .all<ConversationMemberKeyRow>();
+
+export const insertConversation = (db: D1Database, conversation: ConversationRow) =>
+  db
+    .prepare(
+      `INSERT INTO conversations (
+        id, title, created_by_user_id, created_at, updated_at, deleted_at
+      ) VALUES (?, ?, ?, ?, ?, ?)`
+    )
+    .bind(
+      conversation.id,
+      conversation.title,
+      conversation.created_by_user_id,
+      conversation.created_at,
+      conversation.updated_at,
+      conversation.deleted_at
+    )
+    .run();
+
+export const insertConversationMember = (
+  db: D1Database,
+  member: { conversationId: string; userId: string; role: string; createdAt: number }
+) =>
+  db
+    .prepare(
+      `INSERT OR IGNORE INTO conversation_members (
+        conversation_id, user_id, role, created_at
+      ) VALUES (?, ?, ?, ?)`
+    )
+    .bind(member.conversationId, member.userId, member.role, member.createdAt)
+    .run();
+
+export const selectConversationForUser = (db: D1Database, conversationId: string, userId: string) =>
+  db
+    .prepare(
+      `SELECT conversations.*
+      FROM conversations
+      INNER JOIN conversation_members ON conversation_members.conversation_id = conversations.id
+      WHERE conversations.id = ?
+        AND conversation_members.user_id = ?
+        AND conversation_members.removed_at IS NULL
+        AND conversations.deleted_at IS NULL
+      LIMIT 1`
+    )
+    .bind(conversationId, userId)
+    .first<ConversationRow>();
+
+export const listConversationsForUser = (db: D1Database, userId: string, limit: number) =>
+  db
+    .prepare(
+      `SELECT conversations.*
+      FROM conversations
+      INNER JOIN conversation_members ON conversation_members.conversation_id = conversations.id
+      WHERE conversation_members.user_id = ?
+        AND conversation_members.removed_at IS NULL
+        AND conversations.deleted_at IS NULL
+      ORDER BY conversations.updated_at DESC
+      LIMIT ?`
+    )
+    .bind(userId, limit)
+    .all<ConversationRow>();
+
+export const listSyncConversationsForUser = (
+  db: D1Database,
+  userId: string,
+  since: number,
+  limit: number
+) =>
+  db
+    .prepare(
+      `SELECT conversations.*
+      FROM conversations
+      INNER JOIN conversation_members ON conversation_members.conversation_id = conversations.id
+      WHERE conversation_members.user_id = ?
+        AND conversation_members.removed_at IS NULL
+        AND conversations.deleted_at IS NULL
+        AND conversations.updated_at > ?
+      ORDER BY conversations.updated_at DESC
+      LIMIT ?`
+    )
+    .bind(userId, since, limit)
+    .all<ConversationRow>();
+
+export const insertMessage = (db: D1Database, message: MessageRow) =>
+  db
+    .prepare(
+      `INSERT INTO messages (
+        id, conversation_id, client_message_id, sender_user_id, sender_device_id,
+        ciphertext, nonce, header_json, created_at, deleted_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    )
+    .bind(
+      message.id,
+      message.conversation_id,
+      message.client_message_id,
+      message.sender_user_id,
+      message.sender_device_id,
+      message.ciphertext,
+      message.nonce,
+      message.header_json,
+      message.created_at,
+      message.deleted_at
+    )
+    .run();
+
+export const updateConversationTimestamp = (
+  db: D1Database,
+  conversationId: string,
+  updatedAt: number
+) =>
+  db
+    .prepare(
+      `UPDATE conversations
+      SET updated_at = ?
+      WHERE id = ? AND deleted_at IS NULL`
+    )
+    .bind(updatedAt, conversationId)
+    .run();
+
+export const listMessagesForConversation = (
+  db: D1Database,
+  conversationId: string,
+  limit: number
+) =>
+  db
+    .prepare(
+      `SELECT * FROM messages
+      WHERE conversation_id = ? AND deleted_at IS NULL
+      ORDER BY created_at ASC
+      LIMIT ?`
+    )
+    .bind(conversationId, limit)
+    .all<MessageRow>();
+
+export const listSyncMessagesForUser = (
+  db: D1Database,
+  userId: string,
+  since: number,
+  limit: number
+) =>
+  db
+    .prepare(
+      `SELECT messages.*
+      FROM messages
+      INNER JOIN conversation_members ON conversation_members.conversation_id = messages.conversation_id
+      INNER JOIN conversations ON conversations.id = messages.conversation_id
+      WHERE conversation_members.user_id = ?
+        AND conversation_members.removed_at IS NULL
+        AND conversations.deleted_at IS NULL
+        AND messages.deleted_at IS NULL
+        AND messages.created_at > ?
+      ORDER BY messages.created_at ASC
+      LIMIT ?`
+    )
+    .bind(userId, since, limit)
+    .all<MessageRow>();
+
+export const insertAttachment = (
+  db: D1Database,
+  attachment: AttachmentRow & { created_at: number }
+) =>
+  db
+    .prepare(
+      `INSERT INTO attachments (
+        id, conversation_id, uploader_user_id, r2_object_key, byte_size, mime_hint, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?)`
+    )
+    .bind(
+      attachment.id,
+      attachment.conversation_id,
+      attachment.uploader_user_id,
+      attachment.r2_object_key,
+      attachment.byte_size,
+      attachment.mime_hint,
+      attachment.created_at
+    )
+    .run();
+
+export const selectAttachmentForUser = (
+  db: D1Database,
+  attachmentId: string,
+  conversationId: string,
+  userId: string
+) =>
+  db
+    .prepare(
+      `SELECT * FROM attachments
+      WHERE id = ? AND conversation_id = ? AND uploader_user_id = ?
+      LIMIT 1`
+    )
+    .bind(attachmentId, conversationId, userId)
+    .first<AttachmentRow>();
+
+export const completeAttachment = (
+  db: D1Database,
+  attachmentId: string,
+  ciphertextSha256: string | null,
+  completedAt: number
+) =>
+  db
+    .prepare(
+      `UPDATE attachments
+      SET ciphertext_sha256 = ?, completed_at = ?
+      WHERE id = ? AND completed_at IS NULL`
+    )
+    .bind(ciphertextSha256, completedAt, attachmentId)
+    .run();

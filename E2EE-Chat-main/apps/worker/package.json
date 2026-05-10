@@ -1,0 +1,27 @@
+{
+  "name": "@e2ee-chat/worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev --local --port 8787",
+    "deploy": "wrangler deploy",
+    "cf:types": "wrangler types",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "db:migrate:local": "wrangler d1 execute e2ee-chat-local --local --file ../../packages/db/migrations/0001_initial.sql",
+    "db:migrate:remote": "wrangler d1 execute e2ee-chat-production --remote --file ../../packages/db/migrations/0001_initial.sql"
+  },
+  "dependencies": {
+    "@e2ee-chat/config": "workspace:*",
+    "@e2ee-chat/shared": "workspace:*",
+    "hono": "^4.7.10",
+    "zod": "^3.24.4"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.18",
+    "typescript": "^5.8.3",
+    "vitest": "^3.1.3",
+    "wrangler": "^4.15.2"
+  }
+}

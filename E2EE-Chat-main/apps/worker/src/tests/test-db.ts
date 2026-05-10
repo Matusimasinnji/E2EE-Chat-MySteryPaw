@@ -1,0 +1,463 @@
+import type {
+  ActiveSessionRow,
+  ConversationMemberKeyRow,
+  ConversationRow,
+  DeviceKeyRow,
+  DeviceRow,
+  MessageRow,
+  UserRow
+} from "../db/queries";
+
+type BoundValue = string | number | null;
+
+type SessionRecord = {
+  id: string;
+  user_id: string;
+  token_hash: string;
+  user_agent_hash: string | null;
+  ip_hash: string | null;
+  created_at: number;
+  expires_at: number;
+  revoked_at: number | null;
+};
+
+type ConversationMemberRecord = {
+  conversation_id: string;
+  user_id: string;
+  role: string;
+  created_at: number;
+  removed_at: number | null;
+};
+
+const result = <T>(results: T[]): D1Result<T> =>
+  ({
+    results,
+    success: true,
+    meta: {
+      duration: 0,
+      changes: 0,
+      last_row_id: 0,
+      changed_db: false,
+      size_after: 0,
+      rows_read: results.length,
+      rows_written: 0
+    }
+  }) as D1Result<T>;
+
+const asString = (value: BoundValue | undefined) => {
+  if (typeof value !== "string") {
+    throw new Error("Expected string value.");
+  }
+  return value;
+};
+
+const asNumber = (value: BoundValue | undefined) => {
+  if (typeof value !== "number") {
+    throw new Error("Expected number value.");
+  }
+  return value;
+};
+
+const asNullableString = (value: BoundValue | undefined) => {
+  if (value === null || typeof value === "string") {
+    return value;
+  }
+  throw new Error("Expected nullable string value.");
+};
+
+class TestStatement {
+  private values: BoundValue[] = [];
+
+  constructor(
+    private readonly db: TestD1Database,
+    private readonly sql: string
+  ) {}
+
+  bind(...values: BoundValue[]) {
+    this.values = values;
+    return this;
+  }
+
+  async first<T>(): Promise<T | null> {
+    const sql = this.sql.replace(/\s+/g, " ");
+
+    if (sql.includes("SELECT * FROM users WHERE email")) {
+      return (this.db.users.find((user) => user.email === this.values[0]) ?? null) as T | null;
+    }
+
+    if (sql.includes("FROM sessions") && sql.includes("INNER JOIN users")) {
+      const tokenHash = asString(this.values[0]);
+      const now = asNumber(this.values[1]);
+      const session = this.db.sessions.find(
+        (item) => item.token_hash === tokenHash && item.expires_at > now && item.revoked_at === null
+      );
+      if (!session) {
+        return null;
+      }
+      const user = this.db.users.find((item) => item.id === session.user_id);
+      if (!user) {
+        return null;
+      }
+      const row = {
+        session_id: session.id,
+        user_id: user.id,
+        email: user.email,
+        display_name: user.display_name,
+        disabled_at: user.disabled_at
+      } satisfies ActiveSessionRow;
+      return row as T;
+    }
+
+    if (sql.includes("SELECT * FROM devices") && sql.includes("WHERE id = ?")) {
+      return (this.db.devices.find(
+        (device) => device.id === this.values[0] && device.user_id === this.values[1]
+      ) ?? null) as T | null;
+    }
+
+    if (sql.includes("SELECT * FROM device_keys") && sql.includes("WHERE id = ?")) {
+      return (this.db.deviceKeys.find(
+        (deviceKey) => deviceKey.id === this.values[0] && deviceKey.user_id === this.values[1]
+      ) ?? null) as T | null;
+    }
+
+    if (sql.includes("SELECT conversations.*")) {
+      const conversationId = asString(this.values[0]);
+      const userId = asString(this.values[1]);
+      const member = this.db.conversationMembers.find(
+        (item) =>
+          item.conversation_id === conversationId &&
+          item.user_id === userId &&
+          item.removed_at === null
+      );
+      if (!member) {
+        return null;
+      }
+      return (this.db.conversations.find(
+        (conversation) => conversation.id === conversationId && conversation.deleted_at === null
+      ) ?? null) as T | null;
+    }
+
+    return null;
+  }
+
+  async all<T>(): Promise<D1Result<T>> {
+    const sql = this.sql.replace(/\s+/g, " ");
+
+    if (sql.includes("SELECT id, email, display_name FROM users")) {
+      const emailQuery = asString(this.values[0]).replaceAll("%", "");
+      const requesterUserId = asString(this.values[1]);
+      const limit = asNumber(this.values[2]);
+      return result(
+        this.db.users
+          .filter(
+            (user) =>
+              user.disabled_at === null &&
+              user.id !== requesterUserId &&
+              user.email.includes(emailQuery)
+          )
+          .slice(0, limit)
+          .map((user) => ({
+            id: user.id,
+            email: user.email,
+            display_name: user.display_name
+          })) as T[]
+      );
+    }
+
+    if (sql.includes("SELECT * FROM devices")) {
+      const userId = asString(this.values[0]);
+      return result(this.db.devices.filter((device) => device.user_id === userId) as T[]);
+    }
+
+    if (sql.includes("SELECT conversations.*") && sql.includes("conversations.updated_at >")) {
+      const userId = asString(this.values[0]);
+      const since = asNumber(this.values[1]);
+      const limit = asNumber(this.values[2]);
+      const rows = this.db.conversationMembers
+        .filter((member) => member.user_id === userId && member.removed_at === null)
+        .flatMap((member) => {
+          const conversation = this.db.conversations.find(
+            (item) =>
+              item.id === member.conversation_id &&
+              item.deleted_at === null &&
+              item.updated_at > since
+          );
+          return conversation ? [conversation] : [];
+        })
+        .sort((a, b) => b.updated_at - a.updated_at)
+        .slice(0, limit);
+      return result(rows as T[]);
+    }
+
+    if (sql.includes("SELECT messages.*") && sql.includes("messages.created_at >")) {
+      const userId = asString(this.values[0]);
+      const since = asNumber(this.values[1]);
+      const limit = asNumber(this.values[2]);
+      const allowedConversationIds = new Set(
+        this.db.conversationMembers
+          .filter((member) => member.user_id === userId && member.removed_at === null)
+          .map((member) => member.conversation_id)
+      );
+      const rows = this.db.messages
+        .filter((message) => {
+          const conversation = this.db.conversations.find(
+            (item) => item.id === message.conversation_id
+          );
+          return (
+            allowedConversationIds.has(message.conversation_id) &&
+            conversation?.deleted_at === null &&
+            message.deleted_at === null &&
+            message.created_at > since
+          );
+        })
+        .sort((a, b) => a.created_at - b.created_at)
+        .slice(0, limit);
+      return result(rows as T[]);
+    }
+
+    if (sql.includes("SELECT * FROM messages")) {
+      const conversationId = asString(this.values[0]);
+      const limit = asNumber(this.values[1]);
+      return result(
+        this.db.messages
+          .filter(
+            (message) => message.conversation_id === conversationId && message.deleted_at === null
+          )
+          .sort((a, b) => a.created_at - b.created_at)
+          .slice(0, limit) as T[]
+      );
+    }
+
+    if (sql.includes("SELECT users.id AS user_id")) {
+      const conversationId = asString(this.values[0]);
+      const rows = this.db.conversationMembers
+        .filter((member) => member.conversation_id === conversationId && member.removed_at === null)
+        .flatMap((member) => {
+          const user = this.db.users.find(
+            (item) => item.id === member.user_id && item.disabled_at === null
+          );
+          if (!user) {
+            return [];
+          }
+
+          return this.db.devices
+            .filter((device) => device.user_id === user.id && device.revoked_at === null)
+            .flatMap((device) => {
+              const deviceKey = this.db.deviceKeys.find(
+                (item) =>
+                  item.device_id === device.id && item.is_active === 1 && item.revoked_at === null
+              );
+              if (!deviceKey) {
+                return [];
+              }
+              return [
+                {
+                  user_id: user.id,
+                  display_name: user.display_name,
+                  key_id: deviceKey.id,
+                  device_id: device.id,
+                  identity_public_key: deviceKey.identity_public_key,
+                  identity_algorithm: deviceKey.identity_algorithm,
+                  encryption_public_key: deviceKey.encryption_public_key,
+                  encryption_algorithm: deviceKey.encryption_algorithm,
+                  public_fingerprint: deviceKey.public_fingerprint,
+                  is_active: deviceKey.is_active
+                } satisfies ConversationMemberKeyRow
+              ];
+            });
+        });
+      return result(rows as T[]);
+    }
+
+    return result<T>([]);
+  }
+
+  async run(): Promise<D1Result<never>> {
+    const sql = this.sql.replace(/\s+/g, " ");
+
+    if (sql.includes("INSERT INTO users")) {
+      this.db.users.push({
+        id: asString(this.values[0]),
+        email: asString(this.values[1]),
+        display_name: asString(this.values[2]),
+        password_hash: asString(this.values[3]),
+        password_salt: asString(this.values[4]),
+        password_algorithm: asString(this.values[5]),
+        password_params_json: asString(this.values[6]),
+        created_at: asNumber(this.values[7]),
+        updated_at: asNumber(this.values[8]),
+        disabled_at: null
+      });
+    }
+
+    if (sql.includes("INSERT INTO sessions")) {
+      this.db.sessions.push({
+        id: asString(this.values[0]),
+        user_id: asString(this.values[1]),
+        token_hash: asString(this.values[2]),
+        user_agent_hash: asNullableString(this.values[3]),
+        ip_hash: asNullableString(this.values[4]),
+        created_at: asNumber(this.values[5]),
+        expires_at: asNumber(this.values[6]),
+        revoked_at: null
+      });
+    }
+
+    if (sql.includes("INSERT INTO devices")) {
+      this.db.devices.push({
+        id: asString(this.values[0]),
+        user_id: asString(this.values[1]),
+        device_name: asString(this.values[2]),
+        platform: asNullableString(this.values[3]),
+        public_identity_key: asNullableString(this.values[4]),
+        created_at: asNumber(this.values[5]),
+        revoked_at: null
+      });
+    }
+
+    if (sql.includes("INSERT INTO device_keys")) {
+      const next = {
+        id: asString(this.values[0]),
+        device_id: asString(this.values[1]),
+        user_id: asString(this.values[2]),
+        identity_public_key: asString(this.values[3]),
+        identity_algorithm: asString(this.values[4]),
+        encryption_public_key: asString(this.values[5]),
+        encryption_algorithm: asString(this.values[6]),
+        public_fingerprint: asString(this.values[7]),
+        is_active: 1,
+        created_at: asNumber(this.values[8]),
+        revoked_at: null
+      } satisfies DeviceKeyRow;
+      this.db.deviceKeys.push(next);
+    }
+
+    if (sql.includes("INSERT INTO conversations")) {
+      this.db.conversations.push({
+        id: asString(this.values[0]),
+        title: asNullableString(this.values[1]),
+        created_by_user_id: asString(this.values[2]),
+        created_at: asNumber(this.values[3]),
+        updated_at: asNumber(this.values[4]),
+        deleted_at: this.values[5] === null ? null : asNumber(this.values[5])
+      });
+    }
+
+    if (sql.includes("INSERT OR IGNORE INTO conversation_members")) {
+      const conversationId = asString(this.values[0]);
+      const userId = asString(this.values[1]);
+      const exists = this.db.conversationMembers.some(
+        (item) => item.conversation_id === conversationId && item.user_id === userId
+      );
+      if (!exists) {
+        this.db.conversationMembers.push({
+          conversation_id: conversationId,
+          user_id: userId,
+          role: asString(this.values[2]),
+          created_at: asNumber(this.values[3]),
+          removed_at: null
+        });
+      }
+    }
+
+    if (sql.includes("INSERT INTO messages")) {
+      this.db.messages.push({
+        id: asString(this.values[0]),
+        conversation_id: asString(this.values[1]),
+        client_message_id: asNullableString(this.values[2]),
+        sender_user_id: asString(this.values[3]),
+        sender_device_id: asString(this.values[4]),
+        ciphertext: asString(this.values[5]),
+        nonce: asString(this.values[6]),
+        header_json: asString(this.values[7]),
+        created_at: asNumber(this.values[8]),
+        deleted_at: this.values[9] === null ? null : asNumber(this.values[9])
+      });
+    }
+
+    if (sql.includes("UPDATE conversations SET updated_at")) {
+      const updatedAt = asNumber(this.values[0]);
+      const conversationId = asString(this.values[1]);
+      const conversation = this.db.conversations.find((item) => item.id === conversationId);
+      if (conversation && conversation.deleted_at === null) {
+        conversation.updated_at = updatedAt;
+      }
+    }
+
+    if (sql.includes("UPDATE sessions SET revoked_at")) {
+      const revokedAt = asNumber(this.values[0]);
+      const sessionId = asString(this.values[1]);
+      const session = this.db.sessions.find((item) => item.id === sessionId);
+      if (session) {
+        session.revoked_at = revokedAt;
+      }
+    }
+
+    if (sql.includes("UPDATE device_keys SET is_active = 0")) {
+      const revokedAt = asNumber(this.values[0]);
+      const deviceId = asString(this.values[1]);
+      for (const deviceKey of this.db.deviceKeys) {
+        if (
+          deviceKey.device_id === deviceId &&
+          deviceKey.is_active === 1 &&
+          deviceKey.revoked_at === null
+        ) {
+          deviceKey.is_active = 0;
+          deviceKey.revoked_at = revokedAt;
+        }
+      }
+    }
+
+    if (sql.includes("UPDATE device_keys SET is_active = 1")) {
+      const keyId = asString(this.values[0]);
+      const deviceId = asString(this.values[1]);
+      const userId = asString(this.values[2]);
+      const identityPublicKey = asString(this.values[3]);
+      const encryptionPublicKey = asString(this.values[4]);
+      const deviceKey = this.db.deviceKeys.find(
+        (item) =>
+          item.id === keyId &&
+          item.device_id === deviceId &&
+          item.user_id === userId &&
+          item.identity_public_key === identityPublicKey &&
+          item.encryption_public_key === encryptionPublicKey
+      );
+      if (deviceKey) {
+        deviceKey.is_active = 1;
+        deviceKey.revoked_at = null;
+      }
+    }
+
+    return result<never>([]);
+  }
+}
+
+export class TestD1Database {
+  readonly users: UserRow[] = [];
+  readonly sessions: SessionRecord[] = [];
+  readonly devices: DeviceRow[] = [];
+  readonly deviceKeys: DeviceKeyRow[] = [];
+  readonly conversations: ConversationRow[] = [];
+  readonly conversationMembers: ConversationMemberRecord[] = [];
+  readonly messages: MessageRow[] = [];
+
+  prepare(sql: string) {
+    return new TestStatement(this, sql);
+  }
+
+  asBinding(): D1Database {
+    return { prepare: (sql: string) => this.prepare(sql) } as unknown as D1Database;
+  }
+}
+
+export const createTestEnv = (db: TestD1Database) => ({
+  DB: db.asBinding(),
+  ATTACHMENTS_BUCKET: {} as R2Bucket,
+  CHAT_ROOMS: {} as DurableObjectNamespace,
+  APP_ENV: "test",
+  ALLOWED_ORIGINS: "http://localhost:8081,http://127.0.0.1:8081",
+  COOKIE_SECURE: "false",
+  TURNSTILE_ENABLED: "false",
+  R2_BUCKET_NAME: "test-bucket",
+  SESSION_TOKEN_SECRET: "test-session-secret-that-is-long-enough"
+});
