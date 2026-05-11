@@ -40,6 +40,16 @@ jobs:
           test -f ios/Runner/Info.plist
 
           flutter pub get
+          flutter precache --ios
+
+          cd ios
+          pod install --repo-update
+
+          if ! grep -q "Pods/Pods.xcodeproj" Runner.xcworkspace/contents.xcworkspacedata; then
+            echo "Pods workspace reference is missing after pod install"
+            cat Runner.xcworkspace/contents.xcworkspacedata
+            exit 1
+          fi
 
       - name: Build iOS app without code signing
         run: |
