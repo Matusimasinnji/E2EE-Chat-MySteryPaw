@@ -23,6 +23,11 @@ dependencies:
   path: ^1.9.1
   path_provider: ^2.1.5
   file_picker: ^10.1.2
+  qr_flutter: ^4.1.0
+  qr: ^3.0.1
+  mobile_scanner: ^5.0.0
+  image_picker: ^1.1.2
+  share_plus: ^11.0.0
 
 dev_dependencies:
   flutter_test:

@@ -1,0 +1,73 @@
+﻿2026-05-11T00:32:11.4108160Z ##[group]Run actions/checkout@v4
+2026-05-11T00:32:11.4108700Z with:
+2026-05-11T00:32:11.4109020Z   repository: Matusimasinnji/E2EE-Chat-2605101739
+2026-05-11T00:32:11.4109650Z   token: ***
+2026-05-11T00:32:11.4109900Z   ssh-strict: true
+2026-05-11T00:32:11.4110170Z   ssh-user: git
+2026-05-11T00:32:11.4110450Z   persist-credentials: true
+2026-05-11T00:32:11.4110770Z   clean: true
+2026-05-11T00:32:11.4111050Z   sparse-checkout-cone-mode: true
+2026-05-11T00:32:11.4111410Z   fetch-depth: 1
+2026-05-11T00:32:11.4111710Z   fetch-tags: false
+2026-05-11T00:32:11.4111980Z   show-progress: true
+2026-05-11T00:32:11.4112270Z   lfs: false
+2026-05-11T00:32:11.4112520Z   submodules: false
+2026-05-11T00:32:11.4112810Z   set-safe-directory: true
+2026-05-11T00:32:11.4113220Z ##[endgroup]
+2026-05-11T00:32:11.6744660Z Syncing repository: Matusimasinnji/E2EE-Chat-2605101739
+2026-05-11T00:32:11.6746390Z ##[group]Getting Git version info
+2026-05-11T00:32:11.6747230Z Working directory is '/Users/runner/work/E2EE-Chat-2605101739/E2EE-Chat-2605101739'
+2026-05-11T00:32:11.6748950Z [command]/opt/homebrew/bin/git version
+2026-05-11T00:32:11.7260960Z git version 2.54.0
+2026-05-11T00:32:11.7285890Z ##[endgroup]
+2026-05-11T00:32:11.7291570Z Copying '/Users/runner/.gitconfig' to '/Users/runner/work/_temp/90a0f041-6896-4bd5-96f4-eae3e79c1012/.gitconfig'
+2026-05-11T00:32:11.7298260Z Temporarily overriding HOME='/Users/runner/work/_temp/90a0f041-6896-4bd5-96f4-eae3e79c1012' before making global git config changes
+2026-05-11T00:32:11.7300450Z Adding repository directory to the temporary git global config as a safe directory
+2026-05-11T00:32:11.7306200Z [command]/opt/homebrew/bin/git config --global --add safe.directory /Users/runner/work/E2EE-Chat-2605101739/E2EE-Chat-2605101739
+2026-05-11T00:32:11.7389800Z Deleting the contents of '/Users/runner/work/E2EE-Chat-2605101739/E2EE-Chat-2605101739'
+2026-05-11T00:32:11.7392580Z ##[group]Initializing the repository
+2026-05-11T00:32:11.7396180Z [command]/opt/homebrew/bin/git init /Users/runner/work/E2EE-Chat-2605101739/E2EE-Chat-2605101739
+2026-05-11T00:32:11.7551620Z hint: Using 'master' as the name for the initial branch. This default branch name
+2026-05-11T00:32:11.7553480Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+2026-05-11T00:32:11.7554960Z hint: to use in all of your new repositories, which will suppress this warning,
+2026-05-11T00:32:11.7556070Z hint: call:
+2026-05-11T00:32:11.7556930Z hint:
+2026-05-11T00:32:11.7557730Z hint: 	git config --global init.defaultBranch <name>
+2026-05-11T00:32:11.7558690Z hint:
+2026-05-11T00:32:11.7559570Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+2026-05-11T00:32:11.7560920Z hint: 'development'. The just-created branch can be renamed via this command:
+2026-05-11T00:32:11.7581980Z hint:
+2026-05-11T00:32:11.7582850Z hint: 	git branch -m <name>
+2026-05-11T00:32:11.7583590Z hint:
+2026-05-11T00:32:11.7584560Z hint: Disable this message with "git config set advice.defaultBranchName false"
+2026-05-11T00:32:11.7586230Z Initialized empty Git repository in /Users/runner/work/E2EE-Chat-2605101739/E2EE-Chat-2605101739/.git/
+2026-05-11T00:32:11.7589250Z [command]/opt/homebrew/bin/git remote add origin https://github.com/Matusimasinnji/E2EE-Chat-2605101739
+2026-05-11T00:32:11.7625860Z ##[endgroup]
+2026-05-11T00:32:11.7628710Z ##[group]Disabling automatic garbage collection
+2026-05-11T00:32:11.7630460Z [command]/opt/homebrew/bin/git config --local gc.auto 0
+2026-05-11T00:32:11.7679850Z ##[endgroup]
+2026-05-11T00:32:11.7681000Z ##[group]Setting up auth
+2026-05-11T00:32:11.7684100Z [command]/opt/homebrew/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-05-11T00:32:11.7730200Z [command]/opt/homebrew/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-05-11T00:32:11.8409760Z [command]/opt/homebrew/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-05-11T00:32:11.8456360Z [command]/opt/homebrew/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-05-11T00:32:11.9056220Z [command]/opt/homebrew/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-05-11T00:32:11.9105890Z [command]/opt/homebrew/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-05-11T00:32:11.9713740Z [command]/opt/homebrew/bin/git config --local http.https://github.com/.extraheader AUTHORIZATION: basic ***
+2026-05-11T00:32:11.9763210Z ##[endgroup]
+2026-05-11T00:32:11.9764260Z ##[group]Fetching the repository
+2026-05-11T00:32:11.9769070Z [command]/opt/homebrew/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +c77a422fefc74caa8b3f88e5fcfde9e6a4fea7be:refs/remotes/origin/main
+2026-05-11T00:32:12.8154660Z From https://github.com/Matusimasinnji/E2EE-Chat-2605101739
+2026-05-11T00:32:12.8155950Z  * [new ref]         c77a422fefc74caa8b3f88e5fcfde9e6a4fea7be -> origin/main
+2026-05-11T00:32:12.8221200Z ##[endgroup]
+2026-05-11T00:32:12.8222360Z ##[group]Determining the checkout info
+2026-05-11T00:32:12.8223630Z ##[endgroup]
+2026-05-11T00:32:12.8224700Z [command]/opt/homebrew/bin/git sparse-checkout disable
+2026-05-11T00:32:12.8288160Z [command]/opt/homebrew/bin/git config --local --unset-all extensions.worktreeConfig
+2026-05-11T00:32:12.8335170Z ##[group]Checking out the ref
+2026-05-11T00:32:12.8337170Z [command]/opt/homebrew/bin/git checkout --progress --force -B main refs/remotes/origin/main
+2026-05-11T00:32:12.8997820Z Switched to a new branch 'main'
+2026-05-11T00:32:12.9002830Z branch 'main' set up to track 'origin/main'.
+2026-05-11T00:32:12.9008680Z ##[endgroup]
+2026-05-11T00:32:12.9075110Z [command]/opt/homebrew/bin/git log -1 --format=%H
+2026-05-11T00:32:12.9124060Z c77a422fefc74caa8b3f88e5fcfde9e6a4fea7be

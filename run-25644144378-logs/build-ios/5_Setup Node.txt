@@ -1,0 +1,17 @@
+﻿2026-05-11T00:33:10.2769660Z ##[group]Run actions/setup-node@v4
+2026-05-11T00:33:10.2769860Z with:
+2026-05-11T00:33:10.2769990Z   node-version: 22
+2026-05-11T00:33:10.2770120Z   always-auth: false
+2026-05-11T00:33:10.2770250Z   check-latest: false
+2026-05-11T00:33:10.2770460Z   token: ***
+2026-05-11T00:33:10.2770570Z env:
+2026-05-11T00:33:10.2770780Z   FLUTTER_ROOT: /Users/runner/hostedtoolcache/flutter/stable-3.41.9-arm64/flutter
+2026-05-11T00:33:10.2771120Z   PUB_CACHE: /Users/runner/.pub-cache
+2026-05-11T00:33:10.2771350Z   PNPM_HOME: /Users/runner/setup-pnpm/node_modules/.bin
+2026-05-11T00:33:10.2771560Z ##[endgroup]
+2026-05-11T00:33:10.4188220Z Found in cache @ /Users/runner/hostedtoolcache/node/22.22.2/arm64
+2026-05-11T00:33:10.4191890Z ##[group]Environment details
+2026-05-11T00:33:10.8116380Z node: v22.22.2
+2026-05-11T00:33:10.8122760Z npm: 10.9.7
+2026-05-11T00:33:10.8123030Z yarn: 1.22.22
+2026-05-11T00:33:10.8123690Z ##[endgroup]

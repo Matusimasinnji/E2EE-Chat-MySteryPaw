@@ -2,12 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../../core/errors/app_error.dart';
 import '../../../core/platform/platform_info.dart';
 import '../../../security/identity_key_manager.dart';
 import '../../../security/key_backup_models.dart';
 import '../data/device_key_repository.dart';
+import 'key_backup_helpers.dart';
 
 class DeviceKeysPage extends ConsumerStatefulWidget {
   const DeviceKeysPage({super.key});
@@ -310,11 +312,12 @@ class _ExportKeyBackupDialogState extends State<ExportKeyBackupDialog> {
   final _fileNameController = TextEditingController();
   bool _busy = false;
   String? _error;
+  KeyBackupExport? _backup;
+  String _exportMode = 'text'; // text, file, qr
 
   @override
   void initState() {
     super.initState();
-    // Default filename with timestamp
     final now = DateTime.now();
     _fileNameController.text = 'e2ee-backup-${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}.json';
   }
@@ -351,7 +354,7 @@ class _ExportKeyBackupDialogState extends State<ExportKeyBackupDialog> {
     });
   }
 
-  Future<void> _export() async {
+  Future<void> _generateBackup() async {
     _updateValidation();
     if (!_canExport) {
       return;
@@ -360,44 +363,35 @@ class _ExportKeyBackupDialogState extends State<ExportKeyBackupDialog> {
     setState(() {
       _busy = true;
       _error = null;
+      _backup = null;
     });
+
     try {
       final backup = await widget.repository.exportEncryptedKeyBackup(
         _passwordController.text,
       );
       
-      // Warn if JSON is too large for QR code
-      if (backup.jsonText.length > 2953) {
-        if (!mounted) return;
-        final proceed = await showDialog<bool>(
-          context: context,
-          builder: (context) => AlertDialog(
-            title: const Text('备份文件过大'),
-            content: const Text('加密备份文件超过 2953 字节，无法转换为二维码。建议使用文件导出方式。'),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(context).pop(false),
-                child: const Text('返回修改'),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.of(context).pop(true),
-                child: const Text('继续导出'),
-              ),
-            ],
-          ),
-        ) ?? false;
-        if (!proceed) {
-          if (mounted) {
-            setState(() {
-              _busy = false;
-            });
-          }
-          return;
-        }
-      }
-      
       if (!mounted) return;
-      Navigator.of(context).pop(backup);
+
+      // Check if JSON is too large for QR code
+      if (backup.jsonText.length > 2953) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('加密备份文件超过 2953 字节，无法转换为二维码。建议使用文件导出方式。'),
+            duration: Duration(seconds: 4),
+          ),
+        );
+        setState(() {
+          _busy = false;
+          _backup = backup;
+          _exportMode = 'file';
+        });
+      } else {
+        setState(() {
+          _busy = false;
+          _backup = backup;
+        });
+      }
     } on AppError catch (error) {
       if (!mounted) return;
       setState(() {
@@ -419,53 +413,203 @@ class _ExportKeyBackupDialogState extends State<ExportKeyBackupDialog> {
     }
   }
 
+  Future<void> _copyToClipboard() async {
+    if (_backup == null) return;
+    await Clipboard.setData(ClipboardData(text: _backup!.jsonText));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('已复制加密备份 JSON')),
+    );
+    Navigator.of(context).pop(_backup);
+  }
+
+  Future<void> _downloadFile() async {
+    if (_backup == null) return;
+    
+    setState(() => _busy = true);
+    try {
+      await KeyBackupFileHelper.saveBackupFile(_backup!, _backup!.jsonText);
+      if (!mounted) return;
+      Navigator.of(context).pop(_backup);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = '保存文件失败：$e';
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final backup = _backup;
+
+    if (backup == null) {
+      return AlertDialog(
+        title: const Text('导出加密密钥备份'),
+        content: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: 520,
+            maxHeight: MediaQuery.sizeOf(context).height * 0.72,
+          ),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text('备份密码不会保存。任何获得备份文件和密码的人都可能恢复你的密钥。'),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _fileNameController,
+                  enabled: !_busy,
+                  decoration: const InputDecoration(
+                    labelText: '文件名（必须以 .json 结尾）',
+                  ),
+                  onChanged: (_) => _updateValidation(),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: _passwordController,
+                  enabled: !_busy,
+                  obscureText: true,
+                  decoration: const InputDecoration(labelText: '备份密码（至少 12 位）'),
+                  onChanged: (_) => _updateValidation(),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: _confirmController,
+                  enabled: !_busy,
+                  obscureText: true,
+                  decoration: const InputDecoration(labelText: '确认备份密码'),
+                  onChanged: (_) => _updateValidation(),
+                ),
+                if (_error != null) ...[
+                  const SizedBox(height: 12),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      _error!,
+                      style: TextStyle(color: Theme.of(context).colorScheme.error),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: _busy ? null : () => Navigator.of(context).pop(),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: _canExport ? _generateBackup : null,
+            child: _busy
+                ? const SizedBox.square(
+                    dimension: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Text('生成备份'),
+          ),
+        ],
+      );
+    }
+
+    // Show backup export options
     return AlertDialog(
-      title: const Text('导出加密密钥备份'),
+      title: const Text('导出成功'),
       content: ConstrainedBox(
         constraints: BoxConstraints(
-          maxWidth: 520,
+          maxWidth: 560,
           maxHeight: MediaQuery.sizeOf(context).height * 0.72,
         ),
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('备份密码不会保存。任何获得备份文件和密码的人都可能恢复你的密钥。'),
+              Text(
+                '文件：${backup.fileName}',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              const SizedBox(height: 8),
+              Text(
+                '指纹：${backup.publicFingerprint}',
+                style: Theme.of(context).textTheme.labelMedium,
+              ),
+              const SizedBox(height: 16),
+              Text(
+                '选择导出方式：',
+                style: Theme.of(context).textTheme.labelLarge,
+              ),
               const SizedBox(height: 12),
-              TextField(
-                controller: _fileNameController,
-                enabled: !_busy,
-                decoration: const InputDecoration(
-                  labelText: '文件名（必须以 .json 结尾）',
+              // Option 1: Copy JSON
+              _buildExportOption(
+                context,
+                title: '复制 JSON',
+                subtitle: '复制加密备份文本到剪贴板',
+                icon: Icons.copy,
+                onTap: () => setState(() => _exportMode = 'text'),
+                isSelected: _exportMode == 'text',
+              ),
+              const SizedBox(height: 8),
+              // Option 2: Save file
+              if (!PlatformInfo.isWeb)
+                _buildExportOption(
+                  context,
+                  title: '保存文件',
+                  subtitle: '保存为 JSON 文件到设备',
+                  icon: Icons.save_alt,
+                  onTap: () => setState(() => _exportMode = 'file'),
+                  isSelected: _exportMode == 'file',
                 ),
-                onChanged: (_) => _updateValidation(),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: _passwordController,
-                enabled: !_busy,
-                obscureText: true,
-                decoration: const InputDecoration(labelText: '备份密码（至少 12 位）'),
-                onChanged: (_) => _updateValidation(),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: _confirmController,
-                enabled: !_busy,
-                obscureText: true,
-                decoration: const InputDecoration(labelText: '确认备份密码'),
-                onChanged: (_) => _updateValidation(),
-              ),
-              if (_error != null) ...[
-                const SizedBox(height: 12),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    _error!,
-                    style:
-                        TextStyle(color: Theme.of(context).colorScheme.error),
+              if (!PlatformInfo.isWeb) const SizedBox(height: 8),
+              // Option 3: QR Code (if not too large)
+              if (backup.jsonText.length <= 2953)
+                _buildExportOption(
+                  context,
+                  title: '二维码',
+                  subtitle: '生成二维码便于扫描导入',
+                  icon: Icons.qr_code,
+                  onTap: () => setState(() => _exportMode = 'qr'),
+                  isSelected: _exportMode == 'qr',
+                ),
+              const SizedBox(height: 16),
+              // Preview based on selected mode
+              if (_exportMode == 'text') ...[
+                const Text('备份内容预览：'),
+                const SizedBox(height: 8),
+                Container(
+                  constraints: const BoxConstraints(maxHeight: 150),
+                  decoration: BoxDecoration(
+                    color: Theme.of(context).colorScheme.surfaceVariant,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: SingleChildScrollView(
+                    child: Padding(
+                      padding: const EdgeInsets.all(8),
+                      child: SelectableText(
+                        backup.jsonText,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ),
+                  ),
+                ),
+              ] else if (_exportMode == 'qr') ...[
+                const Text('二维码预览：'),
+                const SizedBox(height: 8),
+                Center(
+                  child: Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: QrImageView(
+                      data: backup.jsonText,
+                      version: QrVersions.auto,
+                      size: 200,
+                      errorCorrectionLevel: QrErrorCorrectLevel.H,
+                    ),
                   ),
                 ),
               ],
@@ -475,19 +619,72 @@ class _ExportKeyBackupDialogState extends State<ExportKeyBackupDialog> {
       ),
       actions: [
         TextButton(
-          onPressed: _busy ? null : () => Navigator.of(context).pop(),
+          onPressed: _busy ? null : () {
+            Navigator.of(context).pop();
+          },
           child: const Text('取消'),
         ),
-        FilledButton(
-          onPressed: _canExport ? _export : null,
-          child: _busy
-              ? const SizedBox.square(
-                  dimension: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Text('导出'),
+        FilledButton.tonalIcon(
+          onPressed: _busy ? null : _generateBackup,
+          icon: const Icon(Icons.refresh),
+          label: const Text('重新生成'),
         ),
+        if (_exportMode == 'text')
+          FilledButton.icon(
+            onPressed: _busy ? null : _copyToClipboard,
+            icon: const Icon(Icons.copy),
+            label: const Text('复制'),
+          )
+        else if (_exportMode == 'file')
+          FilledButton.icon(
+            onPressed: _busy ? null : _downloadFile,
+            icon: const Icon(Icons.save_alt),
+            label: _busy ? const Text('保存中...') : const Text('保存文件'),
+          ),
       ],
+    );
+  }
+
+  Widget _buildExportOption(
+    BuildContext context, {
+    required String title,
+    required String subtitle,
+    required IconData icon,
+    required VoidCallback onTap,
+    required bool isSelected,
+  }) {
+    return Material(
+      color: isSelected
+          ? Theme.of(context).colorScheme.primaryContainer
+          : Theme.of(context).colorScheme.surfaceVariant,
+      borderRadius: BorderRadius.circular(8),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(8),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            children: [
+              Icon(icon, color: Theme.of(context).colorScheme.primary),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title, style: Theme.of(context).textTheme.labelLarge),
+                    Text(subtitle, style: Theme.of(context).textTheme.labelSmall),
+                  ],
+                ),
+              ),
+              if (isSelected)
+                Icon(
+                  Icons.check_circle,
+                  color: Theme.of(context).colorScheme.primary,
+                ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
@@ -511,6 +708,7 @@ class _ImportKeyBackupDialogState extends State<ImportKeyBackupDialog> {
   final _passwordController = TextEditingController();
   bool _busy = false;
   String? _error;
+  String _importMode = 'text'; // text, file, qr-camera, qr-gallery
 
   @override
   void dispose() {
@@ -609,6 +807,38 @@ class _ImportKeyBackupDialogState extends State<ImportKeyBackupDialog> {
     }
   }
 
+  Future<void> _pickFile() async {
+    try {
+      final jsonText = await KeyBackupFileHelper.pickBackupJsonFile();
+      if (jsonText != null && mounted) {
+        setState(() {
+          _backupController.text = jsonText;
+          _error = null;
+        });
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _error = '读取文件失败：$e');
+    }
+  }
+
+  Future<void> _pickImageFromGallery() async {
+    try {
+      final image = await KeyBackupFileHelper.pickImageFromGallery();
+      if (image != null && mounted) {
+        setState(() => _error = null);
+        // QR code scanning from image would require image processing
+        // This is a placeholder for future enhancement
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('相册二维码识别功能开发中')),
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _error = '选择图片失败：$e');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
@@ -621,18 +851,74 @@ class _ImportKeyBackupDialogState extends State<ImportKeyBackupDialog> {
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('粘贴加密 JSON 备份文本，并输入备份密码。'),
+              const Text('选择导入方式：'),
               const SizedBox(height: 12),
-              TextField(
-                controller: _backupController,
-                enabled: !_busy,
-                minLines: 5,
-                maxLines: 8,
-                decoration: const InputDecoration(labelText: '加密备份 JSON'),
-                onChanged: (_) => _onChanged(),
+              // Import mode selector
+              _buildImportModeOption(
+                context,
+                mode: 'text',
+                title: '粘贴 JSON',
+                subtitle: '粘贴加密备份文本',
+                icon: Icons.paste,
               ),
               const SizedBox(height: 8),
+              if (!PlatformInfo.isWeb)
+                _buildImportModeOption(
+                  context,
+                  mode: 'file',
+                  title: '选择文件',
+                  subtitle: '从文件选择 JSON 备份',
+                  icon: Icons.folder_open,
+                ),
+              if (!PlatformInfo.isWeb) const SizedBox(height: 8),
+              if (!PlatformInfo.isWeb)
+                _buildImportModeOption(
+                  context,
+                  mode: 'qr-gallery',
+                  title: '相册二维码',
+                  subtitle: '从相册选择二维码图片',
+                  icon: Icons.image,
+                ),
+              const SizedBox(height: 16),
+              // Input section based on mode
+              if (_importMode == 'text') ...[
+                const Text('粘贴加密备份 JSON，并输入备份密码。'),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _backupController,
+                  enabled: !_busy,
+                  minLines: 5,
+                  maxLines: 8,
+                  decoration: const InputDecoration(labelText: '加密备份 JSON'),
+                  onChanged: (_) => _onChanged(),
+                ),
+              ] else if (_importMode == 'file') ...[
+                const Text('从文件选择 JSON 备份：'),
+                const SizedBox(height: 12),
+                FilledButton.tonalIcon(
+                  onPressed: _busy ? null : _pickFile,
+                  icon: const Icon(Icons.folder_open),
+                  label: const Text('选择文件'),
+                ),
+                if (_backupController.text.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    '已选择文件 (${_backupController.text.length} 字符)',
+                    style: Theme.of(context).textTheme.labelSmall,
+                  ),
+                ],
+              ] else if (_importMode == 'qr-gallery') ...[
+                const Text('从相册选择二维码图片：'),
+                const SizedBox(height: 12),
+                FilledButton.tonalIcon(
+                  onPressed: _busy ? null : _pickImageFromGallery,
+                  icon: const Icon(Icons.image),
+                  label: const Text('从相册选择'),
+                ),
+              ],
+              const SizedBox(height: 12),
               TextField(
                 controller: _passwordController,
                 enabled: !_busy,
@@ -670,6 +956,49 @@ class _ImportKeyBackupDialogState extends State<ImportKeyBackupDialog> {
               : const Text('导入'),
         ),
       ],
+    );
+  }
+
+  Widget _buildImportModeOption(
+    BuildContext context, {
+    required String mode,
+    required String title,
+    required String subtitle,
+    required IconData icon,
+  }) {
+    final isSelected = _importMode == mode;
+    return Material(
+      color: isSelected
+          ? Theme.of(context).colorScheme.primaryContainer
+          : Theme.of(context).colorScheme.surfaceVariant,
+      borderRadius: BorderRadius.circular(8),
+      child: InkWell(
+        onTap: _busy ? null : () => setState(() => _importMode = mode),
+        borderRadius: BorderRadius.circular(8),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            children: [
+              Icon(icon, color: Theme.of(context).colorScheme.primary),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title, style: Theme.of(context).textTheme.labelLarge),
+                    Text(subtitle, style: Theme.of(context).textTheme.labelSmall),
+                  ],
+                ),
+              ),
+              if (isSelected)
+                Icon(
+                  Icons.check_circle,
+                  color: Theme.of(context).colorScheme.primary,
+                ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

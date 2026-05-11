@@ -189,5 +189,200 @@ void main() {
       final readB = await storeB.read();
       expect(readB?.serverDeviceId, isNull);
     });
+
+    test('account switch does not leak previous account keys', () async {
+      final storage = InMemorySecureStorage();
+
+      // Account A generates a key
+      final storeA =
+          SecureIdentityKeyStore(simpleStorage: storage, userId: 'user_a');
+      final recordA = IdentityKeyRecord(
+        keyId: 'key_a',
+        identityPublicKey: 'ed25519:a',
+        encryptionPublicKey: 'x25519:a',
+        fingerprint: 'AA:BB:CC:DD:EE:FF:00:11:22:33:44:55',
+        createdAt: 1000,
+      );
+
+      await storeA.write(
+        ed25519PrivateKey: 'ed_a',
+        x25519PrivateKey: 'x_a',
+        record: recordA,
+      );
+
+      // Switch to Account B
+      final storeB =
+          SecureIdentityKeyStore(simpleStorage: storage, userId: 'user_b');
+      
+      // Account B should not see Account A's key
+      final readByB = await storeB.read();
+      expect(readByB, isNull);
+
+      // Account B generates its own key
+      final recordB = IdentityKeyRecord(
+        keyId: 'key_b',
+        identityPublicKey: 'ed25519:b',
+        encryptionPublicKey: 'x25519:b',
+        fingerprint: 'BB:CC:DD:EE:FF:00:11:22:33:44:55:66',
+        createdAt: 2000,
+      );
+
+      await storeB.write(
+        ed25519PrivateKey: 'ed_b',
+        x25519PrivateKey: 'x_b',
+        record: recordB,
+      );
+
+      // Switch back to Account A
+      final storeA2 =
+          SecureIdentityKeyStore(simpleStorage: storage, userId: 'user_a');
+      
+      // Account A should still see its own key
+      final readByA2 = await storeA2.read();
+      expect(readByA2?.keyId, 'key_a');
+      expect(readByA2?.identityPublicKey, 'ed25519:a');
+    });
+
+    test('clearServerDeviceId only affects current account', () async {
+      final storage = InMemorySecureStorage();
+      final storeA =
+          SecureIdentityKeyStore(simpleStorage: storage, userId: 'user_a');
+      final storeB =
+          SecureIdentityKeyStore(simpleStorage: storage, userId: 'user_b');
+
+      final recordA = IdentityKeyRecord(
+        keyId: 'key_a',
+        identityPublicKey: 'ed25519:a',
+        encryptionPublicKey: 'x25519:a',
+        fingerprint: 'AA:BB:CC:DD:EE:FF:00:11:22:33:44:55',
+        createdAt: 1000,
+        serverDeviceId: 'device_a_1',
+      );
+
+      final recordB = IdentityKeyRecord(
+        keyId: 'key_b',
+        identityPublicKey: 'ed25519:b',
+        encryptionPublicKey: 'x25519:b',
+        fingerprint: 'BB:CC:DD:EE:FF:00:11:22:33:44:55:66',
+        createdAt: 2000,
+        serverDeviceId: 'device_b_1',
+      );
+
+      await storeA.write(
+        ed25519PrivateKey: 'ed_a',
+        x25519PrivateKey: 'x_a',
+        record: recordA,
+      );
+
+      await storeB.write(
+        ed25519PrivateKey: 'ed_b',
+        x25519PrivateKey: 'x_b',
+        record: recordB,
+      );
+
+      // Clear deviceId for User A
+      await storeA.updateServerDeviceId('');
+
+      // Verify User A's deviceId is cleared
+      var readA = await storeA.read();
+      expect(readA?.serverDeviceId, '');
+
+      // Verify User B's deviceId is NOT affected
+      var readB = await storeB.read();
+      expect(readB?.serverDeviceId, 'device_b_1');
+    });
+
+    test('legacy key migration only happens once per user', () async {
+      final storage = InMemorySecureStorage();
+      
+      // Simulate legacy key in global storage
+      await storage.write(
+        key: 'e2ee.identity.ed25519.publicKey',
+        value: 'ed25519:legacy',
+      );
+      await storage.write(
+        key: 'e2ee.identity.x25519.publicKey',
+        value: 'x25519:legacy',
+      );
+      await storage.write(
+        key: 'e2ee.identity.ed25519.privateKey',
+        value: 'ed_private_legacy',
+      );
+      await storage.write(
+        key: 'e2ee.identity.x25519.privateKey',
+        value: 'x_private_legacy',
+      );
+      await storage.write(key: 'e2ee.identity.createdAt', value: '1000');
+
+      // User A reads and should trigger migration
+      final storeA =
+          SecureIdentityKeyStore(simpleStorage: storage, userId: 'user_a');
+      final readA = await storeA.read();
+      expect(readA, isNotNull);
+      expect(readA?.identityPublicKey, 'ed25519:legacy');
+
+      // User B should NOT see the migrated key
+      final storeB =
+          SecureIdentityKeyStore(simpleStorage: storage, userId: 'user_b');
+      final readB = await storeB.read();
+      expect(readB, isNull);
+    });
+
+    test('writeAll with keyring import replaces existing keys', () async {
+      final storage = InMemorySecureStorage();
+      final store =
+          SecureIdentityKeyStore(simpleStorage: storage, userId: 'user_a');
+
+      // Store initial key
+      final record1 = IdentityKeyRecord(
+        keyId: 'key_1',
+        identityPublicKey: 'ed25519:1',
+        encryptionPublicKey: 'x25519:1',
+        fingerprint: 'AA:BB:CC:DD:EE:FF:00:11:22:33:44:55',
+        createdAt: 1000,
+      );
+
+      await store.write(
+        ed25519PrivateKey: 'ed_1',
+        x25519PrivateKey: 'x_1',
+        record: record1,
+      );
+
+      // Import new keyring
+      final importedMaterials = [
+        IdentityKeyMaterial(
+          record: IdentityKeyRecord(
+            keyId: 'key_2',
+            identityPublicKey: 'ed25519:2',
+            encryptionPublicKey: 'x25519:2',
+            fingerprint: 'BB:CC:DD:EE:FF:00:11:22:33:44:55:66',
+            createdAt: 2000,
+          ),
+          ed25519PrivateKey: 'ed_2',
+          x25519PrivateKey: 'x_2',
+        ),
+        IdentityKeyRecord(
+          keyId: 'key_3',
+          identityPublicKey: 'ed25519:3',
+          encryptionPublicKey: 'x25519:3',
+          fingerprint: 'CC:DD:EE:FF:00:11:22:33:44:55:66:77',
+          createdAt: 3000,
+        ) as dynamic,
+      ];
+
+      await store.writeAll(
+        materials: importedMaterials
+            .whereType<IdentityKeyMaterial>()
+            .toList(growable: false),
+        activeKeyId: 'key_2',
+        replaceExisting: true,
+      );
+
+      // Verify old key is gone
+      final allKeys = await store.readAll();
+      expect(allKeys.length, 1);
+      expect(allKeys.first.keyId, 'key_2');
+    });
   });
 }
+

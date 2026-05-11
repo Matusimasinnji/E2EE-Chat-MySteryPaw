@@ -1,0 +1,135 @@
+﻿2026-05-11T00:33:19.2832890Z ##[group]Run cd apps/flutter_app
+2026-05-11T00:33:19.2833140Z [36;1mcd apps/flutter_app[0m
+2026-05-11T00:33:19.2833300Z [36;1mflutter clean[0m
+2026-05-11T00:33:19.2833450Z [36;1m[0m
+2026-05-11T00:33:19.2833570Z [36;1mtest -f lib/main.dart[0m
+2026-05-11T00:33:19.2833750Z [36;1mtest -d ios/Runner.xcodeproj[0m
+2026-05-11T00:33:19.2833960Z [36;1mtest -f ios/Runner/AppDelegate.swift[0m
+2026-05-11T00:33:19.2834170Z [36;1mtest -f ios/Runner/Info.plist[0m
+2026-05-11T00:33:19.2834340Z [36;1m[0m
+2026-05-11T00:33:19.2834460Z [36;1mflutter pub get[0m
+2026-05-11T00:33:19.2834630Z [36;1mflutter precache --ios[0m
+2026-05-11T00:33:19.2834780Z [36;1m[0m
+2026-05-11T00:33:19.2834880Z [36;1mcd ios[0m
+2026-05-11T00:33:19.2835040Z [36;1mpod install --repo-update[0m
+2026-05-11T00:33:19.2835220Z [36;1m[0m
+2026-05-11T00:33:19.2835480Z [36;1mif ! grep -q "Pods/Pods.xcodeproj" Runner.xcworkspace/contents.xcworkspacedata; then[0m
+2026-05-11T00:33:19.2835900Z [36;1m  echo "Pods workspace reference is missing after pod install"[0m
+2026-05-11T00:33:19.2836240Z [36;1m  cat Runner.xcworkspace/contents.xcworkspacedata[0m
+2026-05-11T00:33:19.2836460Z [36;1m  exit 1[0m
+2026-05-11T00:33:19.2836580Z [36;1mfi[0m
+2026-05-11T00:33:19.2865930Z shell: /bin/bash -e {0}
+2026-05-11T00:33:19.2866090Z env:
+2026-05-11T00:33:19.2866330Z   FLUTTER_ROOT: /Users/runner/hostedtoolcache/flutter/stable-3.41.9-arm64/flutter
+2026-05-11T00:33:19.2866680Z   PUB_CACHE: /Users/runner/.pub-cache
+2026-05-11T00:33:19.2866910Z   PNPM_HOME: /Users/runner/setup-pnpm/node_modules/.bin
+2026-05-11T00:33:19.2867120Z ##[endgroup]
+2026-05-11T00:33:26.6544480Z Cleaning Xcode workspace...                                         4.1s
+2026-05-11T00:33:26.9604020Z Resolving dependencies...
+2026-05-11T00:33:27.3154190Z Downloading packages...
+2026-05-11T00:33:28.9730880Z * args 2.7.0 (was 2.7.0)
+2026-05-11T00:33:28.9736170Z * async 2.13.1 (was 2.13.1)
+2026-05-11T00:33:28.9841340Z * boolean_selector 2.1.2 (was 2.1.2)
+2026-05-11T00:33:28.9958620Z * characters 1.4.1 (was 1.4.1)
+2026-05-11T00:33:29.0066680Z * clock 1.1.2 (was 1.1.2)
+2026-05-11T00:33:29.0169700Z * code_assets 1.0.0 (was 1.0.0)
+2026-05-11T00:33:29.0274680Z * collection 1.19.1 (was 1.19.1)
+2026-05-11T00:33:29.0378500Z * cookie_jar 4.0.9 (was 4.0.9)
+2026-05-11T00:33:29.0479530Z * cross_file 0.3.5+2 (was 0.3.5+2)
+2026-05-11T00:33:29.0585490Z * crypto 3.0.7 (was 3.0.7)
+2026-05-11T00:33:29.0691970Z * cryptography 2.9.0 (was 2.9.0)
+2026-05-11T00:33:29.0797290Z * cryptography_flutter 2.3.4 (was 2.3.4)
+2026-05-11T00:33:29.0797670Z * dbus 0.7.12 (was 0.7.12)
+2026-05-11T00:33:29.0905590Z * dio 5.9.2 (was 5.9.2)
+2026-05-11T00:33:29.1021810Z * dio_cookie_manager 3.4.0 (was 3.4.0)
+2026-05-11T00:33:29.1125590Z * dio_web_adapter 2.1.2 (was 2.1.2)
+2026-05-11T00:33:29.1226840Z * fake_async 1.3.3 (was 1.3.3)
+2026-05-11T00:33:29.1335080Z * ffi 2.2.0 (was 2.2.0)
+2026-05-11T00:33:29.1379390Z * file 7.0.1 (was 7.0.1)
+2026-05-11T00:33:29.1480430Z * file_picker 10.3.10 (was 10.3.10) (11.0.2 available)
+2026-05-11T00:33:29.1581470Z * flutter_lints 5.0.0 (was 5.0.0) (6.0.0 available)
+2026-05-11T00:33:29.1685050Z * flutter_plugin_android_lifecycle 2.0.34 (was 2.0.34)
+2026-05-11T00:33:29.1716170Z * flutter_riverpod 2.6.1 (was 2.6.1) (3.3.1 available)
+2026-05-11T00:33:29.1735410Z * flutter_secure_storage 9.2.4 (was 9.2.4) (10.1.0 available)
+2026-05-11T00:33:29.1747130Z * flutter_secure_storage_linux 1.2.3 (was 1.2.3) (3.0.0 available)
+2026-05-11T00:33:29.1761470Z * flutter_secure_storage_macos 3.1.3 (was 3.1.3) (4.0.0 available)
+2026-05-11T00:33:29.1764910Z * flutter_secure_storage_platform_interface 1.1.2 (was 1.1.2) (2.0.1 available)
+2026-05-11T00:33:29.1777910Z * flutter_secure_storage_web 1.2.1 (was 1.2.1) (2.1.1 available)
+2026-05-11T00:33:29.1786850Z * flutter_secure_storage_windows 3.1.2 (was 3.1.2) (4.1.0 available)
+2026-05-11T00:33:29.1796490Z * glob 2.1.3 (was 2.1.3)
+2026-05-11T00:33:29.1800110Z * go_router 14.8.1 (was 14.8.1) (17.2.3 available)
+2026-05-11T00:33:29.1804390Z * hooks 1.0.3 (was 1.0.3)
+2026-05-11T00:33:29.1810380Z * http_parser 4.1.2 (was 4.1.2)
+2026-05-11T00:33:29.1828060Z * jni 1.0.0 (was 1.0.0)
+2026-05-11T00:33:29.1830840Z * jni_flutter 1.0.1 (was 1.0.1)
+2026-05-11T00:33:29.1840110Z * js 0.6.7 (was 0.6.7) (0.7.2 available)
+2026-05-11T00:33:29.1849530Z * leak_tracker 11.0.2 (was 11.0.2)
+2026-05-11T00:33:29.1874890Z * leak_tracker_flutter_testing 3.0.10 (was 3.0.10)
+2026-05-11T00:33:29.1882500Z * leak_tracker_testing 3.0.2 (was 3.0.2)
+2026-05-11T00:33:29.1896670Z * lints 5.1.1 (was 5.1.1) (6.1.0 available)
+2026-05-11T00:33:29.1907950Z * logging 1.3.0 (was 1.3.0)
+2026-05-11T00:33:29.1910810Z * matcher 0.12.19 (was 0.12.19) (0.12.20 available)
+2026-05-11T00:33:29.1919140Z * material_color_utilities 0.13.0 (was 0.13.0)
+2026-05-11T00:33:29.1925480Z * meta 1.17.0 (was 1.17.0) (1.18.2 available)
+2026-05-11T00:33:29.1935670Z * mime 2.0.0 (was 2.0.0)
+2026-05-11T00:33:29.1944830Z * native_toolchain_c 0.17.6 (was 0.17.6) (0.18.0 available)
+2026-05-11T00:33:29.1947920Z * objective_c 9.3.0 (was 9.3.0)
+2026-05-11T00:33:29.1951530Z * package_config 2.2.0 (was 2.2.0)
+2026-05-11T00:33:29.1956050Z * path 1.9.1 (was 1.9.1)
+2026-05-11T00:33:29.1958850Z * path_provider 2.1.5 (was 2.1.5)
+2026-05-11T00:33:29.1961510Z * path_provider_android 2.3.1 (was 2.3.1)
+2026-05-11T00:33:29.1968230Z * path_provider_foundation 2.6.0 (was 2.6.0)
+2026-05-11T00:33:29.1983220Z * path_provider_linux 2.2.1 (was 2.2.1)
+2026-05-11T00:33:29.1986150Z * path_provider_platform_interface 2.1.2 (was 2.1.2)
+2026-05-11T00:33:29.1992480Z * path_provider_windows 2.3.0 (was 2.3.0)
+2026-05-11T00:33:29.1996840Z * petitparser 7.0.2 (was 7.0.2)
+2026-05-11T00:33:29.2000760Z * platform 3.1.6 (was 3.1.6)
+2026-05-11T00:33:29.2004550Z * plugin_platform_interface 2.1.8 (was 2.1.8)
+2026-05-11T00:33:29.2008400Z * pub_semver 2.2.0 (was 2.2.0)
+2026-05-11T00:33:29.2011330Z * record_use 0.6.0 (was 0.6.0)
+2026-05-11T00:33:29.2015620Z * riverpod 2.6.1 (was 2.6.1) (3.2.1 available)
+2026-05-11T00:33:29.2018920Z * source_span 1.10.2 (was 1.10.2)
+2026-05-11T00:33:29.2024080Z * sqflite 2.4.2+1 (was 2.4.2+1)
+2026-05-11T00:33:29.2028710Z * sqflite_android 2.4.2+3 (was 2.4.2+3)
+2026-05-11T00:33:29.2034390Z * sqflite_common 2.5.7 (was 2.5.7)
+2026-05-11T00:33:29.2041290Z * sqflite_darwin 2.4.2 (was 2.4.2)
+2026-05-11T00:33:29.2045460Z * sqflite_platform_interface 2.4.0 (was 2.4.0)
+2026-05-11T00:33:29.2051220Z * stack_trace 1.12.1 (was 1.12.1)
+2026-05-11T00:33:29.2054980Z * state_notifier 1.0.0 (was 1.0.0)
+2026-05-11T00:33:29.2060590Z * stream_channel 2.1.4 (was 2.1.4)
+2026-05-11T00:33:29.2071400Z * string_scanner 1.4.1 (was 1.4.1)
+2026-05-11T00:33:29.2076880Z * synchronized 3.4.0+1 (was 3.4.0+1)
+2026-05-11T00:33:29.2089150Z * term_glyph 1.2.2 (was 1.2.2)
+2026-05-11T00:33:29.2094200Z * test_api 0.7.10 (was 0.7.10) (0.7.12 available)
+2026-05-11T00:33:29.2098050Z * typed_data 1.4.0 (was 1.4.0)
+2026-05-11T00:33:29.2105400Z * universal_io 2.3.1 (was 2.3.1)
+2026-05-11T00:33:29.2109710Z * vector_math 2.2.0 (was 2.2.0) (2.3.0 available)
+2026-05-11T00:33:29.2113790Z * vm_service 15.2.0 (was 15.2.0)
+2026-05-11T00:33:29.2117160Z * web 1.1.1 (was 1.1.1)
+2026-05-11T00:33:29.2122460Z * web_socket 1.0.1 (was 1.0.1)
+2026-05-11T00:33:29.2126230Z * web_socket_channel 3.0.3 (was 3.0.3)
+2026-05-11T00:33:29.2134930Z * win32 5.15.0 (was 5.15.0) (6.2.0 available)
+2026-05-11T00:33:29.2137690Z * xdg_directories 1.1.0 (was 1.1.0)
+2026-05-11T00:33:29.2145370Z * xml 6.6.1 (was 6.6.1) (7.0.1 available)
+2026-05-11T00:33:29.2150820Z * yaml 3.1.3 (was 3.1.3)
+2026-05-11T00:33:29.2154300Z Changed 85 dependencies!
+2026-05-11T00:33:29.2157140Z 20 packages have newer versions incompatible with dependency constraints.
+2026-05-11T00:33:29.2159870Z Try `flutter pub outdated` for more information.
+2026-05-11T00:33:31.0189230Z Updating local specs repositories
+2026-05-11T00:33:31.0290330Z Adding spec repo `trunk` with CDN `https://cdn.cocoapods.org/`
+2026-05-11T00:33:31.0635010Z Analyzing dependencies
+2026-05-11T00:33:36.6321360Z Downloading dependencies
+2026-05-11T00:33:36.6422190Z Installing DKImagePickerController (4.3.9)
+2026-05-11T00:33:37.8090100Z Installing DKPhotoGallery (0.0.19)
+2026-05-11T00:33:39.0729640Z Installing Flutter (1.0.0)
+2026-05-11T00:33:39.0730050Z Installing SDWebImage (5.21.7)
+2026-05-11T00:33:40.9207070Z Installing SwiftyGif (5.4.5)
+2026-05-11T00:33:42.8345080Z 
+2026-05-11T00:33:42.8345500Z Installing cryptography_flutter (0.0.1)
+2026-05-11T00:33:42.8456330Z [!] CocoaPods did not set the base configuration of your project because your project already has a custom config set. In order for CocoaPods integration to work at all, please either set the base configurations of the target `Runner` to `Target Support Files/Pods-Runner/Pods-Runner.profile.xcconfig` or include the `Target Support Files/Pods-Runner/Pods-Runner.profile.xcconfig` in your build configuration (`Flutter/Release.xcconfig`).
+2026-05-11T00:33:42.8457830Z Installing file_picker (0.0.1)
+2026-05-11T00:33:42.8565700Z Installing flutter_secure_storage (6.0.0)
+2026-05-11T00:33:42.8712540Z Installing sqflite_darwin (0.0.4)
+2026-05-11T00:33:42.8814100Z Generating Pods project
+2026-05-11T00:33:42.8916640Z Integrating client project
+2026-05-11T00:33:42.9017710Z Pod installation complete! There are 5 dependencies from the Podfile and 9 total pods installed.

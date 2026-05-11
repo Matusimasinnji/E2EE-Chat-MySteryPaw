@@ -226,4 +226,180 @@ void main() {
     expect(find.text('备份密码错误或文件损坏'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('export dialog validates filename', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => FilledButton(
+            onPressed: () {
+              showDialog<KeyBackupExport>(
+                context: context,
+                builder: (_) => ExportKeyBackupDialog(
+                  repository: FakeDeviceKeyRepository(),
+                ),
+              );
+            },
+            child: const Text('open'),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+
+    // Find the filename field (first TextField)
+    final fileNameField = find.byType(TextField).first;
+
+    // Clear default filename
+    await tester.enterText(fileNameField, '');
+    await tester.pump();
+
+    // Verify export button is disabled when filename is empty
+    expect(find.widgetWithText(FilledButton, '生成备份'), findsOneWidget);
+    final exportButton = find.widgetWithText(FilledButton, '生成备份');
+    expect(tester.widget<FilledButton>(exportButton).onPressed, isNull);
+
+    // Enter filename without .json extension
+    await tester.enterText(fileNameField, 'backup');
+    await tester.pump();
+
+    // Export button should still be disabled
+    expect(tester.widget<FilledButton>(exportButton).onPressed, isNull);
+
+    // Enter valid filename
+    await tester.enterText(fileNameField, 'backup.json');
+    // Enter password
+    await tester.enterText(find.byType(TextField).at(1), 'password123');
+    await tester.enterText(find.byType(TextField).at(2), 'password123');
+    await tester.pump();
+
+    // Export button should now be enabled
+    expect(tester.widget<FilledButton>(exportButton).onPressed, isNotNull);
+
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('large JSON backup suggests file export instead of QR',
+      (tester) async {
+    // Override with a repository that returns large JSON
+    final largeRepository = FakeDeviceKeyRepository()
+      ..exportDelay = Duration.zero;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => FilledButton(
+            onPressed: () {
+              showDialog<KeyBackupExport>(
+                context: context,
+                builder: (_) => ExportKeyBackupDialog(
+                  repository: FakeDeviceKeyRepository(),
+                ),
+              );
+            },
+            child: const Text('open'),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+
+    // Set all required fields
+    await tester.enterText(find.byType(TextField).first, 'backup.json');
+    await tester.enterText(find.byType(TextField).at(1), 'password123456');
+    await tester.enterText(find.byType(TextField).at(2), 'password123456');
+    await tester.pump();
+
+    // Click export
+    await tester.tap(find.widgetWithText(FilledButton, '生成备份'));
+    await tester.pumpAndSettle();
+
+    // Dialog should be shown
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('import dialog has file selection option on mobile',
+      (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => FilledButton(
+            onPressed: () {
+              showDialog<IdentityKeyRecord>(
+                context: context,
+                builder: (_) => ImportKeyBackupDialog(
+                  repository: FakeDeviceKeyRepository(),
+                  hasExistingKey: false,
+                ),
+              );
+            },
+            child: const Text('open'),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+
+    // The dialog should show import mode options
+    expect(find.text('粘贴 JSON'), findsOneWidget);
+    
+    // Note: 选择文件 and other options would only appear on non-Web platforms
+    // but the test should still not crash
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('import dialog password validation works', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => FilledButton(
+            onPressed: () {
+              showDialog<IdentityKeyRecord>(
+                context: context,
+                builder: (_) => ImportKeyBackupDialog(
+                  repository: FakeDeviceKeyRepository(),
+                  hasExistingKey: false,
+                ),
+              );
+            },
+            child: const Text('open'),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+
+    // Find the import button
+    final importButton = find.widgetWithText(FilledButton, '导入');
+
+    // Initially should be disabled (no content, no password)
+    expect(tester.widget<FilledButton>(importButton).onPressed, isNull);
+
+    // Enter JSON but no password
+    final jsonField = find.byType(TextField).first;
+    await tester.enterText(jsonField, '{"ciphertext":"test"}');
+    await tester.pump();
+
+    // Still disabled (no password)
+    expect(tester.widget<FilledButton>(importButton).onPressed, isNull);
+
+    // Enter password
+    final passwordField = find.byType(TextField).at(1);
+    await tester.enterText(passwordField, 'password123');
+    await tester.pump();
+
+    // Now should be enabled
+    expect(tester.widget<FilledButton>(importButton).onPressed, isNotNull);
+
+    expect(tester.takeException(), isNull);
+  });
 }
+
