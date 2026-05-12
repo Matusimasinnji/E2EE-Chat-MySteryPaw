@@ -182,10 +182,17 @@ class _DeviceKeysPageState extends ConsumerState<DeviceKeysPage> {
   }
 
   Future<void> _exportBackup() async {
-    final backup = await showDialog<KeyBackupExport>(
+    final backup = await showModalBottomSheet<KeyBackupExport>(
       context: context,
-      builder: (context) => ExportKeyBackupDialog(
-        repository: ref.read(deviceKeyRepositoryProvider),
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (context) => Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+        child: ExportKeyBackupDialog(
+          repository: ref.read(deviceKeyRepositoryProvider),
+        ),
       ),
     );
     if (!mounted || backup == null) {
@@ -195,11 +202,18 @@ class _DeviceKeysPageState extends ConsumerState<DeviceKeysPage> {
   }
 
   Future<void> _importBackup({required bool hasExistingKey}) async {
-    final imported = await showDialog<IdentityKeyRecord>(
+    final imported = await showModalBottomSheet<IdentityKeyRecord>(
       context: context,
-      builder: (context) => ImportKeyBackupDialog(
-        repository: ref.read(deviceKeyRepositoryProvider),
-        hasExistingKey: hasExistingKey,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (context) => Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+        child: ImportKeyBackupDialog(
+          repository: ref.read(deviceKeyRepositoryProvider),
+          hasExistingKey: hasExistingKey,
+        ),
       ),
     );
     if (!mounted || imported == null) {
@@ -222,6 +236,7 @@ class _DeviceKeysPageState extends ConsumerState<DeviceKeysPage> {
       builder: (context) {
         String action = 'copy';
         final canQr = backup.jsonText.length <= 2953;
+        bool showQr = false;
         String? error;
 
         return StatefulBuilder(
@@ -292,31 +307,43 @@ class _DeviceKeysPageState extends ConsumerState<DeviceKeysPage> {
                       }),
                     ),
                   if (canQr && action == 'qr') ...[
-                    const SizedBox(height: 8),
-                    Center(
-                      child: Container(
-                        padding: const EdgeInsets.all(8),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: QrImageView(
-                          data: backup.jsonText,
-                          version: QrVersions.auto,
-                          size: 200,
-                          errorCorrectionLevel: QrErrorCorrectLevel.H,
+                    if (!showQr) ...[
+                      const SizedBox(height: 12),
+                      Center(
+                        child: Text(
+                          '点击“下一步”后展示二维码，建议用另一台设备扫码导入。',
+                          style: Theme.of(context).textTheme.bodySmall,
+                          textAlign: TextAlign.center,
                         ),
                       ),
-                    ),
-                    const SizedBox(height: 8),
-                    Center(
-                      child: Text(
-                        '请使用导入功能扫描此二维码，或截屏后在同一设备上导入。',
-                        style: Theme.of(context).textTheme.bodySmall,
-                        textAlign: TextAlign.center,
+                      const SizedBox(height: 12),
+                    ] else ...[
+                      const SizedBox(height: 8),
+                      Center(
+                        child: Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: QrImageView(
+                            data: backup.jsonText,
+                            version: QrVersions.auto,
+                            size: 200,
+                            errorCorrectionLevel: QrErrorCorrectLevel.H,
+                          ),
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 12),
+                      const SizedBox(height: 8),
+                      Center(
+                        child: Text(
+                          '请使用导入功能扫描此二维码，或截屏后在同一设备上导入。',
+                          style: Theme.of(context).textTheme.bodySmall,
+                          textAlign: TextAlign.center,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
                   ],
                   if (error != null) ...[
                     Text(
@@ -352,6 +379,12 @@ class _DeviceKeysPageState extends ConsumerState<DeviceKeysPage> {
                                 return;
                               }
                               if (action == 'qr') {
+                                if (!showQr) {
+                                  setState(() {
+                                    showQr = true;
+                                  });
+                                  return;
+                                }
                                 Navigator.of(context).pop();
                                 return;
                               }
@@ -370,7 +403,9 @@ class _DeviceKeysPageState extends ConsumerState<DeviceKeysPage> {
                               ? '复制 JSON'
                               : action == 'file'
                                   ? '保存文件'
-                                  : '完成'),
+                                  : showQr
+                                      ? '完成'
+                                      : '下一步'),
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -738,174 +773,235 @@ class _ImportKeyBackupDialogState extends State<ImportKeyBackupDialog> {
   }
 
   Future<void> _scanQrCode() async {
-    String? scannedJson;
-    scannedJson = await showDialog<String>(
+    final controller = MobileScannerController(
+      detectionSpeed: DetectionSpeed.normal,
+      torchEnabled: false,
+    );
+
+    final scannedJson = await showModalBottomSheet<String>(
       context: context,
-      barrierDismissible: true,
+      isScrollControlled: true,
+      backgroundColor: Colors.black,
       builder: (context) {
-        return AlertDialog(
-          title: const Text('扫描二维码'),
-          content: SizedBox(
-            width: double.maxFinite,
-            height: 340,
-            child: MobileScanner(
-              onDetect: (capture) {
-                final barcode = capture.barcodes.first.rawValue;
-                if (barcode != null) {
-                  Navigator.of(context).pop(barcode);
-                }
-              },
+        return SafeArea(
+          child: SizedBox(
+            height: 520,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text(
+                        '扫描二维码',
+                        style: TextStyle(color: Colors.white, fontSize: 18),
+                      ),
+                      IconButton(
+                        color: Colors.white,
+                        onPressed: () => Navigator.of(context).pop(),
+                        icon: const Icon(Icons.close),
+                      ),
+                    ],
+                  ),
+                ),
+                Expanded(
+                  child: MobileScanner(
+                    controller: controller,
+                    onDetect: (capture) {
+                      final barcode = capture.barcodes.first.rawValue;
+                      if (barcode != null) {
+                        controller.stop();
+                        if (context.mounted) {
+                          Navigator.of(context).pop(barcode);
+                        }
+                      }
+                    },
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Text(
+                    '请将二维码置于取景框中，识别后会自动返回备份内容。',
+                    style: Theme.of(context)
+                        .textTheme
+                        .bodySmall
+                        ?.copyWith(color: Colors.white70),
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+              ],
             ),
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text('取消'),
-            ),
-          ],
         );
       },
     );
 
     if (scannedJson != null && mounted) {
       setState(() {
-        _backupController.text = scannedJson!;
+        _backupController.text = scannedJson;
         _error = null;
       });
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('已识别二维码备份内容')), 
-        );
-      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('已识别二维码备份内容')),
+      );
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('导入密钥备份'),
-      content: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxWidth: 560,
-          maxHeight: MediaQuery.sizeOf(context).height * 0.72,
-        ),
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text('选择导入方式：'),
-              const SizedBox(height: 12),
-              _buildImportModeOption(
-                context,
-                mode: 'text',
-                title: '粘贴 JSON',
-                subtitle: '直接粘贴加密备份文本',
-                icon: Icons.paste,
-              ),
-              const SizedBox(height: 8),
-              if (!PlatformInfo.isWeb)
-                _buildImportModeOption(
-                  context,
-                  mode: 'file',
-                  title: '选择文件',
-                  subtitle: '从 JSON 文件导入',
-                  icon: Icons.folder_open,
-                ),
-              const SizedBox(height: 8),
-              _buildImportModeOption(
-                context,
-                mode: 'qr',
-                title: '扫码导入',
-                subtitle: PlatformInfo.isWeb
-                    ? '网页版扫码导入功能正在开发中'
-                    : '使用相机扫描备份二维码',
-                icon: Icons.qr_code_scanner,
-                enabled: !PlatformInfo.isWeb,
-              ),
-              const SizedBox(height: 16),
-              if (_importMode == 'text') ...[
-                const Text('粘贴加密备份 JSON，并输入备份密码。'),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _backupController,
-                  enabled: !_busy,
-                  minLines: 5,
-                  maxLines: 8,
-                  decoration:
-                      const InputDecoration(labelText: '加密备份 JSON'),
-                  onChanged: (_) => _onChanged(),
-                ),
-              ] else if (_importMode == 'file') ...[
-                const Text('从文件选择 JSON 备份：'),
-                const SizedBox(height: 12),
-                FilledButton.tonalIcon(
-                  onPressed: _busy ? null : _pickFile,
-                  icon: const Icon(Icons.folder_open),
-                  label: const Text('选择文件'),
-                ),
-                if (_backupController.text.isNotEmpty) ...[
-                  const SizedBox(height: 8),
+    return Material(
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      color: Theme.of(context).colorScheme.surface,
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: EdgeInsets.only(
+            left: 16,
+            right: 16,
+            top: 16,
+            bottom: MediaQuery.viewInsetsOf(context).bottom + 16,
+          ),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: 560,
+              maxHeight: MediaQuery.sizeOf(context).height * 0.72,
+            ),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
                   Text(
-                    '已读取备份内容，长度 ${_backupController.text.length} 字符',
-                    style: Theme.of(context).textTheme.labelSmall,
+                    '导入密钥备份',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  const SizedBox(height: 16),
+                  const Text('选择导入方式：'),
+                  const SizedBox(height: 12),
+                  _buildImportModeOption(
+                    context,
+                    mode: 'text',
+                    title: '粘贴 JSON',
+                    subtitle: '直接粘贴加密备份文本',
+                    icon: Icons.paste,
+                  ),
+                  const SizedBox(height: 8),
+                  if (!PlatformInfo.isWeb)
+                    _buildImportModeOption(
+                      context,
+                      mode: 'file',
+                      title: '选择文件',
+                      subtitle: '从 JSON 文件导入',
+                      icon: Icons.folder_open,
+                    ),
+                  const SizedBox(height: 8),
+                  _buildImportModeOption(
+                    context,
+                    mode: 'qr',
+                    title: '扫码导入',
+                    subtitle: PlatformInfo.isWeb
+                        ? '网页版扫码导入功能正在开发中'
+                        : '使用相机扫描备份二维码',
+                    icon: Icons.qr_code_scanner,
+                    enabled: !PlatformInfo.isWeb,
+                  ),
+                  const SizedBox(height: 16),
+                  if (_importMode == 'text') ...[
+                    const Text('粘贴加密备份 JSON，并输入备份密码。'),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: _backupController,
+                      enabled: !_busy,
+                      minLines: 5,
+                      maxLines: 8,
+                      decoration:
+                          const InputDecoration(labelText: '加密备份 JSON'),
+                      onChanged: (_) => _onChanged(),
+                    ),
+                  ] else if (_importMode == 'file') ...[
+                    const Text('从文件选择 JSON 备份：'),
+                    const SizedBox(height: 12),
+                    FilledButton.tonalIcon(
+                      onPressed: _busy ? null : _pickFile,
+                      icon: const Icon(Icons.folder_open),
+                      label: const Text('选择文件'),
+                    ),
+                    if (_backupController.text.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        '已读取备份内容，长度 ${_backupController.text.length} 字符',
+                        style: Theme.of(context).textTheme.labelSmall,
+                      ),
+                    ],
+                  ] else if (_importMode == 'qr') ...[
+                    const Text('扫码识别备份二维码：'),
+                    const SizedBox(height: 12),
+                    FilledButton.tonalIcon(
+                      onPressed:
+                          _busy || PlatformInfo.isWeb ? null : _scanQrCode,
+                      icon: const Icon(Icons.qr_code_scanner),
+                      label: const Text('开始扫描'),
+                    ),
+                    if (PlatformInfo.isWeb) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        '网页版暂不支持扫码导入，建议使用文件导入或粘贴备份 JSON。',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ],
+                  ],
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _passwordController,
+                    enabled: !_busy,
+                    obscureText: true,
+                    decoration: const InputDecoration(labelText: '备份密码'),
+                    onChanged: (_) => _onChanged(),
+                  ),
+                  if (_error != null) ...[
+                    const SizedBox(height: 12),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        _error!,
+                        style:
+                            TextStyle(color: Theme.of(context).colorScheme.error),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 16),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextButton(
+                          onPressed: _busy ? null : () => Navigator.of(context).pop(),
+                          child: const Text('取消'),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: FilledButton(
+                          onPressed: _canImport ? _import : null,
+                          child: _busy
+                              ? const SizedBox.square(
+                                  dimension: 18,
+                                  child: CircularProgressIndicator(strokeWidth: 2),
+                                )
+                              : const Text('导入'),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
-              ] else if (_importMode == 'qr') ...[
-                const Text('扫码识别备份二维码：'),
-                const SizedBox(height: 12),
-                FilledButton.tonalIcon(
-                  onPressed:
-                      _busy || PlatformInfo.isWeb ? null : _scanQrCode,
-                  icon: const Icon(Icons.qr_code_scanner),
-                  label: const Text('开始扫描'),
-                ),
-                if (PlatformInfo.isWeb) ...[
-                  const SizedBox(height: 8),
-                  Text(
-                    '网页版暂不支持扫码导入，建议使用文件导入或粘贴备份 JSON。',
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                ],
-              ],
-              const SizedBox(height: 12),
-              TextField(
-                controller: _passwordController,
-                enabled: !_busy,
-                obscureText: true,
-                decoration: const InputDecoration(labelText: '备份密码'),
-                onChanged: (_) => _onChanged(),
               ),
-              if (_error != null) ...[
-                const SizedBox(height: 12),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    _error!,
-                    style:
-                        TextStyle(color: Theme.of(context).colorScheme.error),
-                  ),
-                ),
-              ],
-            ],
+            ),
           ),
         ),
       ),
-      actions: [
-        TextButton(
-          onPressed: _busy ? null : () => Navigator.of(context).pop(),
-          child: const Text('取消'),
-        ),
-        FilledButton(
-          onPressed: _canImport ? _import : null,
-          child: _busy
-              ? const SizedBox.square(
-                  dimension: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Text('导入'),
-        ),
-      ],
     );
   }
 
@@ -1101,22 +1197,6 @@ class _DeviceKeyBody extends StatelessWidget {
           spacing: 12,
           runSpacing: 12,
           children: [
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton.icon(
-                onPressed: busy ? null : onGenerate,
-                icon: const Icon(Icons.add_moderator_outlined),
-                label: Text(key == null ? '生成设备密钥' : '生成/轮换新密钥'),
-              ),
-            ),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton.tonalIcon(
-                onPressed: onUpload,
-                icon: const Icon(Icons.cloud_upload_outlined),
-                label: const Text('上传设备公钥'),
-              ),
-            ),
             SizedBox(
               width: double.infinity,
               child: OutlinedButton.icon(
