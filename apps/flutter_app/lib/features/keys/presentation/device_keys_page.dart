@@ -235,7 +235,9 @@ class _DeviceKeysPageState extends ConsumerState<DeviceKeysPage> {
       ),
       builder: (context) {
         String action = 'copy';
-        final canQr = backup.jsonText.length <= 2953;
+        final dataLength = backup.jsonText.length;
+        final canQr = true;
+        final qrWarning = dataLength > 2953;
         bool showQr = false;
         String? error;
 
@@ -306,7 +308,14 @@ class _DeviceKeysPageState extends ConsumerState<DeviceKeysPage> {
                         error = null;
                       }),
                     ),
-                  if (canQr && action == 'qr') ...[
+                  if (qrWarning && action == 'qr') ...[
+                    const Text(
+                      '备份数据较大，二维码可能需要更长时间识别。推荐先保存为文件或复制 JSON。',
+                      style: TextStyle(fontSize: 12),
+                    ),
+                    const SizedBox(height: 8),
+                  ],
+                  if (action == 'qr') ...[
                     if (!showQr) ...[
                       const SizedBox(height: 12),
                       Center(
@@ -565,76 +574,113 @@ class _ExportKeyBackupDialogState extends State<ExportKeyBackupDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('导出加密密钥备份'),
-      content: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxWidth: 520,
-          maxHeight: MediaQuery.sizeOf(context).height * 0.64,
-        ),
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Text(
-                '备份密码不会保存。任何获得备份文件和密码的人都可能恢复你的密钥。',
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _fileNameController,
-                enabled: !_busy,
-                decoration: const InputDecoration(
-                  labelText: '文件名（必须以 .json 结尾）',
-                ),
-                onChanged: (_) => _updateValidation(),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: _passwordController,
-                enabled: !_busy,
-                obscureText: true,
-                decoration:
-                    const InputDecoration(labelText: '备份密码（至少 12 位）'),
-                onChanged: (_) => _updateValidation(),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: _confirmController,
-                enabled: !_busy,
-                obscureText: true,
-                decoration: const InputDecoration(labelText: '确认备份密码'),
-                onChanged: (_) => _updateValidation(),
-              ),
-              if (_error != null) ...[
-                const SizedBox(height: 12),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    _error!,
-                    style:
-                        TextStyle(color: Theme.of(context).colorScheme.error),
+    return Material(
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      color: Theme.of(context).colorScheme.surface,
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: EdgeInsets.only(
+            left: 16,
+            right: 16,
+            top: 12,
+            bottom: MediaQuery.viewInsetsOf(context).bottom + 16,
+          ),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: 560,
+              maxHeight: MediaQuery.sizeOf(context).height * 0.72,
+            ),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Container(
+                    width: 40,
+                    height: 4,
+                    margin: const EdgeInsets.symmetric(horizontal: 120),
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).colorScheme.onSurface.withOpacity(0.2),
+                      borderRadius: BorderRadius.circular(2),
+                    ),
                   ),
-                ),
-              ],
-            ],
+                  const SizedBox(height: 12),
+                  Text(
+                    '导出加密密钥备份',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  const SizedBox(height: 12),
+                  const Text(
+                    '备份密码不会保存。任何获得备份文件和密码的人都可能恢复你的密钥。',
+                  ),
+                  const SizedBox(height: 16),
+                  TextField(
+                    controller: _fileNameController,
+                    enabled: !_busy,
+                    decoration: const InputDecoration(
+                      labelText: '文件名（必须以 .json 结尾）',
+                    ),
+                    onChanged: (_) => _updateValidation(),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _passwordController,
+                    enabled: !_busy,
+                    obscureText: true,
+                    decoration:
+                        const InputDecoration(labelText: '备份密码（至少 12 位）'),
+                    onChanged: (_) => _updateValidation(),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _confirmController,
+                    enabled: !_busy,
+                    obscureText: true,
+                    decoration: const InputDecoration(labelText: '确认备份密码'),
+                    onChanged: (_) => _updateValidation(),
+                  ),
+                  if (_error != null) ...[
+                    const SizedBox(height: 12),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        _error!,
+                        style: TextStyle(color: Theme.of(context).colorScheme.error),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 18),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextButton(
+                          onPressed: _busy ? null : () => Navigator.of(context).pop(),
+                          child: const Text('取消'),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: FilledButton(
+                          onPressed: _canExport ? _generateBackup : null,
+                          child: _busy
+                              ? const SizedBox.square(
+                                  dimension: 18,
+                                  child: CircularProgressIndicator(strokeWidth: 2),
+                                )
+                              : const Text('生成备份'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
           ),
         ),
       ),
-      actions: [
-        TextButton(
-          onPressed: _busy ? null : () => Navigator.of(context).pop(),
-          child: const Text('取消'),
-        ),
-        FilledButton(
-          onPressed: _canExport ? _generateBackup : null,
-          child: _busy
-              ? const SizedBox.square(
-                  dimension: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Text('生成备份'),
-        ),
-      ],
     );
   }
 }
@@ -781,11 +827,15 @@ class _ImportKeyBackupDialogState extends State<ImportKeyBackupDialog> {
     final scannedJson = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
+      useRootNavigator: true,
       backgroundColor: Colors.black,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
       builder: (context) {
         return SafeArea(
           child: SizedBox(
-            height: 520,
+            height: 560,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -809,10 +859,11 @@ class _ImportKeyBackupDialogState extends State<ImportKeyBackupDialog> {
                 Expanded(
                   child: MobileScanner(
                     controller: controller,
-                    onDetect: (capture) {
+                    fit: BoxFit.contain,
+                    onDetect: (capture) async {
                       final barcode = capture.barcodes.first.rawValue;
                       if (barcode != null) {
-                        controller.stop();
+                        await controller.stop();
                         if (context.mounted) {
                           Navigator.of(context).pop(barcode);
                         }
@@ -821,9 +872,56 @@ class _ImportKeyBackupDialogState extends State<ImportKeyBackupDialog> {
                   ),
                 ),
                 Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: FilledButton.tonalIcon(
+                          onPressed: () async {
+                            final picked = await KeyBackupFileHelper.pickImageFromGallery();
+                            if (picked == null) {
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(content: Text('未选择图片')),
+                                );
+                              }
+                              return;
+                            }
+
+                            try {
+                              final capture = await controller.analyzeImage(picked.path);
+                              final barcode = capture?.barcodes.first.rawValue;
+                              if (barcode != null) {
+                                await controller.stop();
+                                if (context.mounted) {
+                                  Navigator.of(context).pop(barcode);
+                                }
+                              } else {
+                                if (context.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(content: Text('未识别到二维码，请换一张图片重试')),
+                                  );
+                                }
+                              }
+                            } catch (e) {
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(content: Text('从相册识别失败：$e')),
+                                );
+                              }
+                            }
+                          },
+                          icon: const Icon(Icons.photo_library),
+                          label: const Text('从相册选择'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Padding(
                   padding: const EdgeInsets.all(16),
                   child: Text(
-                    '请将二维码置于取景框中，识别后会自动返回备份内容。',
+                    '请将二维码置于取景框中，识别后会自动返回备份内容，也可以从相册选择二维码图片。',
                     style: Theme.of(context)
                         .textTheme
                         .bodySmall
@@ -837,6 +935,8 @@ class _ImportKeyBackupDialogState extends State<ImportKeyBackupDialog> {
         );
       },
     );
+
+    await controller.dispose();
 
     if (scannedJson != null && mounted) {
       setState(() {
@@ -910,8 +1010,30 @@ class _ImportKeyBackupDialogState extends State<ImportKeyBackupDialog> {
                     enabled: !PlatformInfo.isWeb,
                   ),
                   const SizedBox(height: 16),
+                  TextField(
+                    controller: _passwordController,
+                    enabled: !_busy,
+                    obscureText: true,
+                    decoration: const InputDecoration(
+                      labelText: '备份密码',
+                      helperText: '请填写导入备份时使用的加密密码',
+                    ),
+                    onChanged: (_) => _onChanged(),
+                  ),
+                  if (_error != null) ...[
+                    const SizedBox(height: 8),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        _error!,
+                        style:
+                            TextStyle(color: Theme.of(context).colorScheme.error),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 16),
                   if (_importMode == 'text') ...[
-                    const Text('粘贴加密备份 JSON，并输入备份密码。'),
+                    const Text('粘贴加密备份 JSON。'),
                     const SizedBox(height: 12),
                     TextField(
                       controller: _backupController,
@@ -953,25 +1075,6 @@ class _ImportKeyBackupDialogState extends State<ImportKeyBackupDialog> {
                         style: Theme.of(context).textTheme.bodySmall,
                       ),
                     ],
-                  ],
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: _passwordController,
-                    enabled: !_busy,
-                    obscureText: true,
-                    decoration: const InputDecoration(labelText: '备份密码'),
-                    onChanged: (_) => _onChanged(),
-                  ),
-                  if (_error != null) ...[
-                    const SizedBox(height: 12),
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        _error!,
-                        style:
-                            TextStyle(color: Theme.of(context).colorScheme.error),
-                      ),
-                    ),
                   ],
                   const SizedBox(height: 16),
                   Row(

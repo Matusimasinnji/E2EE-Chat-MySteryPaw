@@ -71,7 +71,7 @@ class DeviceKeyRepository {
         'encryptionPublicKey': record.encryptionPublicKey,
         'encryptionAlgorithm': 'X25519',
         'keyId': record.keyId,
-        if (record.serverDeviceId != null) 'deviceId': record.serverDeviceId,
+        if (record.serverDeviceId?.isNotEmpty == true) 'deviceId': record.serverDeviceId,
         'publicFingerprint': record.fingerprint,
         'createdAt': record.createdAt,
       },
