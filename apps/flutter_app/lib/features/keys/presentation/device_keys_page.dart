@@ -1,3 +1,5 @@
+// ignore_for_file: deprecated_member_use
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -60,8 +62,7 @@ class _DeviceKeysPageState extends ConsumerState<DeviceKeysPage> {
         barrierDismissible: false,
         builder: (context) => AlertDialog(
           title: const Text('发现旧版密钥'),
-          content: const Text(
-              '检测到当前账号可能关联的旧版本地设备密钥。请选择要执行的操作：'),
+          content: const Text('检测到当前账号可能关联的旧版本地设备密钥。请选择要执行的操作：'),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(context).pop('skip'),
@@ -189,7 +190,8 @@ class _DeviceKeysPageState extends ConsumerState<DeviceKeysPage> {
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (context) => Padding(
-        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+        padding:
+            EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
         child: ExportKeyBackupDialog(
           repository: ref.read(deviceKeyRepositoryProvider),
         ),
@@ -209,7 +211,8 @@ class _DeviceKeysPageState extends ConsumerState<DeviceKeysPage> {
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (context) => Padding(
-        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+        padding:
+            EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
         child: ImportKeyBackupDialog(
           repository: ref.read(deviceKeyRepositoryProvider),
           hasExistingKey: hasExistingKey,
@@ -259,7 +262,10 @@ class _DeviceKeysPageState extends ConsumerState<DeviceKeysPage> {
                     height: 4,
                     margin: const EdgeInsets.symmetric(horizontal: 120),
                     decoration: BoxDecoration(
-                      color: Theme.of(context).colorScheme.onSurface.withOpacity(0.2),
+                      color: Theme.of(context)
+                          .colorScheme
+                          .onSurface
+                          .withValues(alpha: 0.2),
                       borderRadius: BorderRadius.circular(2),
                     ),
                   ),
@@ -357,7 +363,8 @@ class _DeviceKeysPageState extends ConsumerState<DeviceKeysPage> {
                   if (error != null) ...[
                     Text(
                       error!,
-                      style: TextStyle(color: Theme.of(context).colorScheme.error),
+                      style:
+                          TextStyle(color: Theme.of(context).colorScheme.error),
                     ),
                     const SizedBox(height: 12),
                   ],
@@ -603,7 +610,10 @@ class _ExportKeyBackupDialogState extends State<ExportKeyBackupDialog> {
                     height: 4,
                     margin: const EdgeInsets.symmetric(horizontal: 120),
                     decoration: BoxDecoration(
-                      color: Theme.of(context).colorScheme.onSurface.withOpacity(0.2),
+                      color: Theme.of(context)
+                          .colorScheme
+                          .onSurface
+                          .withValues(alpha: 0.2),
                       borderRadius: BorderRadius.circular(2),
                     ),
                   ),
@@ -648,7 +658,8 @@ class _ExportKeyBackupDialogState extends State<ExportKeyBackupDialog> {
                       alignment: Alignment.centerLeft,
                       child: Text(
                         _error!,
-                        style: TextStyle(color: Theme.of(context).colorScheme.error),
+                        style: TextStyle(
+                            color: Theme.of(context).colorScheme.error),
                       ),
                     ),
                   ],
@@ -657,7 +668,8 @@ class _ExportKeyBackupDialogState extends State<ExportKeyBackupDialog> {
                     children: [
                       Expanded(
                         child: TextButton(
-                          onPressed: _busy ? null : () => Navigator.of(context).pop(),
+                          onPressed:
+                              _busy ? null : () => Navigator.of(context).pop(),
                           child: const Text('取消'),
                         ),
                       ),
@@ -668,7 +680,8 @@ class _ExportKeyBackupDialogState extends State<ExportKeyBackupDialog> {
                           child: _busy
                               ? const SizedBox.square(
                                   dimension: 18,
-                                  child: CircularProgressIndicator(strokeWidth: 2),
+                                  child:
+                                      CircularProgressIndicator(strokeWidth: 2),
                                 )
                               : const Text('生成备份'),
                         ),
@@ -720,6 +733,19 @@ class _ImportKeyBackupDialogState extends State<ImportKeyBackupDialog> {
 
   void _onChanged() {
     setState(() => _error = null);
+  }
+
+  String? _firstBarcodeValue(BarcodeCapture? capture) {
+    if (capture == null) {
+      return null;
+    }
+    for (final barcode in capture.barcodes) {
+      final value = barcode.rawValue?.trim();
+      if (value != null && value.isNotEmpty) {
+        return value;
+      }
+    }
+    return null;
   }
 
   Future<bool> _confirmOverwrite() async {
@@ -818,11 +844,59 @@ class _ImportKeyBackupDialogState extends State<ImportKeyBackupDialog> {
     }
   }
 
+  Future<void> _scanQrCodeFromGallery() async {
+    final picked = await KeyBackupFileHelper.pickImageFromGallery();
+    if (picked == null) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('未选择图片')),
+      );
+      return;
+    }
+
+    final controller = MobileScannerController(autoStart: false);
+    try {
+      final capture = await controller.analyzeImage(picked.path);
+      final barcode = _firstBarcodeValue(capture);
+      if (!mounted) return;
+      if (barcode == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('未识别到二维码，请换一张图片重试')),
+        );
+        return;
+      }
+      setState(() {
+        _backupController.text = barcode;
+        _error = null;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('已从相册导入二维码备份内容')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _error = '从相册识别失败：$e');
+    } finally {
+      await controller.dispose();
+    }
+  }
+
   Future<void> _scanQrCode() async {
     final controller = MobileScannerController(
       detectionSpeed: DetectionSpeed.normal,
       torchEnabled: false,
     );
+    var scanHandled = false;
+
+    Future<void> finishScan(BuildContext sheetContext, String value) async {
+      if (scanHandled) {
+        return;
+      }
+      scanHandled = true;
+      await controller.stop();
+      if (sheetContext.mounted) {
+        Navigator.of(sheetContext).pop(value);
+      }
+    }
 
     final scannedJson = await showModalBottomSheet<String>(
       context: context,
@@ -840,7 +914,8 @@ class _ImportKeyBackupDialogState extends State<ImportKeyBackupDialog> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
@@ -860,25 +935,36 @@ class _ImportKeyBackupDialogState extends State<ImportKeyBackupDialog> {
                   child: MobileScanner(
                     controller: controller,
                     fit: BoxFit.contain,
+                    errorBuilder: (context, error, child) {
+                      return Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: Text(
+                            '无法打开摄像头，请检查相机权限后重试。\n${error.errorDetails?.message ?? error.errorCode.name}',
+                            style: const TextStyle(color: Colors.white),
+                            textAlign: TextAlign.center,
+                          ),
+                        ),
+                      );
+                    },
                     onDetect: (capture) async {
-                      final barcode = capture.barcodes.first.rawValue;
+                      final barcode = _firstBarcodeValue(capture);
                       if (barcode != null) {
-                        await controller.stop();
-                        if (context.mounted) {
-                          Navigator.of(context).pop(barcode);
-                        }
+                        await finishScan(context, barcode);
                       }
                     },
                   ),
                 ),
                 Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                   child: Row(
                     children: [
                       Expanded(
                         child: FilledButton.tonalIcon(
                           onPressed: () async {
-                            final picked = await KeyBackupFileHelper.pickImageFromGallery();
+                            final picked = await KeyBackupFileHelper
+                                .pickImageFromGallery();
                             if (picked == null) {
                               if (context.mounted) {
                                 ScaffoldMessenger.of(context).showSnackBar(
@@ -889,17 +975,18 @@ class _ImportKeyBackupDialogState extends State<ImportKeyBackupDialog> {
                             }
 
                             try {
-                              final capture = await controller.analyzeImage(picked.path);
-                              final barcode = capture?.barcodes.first.rawValue;
+                              final capture =
+                                  await controller.analyzeImage(picked.path);
+                              final barcode = _firstBarcodeValue(capture);
                               if (barcode != null) {
-                                await controller.stop();
                                 if (context.mounted) {
-                                  Navigator.of(context).pop(barcode);
+                                  await finishScan(context, barcode);
                                 }
                               } else {
                                 if (context.mounted) {
                                   ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(content: Text('未识别到二维码，请换一张图片重试')),
+                                    const SnackBar(
+                                        content: Text('未识别到二维码，请换一张图片重试')),
                                   );
                                 }
                               }
@@ -968,12 +1055,12 @@ class _ImportKeyBackupDialogState extends State<ImportKeyBackupDialog> {
           child: ConstrainedBox(
             constraints: BoxConstraints(
               maxWidth: 560,
-              maxHeight: MediaQuery.sizeOf(context).height * 0.72,
+              maxHeight: MediaQuery.sizeOf(context).height * 0.9,
             ),
             child: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Text(
                     '导入密钥备份',
@@ -1002,10 +1089,10 @@ class _ImportKeyBackupDialogState extends State<ImportKeyBackupDialog> {
                   _buildImportModeOption(
                     context,
                     mode: 'qr',
-                    title: '扫码导入',
+                    title: '扫码或相册导入',
                     subtitle: PlatformInfo.isWeb
-                        ? '网页版扫码导入功能正在开发中'
-                        : '使用相机扫描备份二维码',
+                        ? '网页版暂不支持二维码导入'
+                        : '使用相机扫描，或从相册选择二维码图片',
                     icon: Icons.qr_code_scanner,
                     enabled: !PlatformInfo.isWeb,
                   ),
@@ -1017,6 +1104,7 @@ class _ImportKeyBackupDialogState extends State<ImportKeyBackupDialog> {
                     decoration: const InputDecoration(
                       labelText: '备份密码',
                       helperText: '请填写导入备份时使用的加密密码',
+                      border: OutlineInputBorder(),
                     ),
                     onChanged: (_) => _onChanged(),
                   ),
@@ -1026,8 +1114,8 @@ class _ImportKeyBackupDialogState extends State<ImportKeyBackupDialog> {
                       alignment: Alignment.centerLeft,
                       child: Text(
                         _error!,
-                        style:
-                            TextStyle(color: Theme.of(context).colorScheme.error),
+                        style: TextStyle(
+                            color: Theme.of(context).colorScheme.error),
                       ),
                     ),
                   ],
@@ -1040,8 +1128,11 @@ class _ImportKeyBackupDialogState extends State<ImportKeyBackupDialog> {
                       enabled: !_busy,
                       minLines: 5,
                       maxLines: 8,
-                      decoration:
-                          const InputDecoration(labelText: '加密备份 JSON'),
+                      decoration: const InputDecoration(
+                        labelText: '加密备份 JSON',
+                        alignLabelWithHint: true,
+                        border: OutlineInputBorder(),
+                      ),
                       onChanged: (_) => _onChanged(),
                     ),
                   ] else if (_importMode == 'file') ...[
@@ -1060,13 +1151,21 @@ class _ImportKeyBackupDialogState extends State<ImportKeyBackupDialog> {
                       ),
                     ],
                   ] else if (_importMode == 'qr') ...[
-                    const Text('扫码识别备份二维码：'),
+                    const Text('扫描或选择备份二维码：'),
                     const SizedBox(height: 12),
                     FilledButton.tonalIcon(
                       onPressed:
                           _busy || PlatformInfo.isWeb ? null : _scanQrCode,
                       icon: const Icon(Icons.qr_code_scanner),
-                      label: const Text('开始扫描'),
+                      label: const Text('打开摄像头扫描'),
+                    ),
+                    const SizedBox(height: 8),
+                    FilledButton.tonalIcon(
+                      onPressed: _busy || PlatformInfo.isWeb
+                          ? null
+                          : _scanQrCodeFromGallery,
+                      icon: const Icon(Icons.photo_library),
+                      label: const Text('从相册导入'),
                     ),
                     if (PlatformInfo.isWeb) ...[
                       const SizedBox(height: 8),
@@ -1081,7 +1180,8 @@ class _ImportKeyBackupDialogState extends State<ImportKeyBackupDialog> {
                     children: [
                       Expanded(
                         child: TextButton(
-                          onPressed: _busy ? null : () => Navigator.of(context).pop(),
+                          onPressed:
+                              _busy ? null : () => Navigator.of(context).pop(),
                           child: const Text('取消'),
                         ),
                       ),
@@ -1092,7 +1192,8 @@ class _ImportKeyBackupDialogState extends State<ImportKeyBackupDialog> {
                           child: _busy
                               ? const SizedBox.square(
                                   dimension: 18,
-                                  child: CircularProgressIndicator(strokeWidth: 2),
+                                  child:
+                                      CircularProgressIndicator(strokeWidth: 2),
                                 )
                               : const Text('导入'),
                         ),
@@ -1120,15 +1221,17 @@ class _ImportKeyBackupDialogState extends State<ImportKeyBackupDialog> {
     final backgroundColor = enabled
         ? isSelected
             ? Theme.of(context).colorScheme.primaryContainer
-            : Theme.of(context).colorScheme.surfaceVariant
-        : Theme.of(context).colorScheme.surfaceVariant.withOpacity(0.7);
+            : Theme.of(context).colorScheme.surfaceContainerHighest
+        : Theme.of(context)
+            .colorScheme
+            .surfaceContainerHighest
+            .withValues(alpha: 0.7);
     return Material(
       color: backgroundColor,
       borderRadius: BorderRadius.circular(8),
       child: InkWell(
-        onTap: _busy || !enabled
-            ? null
-            : () => setState(() => _importMode = mode),
+        onTap:
+            _busy || !enabled ? null : () => setState(() => _importMode = mode),
         borderRadius: BorderRadius.circular(8),
         child: Padding(
           padding: const EdgeInsets.all(12),
@@ -1141,7 +1244,8 @@ class _ImportKeyBackupDialogState extends State<ImportKeyBackupDialog> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(title, style: Theme.of(context).textTheme.labelLarge),
-                    Text(subtitle, style: Theme.of(context).textTheme.labelSmall),
+                    Text(subtitle,
+                        style: Theme.of(context).textTheme.labelSmall),
                   ],
                 ),
               ),

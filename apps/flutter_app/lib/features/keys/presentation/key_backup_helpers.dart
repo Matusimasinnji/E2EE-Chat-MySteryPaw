@@ -1,7 +1,7 @@
+import 'dart:convert';
 import 'dart:io' as io;
 
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/foundation.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
@@ -46,9 +46,11 @@ class KeyBackupFileHelper {
     await file.writeAsString(jsonText);
 
     // Share the file
-    await Share.shareXFiles(
-      [XFile(file.path)],
-      text: '密钥备份文件：$fileName',
+    await SharePlus.instance.share(
+      ShareParams(
+        files: [XFile(file.path)],
+        text: '密钥备份文件：$fileName',
+      ),
     );
   }
 
@@ -67,9 +69,13 @@ class KeyBackupFileHelper {
       );
 
       if (result != null && result.files.isNotEmpty) {
-        final bytes = result.files.first.bytes;
+        final pickedFile = result.files.first;
+        final bytes = pickedFile.bytes ??
+            (pickedFile.path == null
+                ? null
+                : await io.File(pickedFile.path!).readAsBytes());
         if (bytes != null) {
-          return String.fromCharCodes(bytes);
+          return utf8.decode(bytes);
         }
       }
     } catch (e) {

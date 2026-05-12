@@ -71,7 +71,8 @@ class DeviceKeyRepository {
         'encryptionPublicKey': record.encryptionPublicKey,
         'encryptionAlgorithm': 'X25519',
         'keyId': record.keyId,
-        if (record.serverDeviceId?.isNotEmpty == true) 'deviceId': record.serverDeviceId,
+        if (record.serverDeviceId?.isNotEmpty == true)
+          'deviceId': record.serverDeviceId,
         'publicFingerprint': record.fingerprint,
         'createdAt': record.createdAt,
       },
@@ -85,7 +86,7 @@ class DeviceKeyRepository {
           errorMessage.contains('not found')) {
         // Clear the old serverDeviceId and retry
         await _identityKeyManager.clearServerDeviceId();
-        
+
         // Retry upload without deviceId
         final retryResponse = await _apiClient.postJson(
           '/me/device-keys',
@@ -101,8 +102,7 @@ class DeviceKeyRepository {
         );
 
         if (!retryResponse.ok) {
-          throw retryResponse.error?.toAppError() ??
-              const AppError('无法上传设备公钥');
+          throw retryResponse.error?.toAppError() ?? const AppError('无法上传设备公钥');
         }
 
         final device = retryResponse.data?['device'];
@@ -154,11 +154,11 @@ class DeviceKeyRepository {
       password: password,
       allowOverwrite: allowOverwrite,
     );
-    
+
     // Clear any old serverDeviceId from the imported backup
     // The imported keys should not trust the old deviceId
     await _identityKeyManager.clearServerDeviceId();
-    
+
     // Upload with the newly cleared keys to get a new deviceId
     return uploadPublicIdentityKey();
   }

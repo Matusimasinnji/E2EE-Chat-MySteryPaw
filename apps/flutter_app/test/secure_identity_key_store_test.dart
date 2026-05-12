@@ -213,7 +213,7 @@ void main() {
       // Switch to Account B
       final storeB =
           SecureIdentityKeyStore(simpleStorage: storage, userId: 'user_b');
-      
+
       // Account B should not see Account A's key
       final readByB = await storeB.read();
       expect(readByB, isNull);
@@ -236,7 +236,7 @@ void main() {
       // Switch back to Account A
       final storeA2 =
           SecureIdentityKeyStore(simpleStorage: storage, userId: 'user_a');
-      
+
       // Account A should still see its own key
       final readByA2 = await storeA2.read();
       expect(readByA2?.keyId, 'key_a');
@@ -294,7 +294,7 @@ void main() {
 
     test('legacy key migration only happens once per user', () async {
       final storage = InMemorySecureStorage();
-      
+
       // Simulate legacy key in global storage
       await storage.write(
         key: 'e2ee.identity.ed25519.publicKey',
@@ -385,4 +385,3 @@ void main() {
     });
   });
 }
-

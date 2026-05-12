@@ -220,6 +220,7 @@ void main() {
     await tester.enterText(find.byType(TextField).first, '{"ciphertext":"x"}');
     await tester.enterText(find.byType(TextField).last, 'wrong-password');
     await tester.pump();
+    await tester.ensureVisible(find.widgetWithText(FilledButton, '导入'));
     await tester.tap(find.widgetWithText(FilledButton, '导入'));
     await tester.pumpAndSettle();
 
@@ -271,8 +272,8 @@ void main() {
     // Enter valid filename
     await tester.enterText(fileNameField, 'backup.json');
     // Enter password
-    await tester.enterText(find.byType(TextField).at(1), 'password123');
-    await tester.enterText(find.byType(TextField).at(2), 'password123');
+    await tester.enterText(find.byType(TextField).at(1), 'password1234');
+    await tester.enterText(find.byType(TextField).at(2), 'password1234');
     await tester.pump();
 
     // Export button should now be enabled
@@ -283,10 +284,6 @@ void main() {
 
   testWidgets('large JSON backup suggests file export instead of QR',
       (tester) async {
-    // Override with a repository that returns large JSON
-    final largeRepository = FakeDeviceKeyRepository()
-      ..exportDelay = Duration.zero;
-
     await tester.pumpWidget(
       MaterialApp(
         home: Builder(
@@ -348,7 +345,12 @@ void main() {
 
     // The dialog should show import mode options
     expect(find.text('粘贴 JSON'), findsOneWidget);
-    
+    expect(find.text('扫码或相册导入'), findsOneWidget);
+
+    await tester.tap(find.text('扫码或相册导入'));
+    await tester.pumpAndSettle();
+    expect(find.text('从相册导入'), findsOneWidget);
+
     // Note: 选择文件 and other options would only appear on non-Web platforms
     // but the test should still not crash
     expect(tester.takeException(), isNull);
@@ -402,4 +404,3 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 }
-
