@@ -1,9 +1,15 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 
+import '../../../core/auth/session_controller.dart';
 import '../../../core/sync/message_sync_controller.dart';
 import '../../../core/errors/app_error.dart';
+import '../../keys/presentation/key_backup_helpers.dart';
 import '../data/conversation_dtos.dart';
 import '../data/conversation_repository.dart';
 
@@ -28,6 +34,47 @@ class ConversationListPage extends ConsumerWidget {
     }
   }
 
+  Future<void> _showMyContactQr(BuildContext context, WidgetRef ref) {
+    final user = ref.read(sessionControllerProvider).user;
+    final contactCode = user?.contactCode;
+    if (contactCode == null || contactCode.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('当前账号还没有联络码')),
+      );
+      return Future.value();
+    }
+    final payload = jsonEncode({
+      'kind': 'e2ee-contact-v1',
+      'type': 'contactCode',
+      'value': contactCode,
+    });
+    return showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('我的联络二维码'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            QrImageView(
+              data: payload,
+              version: QrVersions.auto,
+              size: 240,
+              backgroundColor: Colors.white,
+            ),
+            const SizedBox(height: 12),
+            SelectableText('联络码：$contactCode'),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('关闭'),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     ref.listen(messageSyncControllerProvider, (previous, next) {
@@ -42,6 +89,11 @@ class ConversationListPage extends ConsumerWidget {
       appBar: AppBar(
         title: const Text('Chats'),
         actions: [
+          IconButton(
+            tooltip: '我的联络二维码',
+            onPressed: () => _showMyContactQr(context, ref),
+            icon: const Icon(Icons.qr_code_2_outlined),
+          ),
           IconButton(
             tooltip: 'Device keys',
             onPressed: () => context.push('/device-keys'),
@@ -107,8 +159,8 @@ class _NewConversationSheetState extends ConsumerState<_NewConversationSheet> {
   }
 
   Future<void> _search() async {
-    final email = _emailController.text.trim();
-    if (email.length < 3) {
+    final query = _emailController.text.trim();
+    if (query.length < 3) {
       setState(() => _error = '请输入至少 3 个字符');
       return;
     }
@@ -119,11 +171,163 @@ class _NewConversationSheetState extends ConsumerState<_NewConversationSheet> {
     });
 
     try {
-      final results = await ref
-          .read(conversationRepositoryProvider)
-          .searchUsersByEmail(email);
+      final repository = ref.read(conversationRepositoryProvider);
+      final results = query.contains('@')
+          ? await repository.searchUsersByEmail(query)
+          : [await repository.resolveUser(kind: 'contactCode', value: query)];
       if (mounted) {
         setState(() => _results = results);
+      }
+    } on AppError catch (error) {
+      if (mounted) {
+        setState(() => _error = error.message);
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _searching = false);
+      }
+    }
+  }
+
+  ({String kind, String value})? _parseContactQr(String raw) {
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map<String, dynamic> &&
+          decoded['kind'] == 'e2ee-contact-v1') {
+        final type = decoded['type']?.toString();
+        final value = decoded['value']?.toString().trim();
+        if (value == null || value.isEmpty) {
+          return null;
+        }
+        if (type == 'email') {
+          return (kind: 'email', value: value);
+        }
+        if (type == 'contactCode') {
+          return (kind: 'contactCode', value: value);
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  String? _firstQrValue(BarcodeCapture? capture) {
+    if (capture == null) {
+      return null;
+    }
+    for (final barcode in capture.barcodes) {
+      final value = barcode.rawValue?.trim();
+      if (value != null && value.isNotEmpty) {
+        return value;
+      }
+    }
+    return null;
+  }
+
+  Future<String?> _scanContactQrFromCamera() async {
+    final controller = MobileScannerController(
+      detectionSpeed: DetectionSpeed.normal,
+      formats: const [BarcodeFormat.qrCode],
+    );
+    var handled = false;
+    try {
+      return await showModalBottomSheet<String>(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: Colors.black,
+        builder: (context) => SafeArea(
+          child: SizedBox(
+            height: 520,
+            child: Column(
+              children: [
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Padding(
+                        padding: EdgeInsets.all(16),
+                        child: Text(
+                          '扫描联系人二维码',
+                          style: TextStyle(color: Colors.white, fontSize: 18),
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: () => Navigator.of(context).pop(),
+                      icon: const Icon(Icons.close, color: Colors.white),
+                    ),
+                  ],
+                ),
+                Expanded(
+                  child: MobileScanner(
+                    controller: controller,
+                    fit: BoxFit.contain,
+                    onDetect: (capture) async {
+                      if (handled) return;
+                      final raw = _firstQrValue(capture);
+                      if (raw == null) return;
+                      handled = true;
+                      await controller.stop();
+                      if (context.mounted) {
+                        Navigator.of(context).pop(raw);
+                      }
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    } finally {
+      await controller.dispose();
+    }
+  }
+
+  Future<void> _scanContactQr() async {
+    final raw = await _scanContactQrFromCamera();
+    if (raw == null) return;
+    await _resolveScannedContact(raw);
+  }
+
+  Future<void> _pickContactQr() async {
+    final picked = await KeyBackupFileHelper.pickImageFromGallery();
+    if (picked == null) return;
+    final controller = MobileScannerController(
+      autoStart: false,
+      formats: const [BarcodeFormat.qrCode],
+    );
+    try {
+      final capture = await controller.analyzeImage(picked.path);
+      final raw = _firstQrValue(capture);
+      if (raw == null) {
+        setState(() => _error = '未识别到联系人二维码');
+        return;
+      }
+      await _resolveScannedContact(raw);
+    } finally {
+      await controller.dispose();
+    }
+  }
+
+  Future<void> _resolveScannedContact(String raw) async {
+    final parsed = _parseContactQr(raw);
+    if (parsed == null) {
+      setState(() => _error = '二维码不是有效的联系人二维码');
+      return;
+    }
+    setState(() {
+      _searching = true;
+      _error = null;
+    });
+    try {
+      final user = await ref.read(conversationRepositoryProvider).resolveUser(
+            kind: parsed.kind,
+            value: parsed.value,
+          );
+      if (mounted) {
+        setState(() {
+          _emailController.text = parsed.value;
+          _results = [user];
+        });
       }
     } on AppError catch (error) {
       if (mounted) {
@@ -181,7 +385,7 @@ class _NewConversationSheetState extends ConsumerState<_NewConversationSheet> {
                     keyboardType: TextInputType.emailAddress,
                     textInputAction: TextInputAction.search,
                     decoration: const InputDecoration(
-                      labelText: '按 email 搜索用户',
+                      labelText: '输入联络码或 email',
                       prefixIcon: Icon(Icons.search),
                     ),
                     onSubmitted: (_) {
@@ -200,6 +404,26 @@ class _NewConversationSheetState extends ConsumerState<_NewConversationSheet> {
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
                       : const Text('搜索'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: _searching ? null : _scanContactQr,
+                    icon: const Icon(Icons.qr_code_scanner),
+                    label: const Text('扫码添加'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: _searching ? null : _pickContactQr,
+                    icon: const Icon(Icons.photo_library),
+                    label: const Text('相册导入'),
+                  ),
                 ),
               ],
             ),

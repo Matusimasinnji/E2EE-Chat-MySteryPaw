@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../config/app_config.dart';
+import '../../config/api_base_url_controller.dart';
 import '../auth/session_controller.dart';
 import 'api_client.dart';
 import 'dio_platform_adapter.dart';
@@ -14,9 +14,10 @@ final sessionCookieStoreProvider = Provider<SessionCookieStore>((ref) {
 });
 
 final dioProvider = Provider<Dio>((ref) {
+  final apiBaseUrl = ref.watch(apiBaseUrlControllerProvider);
   final dio = Dio(
     BaseOptions(
-      baseUrl: AppConfig.apiBaseUrl,
+      baseUrl: apiBaseUrl,
       connectTimeout: const Duration(seconds: 10),
       receiveTimeout: const Duration(seconds: 20),
       headers: const {'Content-Type': 'application/json'},

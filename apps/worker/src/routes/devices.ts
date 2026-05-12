@@ -1,11 +1,18 @@
 import { Hono } from "hono";
 import {
   createDeviceRequestSchema,
+  resolveUserQuerySchema,
   searchUsersQuerySchema,
   userIdParamSchema
 } from "@e2ee-chat/shared";
 import type { AppEnv } from "../env";
-import { insertDevice, listDevicesByUserId, searchUsersByEmail } from "../db/queries";
+import {
+  insertDevice,
+  listDevicesByUserId,
+  searchUsersByEmail,
+  selectUserByContactCode,
+  selectUserByEmail
+} from "../db/queries";
 import { createIdentityKeyForDevice } from "./auth";
 import { newDeviceId } from "../utils/ids";
 import { fail, ok, readJson } from "../utils/json";
@@ -68,8 +75,36 @@ publicDeviceRoutes.get("/search", async (c) => {
     users: result.results.map((user) => ({
       id: user.id,
       email: user.email,
-      displayName: user.display_name
+      displayName: user.display_name,
+      contactCode: user.contact_code,
+      isGuest: user.is_guest === 1
     }))
+  });
+});
+
+publicDeviceRoutes.get("/resolve", async (c) => {
+  const parsed = resolveUserQuerySchema.safeParse(c.req.query());
+  if (!parsed.success) {
+    return fail(c, 422, "VALIDATION_ERROR", "Invalid user resolve request.");
+  }
+
+  const user =
+    parsed.data.kind === "email"
+      ? await selectUserByEmail(c.env.DB, parsed.data.value)
+      : await selectUserByContactCode(c.env.DB, parsed.data.value);
+
+  if (!user || user.disabled_at !== null || user.id === c.get("user").id) {
+    return fail(c, 404, "USER_NOT_FOUND", "User was not found.");
+  }
+
+  return ok(c, {
+    user: {
+      id: user.id,
+      email: user.email,
+      displayName: user.display_name,
+      contactCode: user.contact_code,
+      isGuest: user.is_guest === 1
+    }
   });
 });
 

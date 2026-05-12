@@ -57,6 +57,10 @@ class DeviceKeyRepository {
     return _identityKeyManager.generateAndStore();
   }
 
+  Future<IdentityKeyRecord?> readLocalIdentityKey() {
+    return _identityKeyManager.read();
+  }
+
   Future<IdentityKeyRecord> uploadPublicIdentityKey() async {
     final record = await _identityKeyManager.read();
     if (record == null) {

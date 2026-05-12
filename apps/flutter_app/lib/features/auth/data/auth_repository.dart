@@ -17,12 +17,22 @@ class AuthRepository {
   final ApiClient _apiClient;
 
   Future<SessionUser> login(LoginRequestDto dto) async {
-    final response = await _apiClient.postJson('/auth/login', body: dto.toJson());
+    final response =
+        await _apiClient.postJson('/auth/login', body: dto.toJson());
     return _readUserOrThrow(response);
   }
 
   Future<SessionUser> register(RegisterRequestDto dto) async {
-    final response = await _apiClient.postJson('/auth/register', body: dto.toJson());
+    final response =
+        await _apiClient.postJson('/auth/register', body: dto.toJson());
+    return _readUserOrThrow(response);
+  }
+
+  Future<SessionUser> continueAsGuest() async {
+    final response = await _apiClient.postJson(
+      '/auth/guest',
+      body: const {'deviceName': 'Guest device'},
+    );
     return _readUserOrThrow(response);
   }
 

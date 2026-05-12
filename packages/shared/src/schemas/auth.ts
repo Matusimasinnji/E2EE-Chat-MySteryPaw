@@ -19,7 +19,13 @@ export const loginRequestSchema = z.object({
 }).strict();
 
 export const logoutRequestSchema = z.object({}).strict();
+export const guestLoginRequestSchema = z
+  .object({
+    deviceName: z.string().trim().min(1).max(80).default("Guest device")
+  })
+  .strict();
 
 export type RegisterRequest = z.infer<typeof registerRequestSchema>;
 export type LoginRequest = z.infer<typeof loginRequestSchema>;
 export type LogoutRequest = z.infer<typeof logoutRequestSchema>;
+export type GuestLoginRequest = z.infer<typeof guestLoginRequestSchema>;

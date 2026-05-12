@@ -10,3 +10,9 @@ export const newConversationId = () => prefixId("conv");
 export const newMessageId = () => prefixId("msg");
 export const newAttachmentId = () => prefixId("att");
 export const newRequestId = () => prefixId("req");
+export const newContactCode = () => {
+  const bytes = new Uint8Array(8);
+  crypto.getRandomValues(bytes);
+  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  return Array.from(bytes, (byte) => alphabet[byte % alphabet.length]).join("");
+};

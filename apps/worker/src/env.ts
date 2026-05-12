@@ -18,6 +18,8 @@ export type AuthUser = {
   id: string;
   email: string;
   displayName: string;
+  contactCode: string | null;
+  isGuest: boolean;
   disabledAt: number | null;
 };
 

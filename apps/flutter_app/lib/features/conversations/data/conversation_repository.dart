@@ -40,6 +40,26 @@ class ConversationRepository {
         .toList(growable: false);
   }
 
+  Future<UserSearchResult> resolveUser({
+    required String kind,
+    required String value,
+  }) async {
+    final query = Uri(queryParameters: {
+      'kind': kind,
+      'value': value.trim(),
+    }).query;
+    final response = await _apiClient.getJson('/users/resolve?$query');
+    if (!response.ok) {
+      throw response.error?.toAppError() ?? const AppError('无法查找联系人');
+    }
+
+    final user = response.data?['user'];
+    if (user is! Map<String, dynamic>) {
+      throw const AppError('服务器响应格式错误');
+    }
+    return UserSearchResult.fromJson(user);
+  }
+
   Future<ConversationSummary> createOneToOneConversation(
       UserSearchResult user) async {
     final response = await _apiClient.postJson(

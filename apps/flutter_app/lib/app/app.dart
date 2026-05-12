@@ -5,7 +5,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/auth/session_controller.dart';
 import '../core/sync/message_sync_controller.dart';
+import '../config/api_base_url_controller.dart';
 import '../features/auth/data/auth_repository.dart';
+import '../features/keys/data/device_key_repository.dart';
 import 'router.dart';
 import 'theme.dart';
 
@@ -32,10 +34,31 @@ class _E2EEChatAppState extends ConsumerState<E2EEChatApp> {
             .read(messageSyncControllerProvider.notifier)
             .handleSessionChanged(next.isAuthenticated),
       );
+      if (next.isAuthenticated) {
+        unawaited(_ensureDeviceKey());
+      }
     }, fireImmediately: true);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      unawaited(_restoreSession());
+      unawaited(_loadConfigAndRestoreSession());
     });
+  }
+
+  Future<void> _loadConfigAndRestoreSession() async {
+    await ref.read(apiBaseUrlControllerProvider.notifier).load();
+    await _restoreSession();
+  }
+
+  Future<void> _ensureDeviceKey() async {
+    try {
+      final repository = ref.read(deviceKeyRepositoryProvider);
+      var record = await repository.readLocalIdentityKey();
+      record ??= await repository.generateLocalIdentityKey();
+      if (!record.isUploaded) {
+        await repository.uploadPublicIdentityKey();
+      }
+    } catch (_) {
+      // Key management page can surface actionable errors if automatic setup fails.
+    }
   }
 
   Future<void> _restoreSession() async {

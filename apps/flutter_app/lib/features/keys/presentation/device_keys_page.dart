@@ -1,8 +1,12 @@
 // ignore_for_file: deprecated_member_use
 
+import 'dart:math' as math;
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:gal/gal.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:qr_flutter/qr_flutter.dart';
@@ -26,6 +30,7 @@ class _DeviceKeysPageState extends ConsumerState<DeviceKeysPage> {
   bool _busy = false;
   String? _error;
   static final Set<String> _legacyMigrationHandledForUser = {};
+  static const _backupQrErrorCorrectionLevel = QrErrorCorrectLevel.M;
 
   @override
   void initState() {
@@ -341,13 +346,30 @@ class _DeviceKeysPageState extends ConsumerState<DeviceKeysPage> {
                             color: Colors.white,
                             borderRadius: BorderRadius.circular(8),
                           ),
-                          child: QrImageView(
-                            data: backup.jsonText,
-                            version: QrVersions.auto,
-                            size: 200,
-                            errorCorrectionLevel: QrErrorCorrectLevel.H,
-                          ),
+                          child: _backupQrImage(backup.jsonText, 200),
                         ),
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: () => _showFullScreenQr(backup),
+                              icon: const Icon(Icons.fullscreen),
+                              label: const Text('全屏查看'),
+                            ),
+                          ),
+                          if (!PlatformInfo.isWeb) ...[
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                onPressed: () => _saveQrToGallery(backup),
+                                icon: const Icon(Icons.save_alt),
+                                label: const Text('保存到相册'),
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
                       const SizedBox(height: 8),
                       Center(
@@ -440,6 +462,127 @@ class _DeviceKeysPageState extends ConsumerState<DeviceKeysPage> {
           },
         );
       },
+    );
+  }
+
+  Widget _backupQrImage(String data, double size) {
+    return QrImageView(
+      data: data,
+      version: QrVersions.auto,
+      size: size,
+      errorCorrectionLevel: _backupQrErrorCorrectionLevel,
+      backgroundColor: Colors.white,
+    );
+  }
+
+  Future<Uint8List> _buildBackupQrPng(String data) async {
+    final painter = QrPainter(
+      data: data,
+      version: QrVersions.auto,
+      errorCorrectionLevel: _backupQrErrorCorrectionLevel,
+      gapless: false,
+      emptyColor: Colors.white,
+    );
+    final imageData = await painter.toImageData(
+      1536,
+      format: ui.ImageByteFormat.png,
+    );
+    if (imageData == null) {
+      throw const AppError('无法生成二维码图片');
+    }
+    return imageData.buffer.asUint8List();
+  }
+
+  Future<void> _saveQrToGallery(KeyBackupExport backup) async {
+    if (PlatformInfo.isWeb) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('网页版暂不支持保存到相册')),
+      );
+      return;
+    }
+
+    try {
+      final bytes = await _buildBackupQrPng(backup.jsonText);
+      await Gal.putImageBytes(
+        bytes,
+        album: 'E2EE Chat',
+        name: backup.fileName.replaceAll(RegExp(r'\.json$'), '-qr.png'),
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('二维码已保存到相册')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('保存二维码失败：$e')),
+      );
+    }
+  }
+
+  Future<void> _showFullScreenQr(KeyBackupExport backup) {
+    return showDialog<void>(
+      context: context,
+      useRootNavigator: true,
+      builder: (context) => Dialog.fullscreen(
+        backgroundColor: Colors.white,
+        child: Scaffold(
+          backgroundColor: Colors.white,
+          appBar: AppBar(
+            backgroundColor: Colors.white,
+            foregroundColor: Colors.black87,
+            title: const Text('备份二维码'),
+            actions: [
+              IconButton(
+                tooltip: '关闭',
+                onPressed: () => Navigator.of(context).pop(),
+                icon: const Icon(Icons.close),
+              ),
+            ],
+          ),
+          body: SafeArea(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final qrSize = math.min(
+                  constraints.maxWidth - 32,
+                  constraints.maxHeight - 96,
+                );
+                return Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    children: [
+                      Expanded(
+                        child: Center(
+                          child: _backupQrImage(
+                            backup.jsonText,
+                            qrSize.clamp(220.0, 720.0).toDouble(),
+                          ),
+                        ),
+                      ),
+                      Text(
+                        '请用另一台设备扫描，或截屏后从相册导入。',
+                        style: Theme.of(context)
+                            .textTheme
+                            .bodyMedium
+                            ?.copyWith(color: Colors.black87),
+                        textAlign: TextAlign.center,
+                      ),
+                      if (!PlatformInfo.isWeb) ...[
+                        const SizedBox(height: 12),
+                        FilledButton.icon(
+                          onPressed: () => _saveQrToGallery(backup),
+                          icon: const Icon(Icons.save_alt),
+                          label: const Text('保存到相册'),
+                        ),
+                      ],
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -587,7 +730,7 @@ class _ExportKeyBackupDialogState extends State<ExportKeyBackupDialog> {
       ),
       color: Theme.of(context).colorScheme.surface,
       child: SafeArea(
-        top: false,
+        top: true,
         child: Padding(
           padding: EdgeInsets.only(
             left: 16,
@@ -854,10 +997,8 @@ class _ImportKeyBackupDialogState extends State<ImportKeyBackupDialog> {
       return;
     }
 
-    final controller = MobileScannerController(autoStart: false);
     try {
-      final capture = await controller.analyzeImage(picked.path);
-      final barcode = _firstBarcodeValue(capture);
+      final barcode = await _analyzeQrImagePath(picked.path);
       if (!mounted) return;
       if (barcode == null) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -875,6 +1016,17 @@ class _ImportKeyBackupDialogState extends State<ImportKeyBackupDialog> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _error = '从相册识别失败：$e');
+    }
+  }
+
+  Future<String?> _analyzeQrImagePath(String path) async {
+    final controller = MobileScannerController(
+      autoStart: false,
+      formats: const [BarcodeFormat.qrCode],
+    );
+    try {
+      final capture = await controller.analyzeImage(path);
+      return _firstBarcodeValue(capture);
     } finally {
       await controller.dispose();
     }
@@ -975,9 +1127,8 @@ class _ImportKeyBackupDialogState extends State<ImportKeyBackupDialog> {
                             }
 
                             try {
-                              final capture =
-                                  await controller.analyzeImage(picked.path);
-                              final barcode = _firstBarcodeValue(capture);
+                              final barcode =
+                                  await _analyzeQrImagePath(picked.path);
                               if (barcode != null) {
                                 if (context.mounted) {
                                   await finishScan(context, barcode);
@@ -1044,7 +1195,7 @@ class _ImportKeyBackupDialogState extends State<ImportKeyBackupDialog> {
       ),
       color: Theme.of(context).colorScheme.surface,
       child: SafeArea(
-        top: false,
+        top: true,
         child: Padding(
           padding: EdgeInsets.only(
             left: 16,

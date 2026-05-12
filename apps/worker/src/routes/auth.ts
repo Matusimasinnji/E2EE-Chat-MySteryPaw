@@ -1,22 +1,52 @@
 import { Hono } from "hono";
-import { loginRequestSchema, logoutRequestSchema, registerRequestSchema } from "@e2ee-chat/shared";
+import {
+  guestLoginRequestSchema,
+  loginRequestSchema,
+  logoutRequestSchema,
+  registerRequestSchema
+} from "@e2ee-chat/shared";
 import type { AppEnv } from "../env";
-import { insertDevice, insertIdentityKey, insertUser, selectUserByEmail } from "../db/queries";
+import {
+  insertDevice,
+  insertIdentityKey,
+  insertUser,
+  selectUserByContactCode,
+  selectUserByEmail
+} from "../db/queries";
 import { hashPassword, verifyPassword } from "../services/password";
 import { createSession, revokeCurrentSession } from "../services/session";
 import { verifyTurnstileIfRequired } from "../services/turnstile";
-import { newDeviceId, newIdentityKeyId, newUserId } from "../utils/ids";
+import { newContactCode, newDeviceId, newIdentityKeyId, newUserId } from "../utils/ids";
 import { fail, HttpError, ok, readJson, readJsonOrEmptyObject } from "../utils/json";
 import { nowUnixMs } from "../utils/time";
 
 export const publicAuthRoutes = new Hono<AppEnv>();
 export const protectedAuthRoutes = new Hono<AppEnv>();
 
-const userResponse = (user: { id: string; email: string; display_name: string }) => ({
+const userResponse = (user: {
+  id: string;
+  email: string;
+  display_name: string;
+  contact_code?: string | null;
+  is_guest?: number;
+}) => ({
   id: user.id,
   email: user.email,
-  displayName: user.display_name
+  displayName: user.display_name,
+  contactCode: user.contact_code ?? null,
+  isGuest: user.is_guest === 1
 });
+
+const allocateContactCode = async (db: D1Database) => {
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    const contactCode = newContactCode();
+    const existing = await selectUserByContactCode(db, contactCode);
+    if (!existing) {
+      return contactCode;
+    }
+  }
+  throw new HttpError(500, "CONTACT_CODE_UNAVAILABLE", "Could not allocate contact code.");
+};
 
 publicAuthRoutes.post("/register", async (c) => {
   try {
@@ -37,6 +67,7 @@ publicAuthRoutes.post("/register", async (c) => {
     const now = nowUnixMs();
     const userId = newUserId();
     const deviceId = newDeviceId();
+    const contactCode = await allocateContactCode(c.env.DB);
 
     await insertUser(c.env.DB, {
       id: userId,
@@ -46,6 +77,7 @@ publicAuthRoutes.post("/register", async (c) => {
       passwordSalt: password.passwordSalt,
       passwordAlgorithm: password.passwordAlgorithm,
       passwordParamsJson: password.passwordParamsJson,
+      contactCode,
       createdAt: now,
       updatedAt: now
     });
@@ -67,7 +99,9 @@ publicAuthRoutes.post("/register", async (c) => {
         user: {
           id: userId,
           email: input.email,
-          displayName: input.displayName
+          displayName: input.displayName,
+          contactCode,
+          isGuest: false
         },
         device: {
           id: deviceId,
@@ -82,6 +116,64 @@ publicAuthRoutes.post("/register", async (c) => {
     }
     throw new HttpError(500, "INTERNAL_ERROR", "An unexpected error occurred.");
   }
+});
+
+publicAuthRoutes.post("/guest", async (c) => {
+  const parsed = guestLoginRequestSchema.safeParse(await readJsonOrEmptyObject(c));
+  if (!parsed.success) {
+    return fail(c, 422, "VALIDATION_ERROR", "Invalid guest request.");
+  }
+
+  const now = nowUnixMs();
+  const userId = newUserId();
+  const deviceId = newDeviceId();
+  const contactCode = await allocateContactCode(c.env.DB);
+  const email = `${contactCode.toLowerCase()}@guest.local.invalid`;
+  const displayName = `Guest ${contactCode}`;
+  const password = await hashPassword(crypto.randomUUID());
+
+  await insertUser(c.env.DB, {
+    id: userId,
+    email,
+    displayName,
+    passwordHash: password.passwordHash,
+    passwordSalt: password.passwordSalt,
+    passwordAlgorithm: password.passwordAlgorithm,
+    passwordParamsJson: password.passwordParamsJson,
+    contactCode,
+    isGuest: true,
+    createdAt: now,
+    updatedAt: now
+  });
+
+  await insertDevice(c.env.DB, {
+    id: deviceId,
+    userId,
+    deviceName: parsed.data.deviceName,
+    platform: null,
+    publicIdentityKey: null,
+    createdAt: now
+  });
+
+  await createSession(c, userId);
+
+  return ok(
+    c,
+    {
+      user: {
+        id: userId,
+        email,
+        displayName,
+        contactCode,
+        isGuest: true
+      },
+      device: {
+        id: deviceId,
+        deviceName: parsed.data.deviceName
+      }
+    },
+    201
+  );
 });
 
 publicAuthRoutes.post("/login", async (c) => {

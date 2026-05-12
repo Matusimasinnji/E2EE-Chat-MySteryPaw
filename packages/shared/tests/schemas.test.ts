@@ -5,6 +5,7 @@ import {
   loginRequestSchema,
   logoutRequestSchema,
   registerRequestSchema,
+  resolveUserQuerySchema,
   searchUsersQuerySchema,
   syncQuerySchema,
   uploadDeviceKeysRequestSchema
@@ -69,6 +70,22 @@ describe("shared schemas", () => {
     expect(parsed.email).toBe("user@example.com");
     expect(parsed.limit).toBe(3);
     expect(searchUsersQuerySchema.safeParse({ email: "ab" }).success).toBe(false);
+  });
+
+  it("validates user resolving by email or contact code", () => {
+    expect(
+      resolveUserQuerySchema.parse({
+        kind: "contactCode",
+        value: "ab12cd34"
+      })
+    ).toMatchObject({ kind: "contactCode", value: "AB12CD34" });
+
+    expect(
+      resolveUserQuerySchema.safeParse({
+        kind: "phone",
+        value: "123"
+      }).success
+    ).toBe(false);
   });
 
   it("validates device key upload public fields only", () => {

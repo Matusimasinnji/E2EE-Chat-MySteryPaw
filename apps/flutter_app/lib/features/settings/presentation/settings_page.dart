@@ -4,21 +4,97 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../config/app_config.dart';
+import '../../../config/api_base_url_controller.dart';
 import '../../../core/auth/session_controller.dart';
 import '../../../core/network/dio_factory.dart';
 import '../../../core/sync/message_sync_controller.dart';
 import '../../../features/auth/data/auth_repository.dart';
+import '../../../features/keys/data/device_key_repository.dart';
 
 class SettingsPage extends ConsumerWidget {
   const SettingsPage({super.key});
 
+  Future<void> _editApiBaseUrl(BuildContext context, WidgetRef ref) async {
+    final controller = TextEditingController(
+      text: ref.read(apiBaseUrlControllerProvider),
+    );
+    final next = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('自定义后端 API'),
+        content: TextField(
+          controller: controller,
+          keyboardType: TextInputType.url,
+          decoration: const InputDecoration(
+            labelText: 'API 地址',
+            helperText: '例如 https://example.workers.dev',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('取消'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop('__reset__'),
+            child: const Text('恢复默认'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(controller.text),
+            child: const Text('保存'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (next == null) return;
+    try {
+      if (next == '__reset__') {
+        await ref.read(apiBaseUrlControllerProvider.notifier).reset();
+      } else {
+        await ref.read(apiBaseUrlControllerProvider.notifier).setBaseUrl(next);
+      }
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('API 地址已更新，后续请求将使用新地址')),
+      );
+    } catch (e) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.toString())),
+      );
+    }
+  }
+
   Future<void> _logout(BuildContext context, WidgetRef ref) async {
+    final deleteLocal = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('退出登录'),
+            content: const Text('是否同时删除本地缓存记录和本地设备密钥？不删除时，本地密钥会保留在此设备。'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(false),
+                child: const Text('仅退出'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.of(context).pop(true),
+                child: const Text('删除并退出'),
+              ),
+            ],
+          ),
+        ) ??
+        false;
     try {
       await ref.read(authRepositoryProvider).logout();
     } finally {
       await ref.read(sessionCookieStoreProvider).clear();
       ref.read(messageSyncControllerProvider.notifier).stop();
+      if (deleteLocal) {
+        try {
+          await ref.read(deviceKeyRepositoryProvider).deleteLocalIdentityKey();
+        } catch (_) {}
+      }
       await ref.read(sessionControllerProvider.notifier).clear();
     }
     if (context.mounted) {
@@ -30,6 +106,7 @@ class SettingsPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final session = ref.watch(sessionControllerProvider);
     final syncState = ref.watch(messageSyncControllerProvider);
+    final apiBaseUrl = ref.watch(apiBaseUrlControllerProvider);
     final user = session.user;
 
     return Scaffold(
@@ -51,7 +128,9 @@ class SettingsPage extends ConsumerWidget {
           Card(
             child: ListTile(
               title: const Text('API baseUrl'),
-              subtitle: const Text(AppConfig.apiBaseUrl),
+              subtitle: Text(apiBaseUrl),
+              trailing: const Icon(Icons.edit_outlined),
+              onTap: () => _editApiBaseUrl(context, ref),
             ),
           ),
           const SizedBox(height: 12),

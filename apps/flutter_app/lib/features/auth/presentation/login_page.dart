@@ -65,6 +65,31 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     }
   }
 
+  Future<void> _continueAsGuest() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+
+    try {
+      final user = await ref.read(authRepositoryProvider).continueAsGuest();
+      await ref.read(sessionControllerProvider.notifier).setAuthenticated(user);
+      if (mounted) {
+        context.go('/chats');
+      }
+    } on AppError catch (error) {
+      if (!mounted) return;
+      setState(() => _error = error.message);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _error = '无法创建临时身份，请检查网络或 API 地址');
+    } finally {
+      if (mounted) {
+        setState(() => _loading = false);
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -117,6 +142,12 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                             child: CircularProgressIndicator(strokeWidth: 2),
                           )
                         : const Text('登录'),
+                  ),
+                  const SizedBox(height: 8),
+                  OutlinedButton.icon(
+                    onPressed: _loading ? null : _continueAsGuest,
+                    icon: const Icon(Icons.bolt_outlined),
+                    label: const Text('免登录使用'),
                   ),
                   TextButton(
                     onPressed: () => context.go('/register'),

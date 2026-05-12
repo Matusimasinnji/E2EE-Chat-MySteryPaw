@@ -85,6 +85,11 @@ class TestStatement {
       return (this.db.users.find((user) => user.email === this.values[0]) ?? null) as T | null;
     }
 
+    if (sql.includes("SELECT * FROM users WHERE contact_code")) {
+      return (this.db.users.find((user) => user.contact_code === this.values[0]) ??
+        null) as T | null;
+    }
+
     if (sql.includes("FROM sessions") && sql.includes("INNER JOIN users")) {
       const tokenHash = asString(this.values[0]);
       const now = asNumber(this.values[1]);
@@ -103,6 +108,8 @@ class TestStatement {
         user_id: user.id,
         email: user.email,
         display_name: user.display_name,
+        contact_code: user.contact_code,
+        is_guest: user.is_guest,
         disabled_at: user.disabled_at
       } satisfies ActiveSessionRow;
       return row as T;
@@ -143,7 +150,7 @@ class TestStatement {
   async all<T>(): Promise<D1Result<T>> {
     const sql = this.sql.replace(/\s+/g, " ");
 
-    if (sql.includes("SELECT id, email, display_name FROM users")) {
+    if (sql.includes("SELECT id, email, display_name") && sql.includes("FROM users")) {
       const emailQuery = asString(this.values[0]).replaceAll("%", "");
       const requesterUserId = asString(this.values[1]);
       const limit = asNumber(this.values[2]);
@@ -159,7 +166,9 @@ class TestStatement {
           .map((user) => ({
             id: user.id,
             email: user.email,
-            display_name: user.display_name
+            display_name: user.display_name,
+            contact_code: user.contact_code,
+            is_guest: user.is_guest
           })) as T[]
       );
     }
@@ -284,8 +293,10 @@ class TestStatement {
         password_salt: asString(this.values[4]),
         password_algorithm: asString(this.values[5]),
         password_params_json: asString(this.values[6]),
-        created_at: asNumber(this.values[7]),
-        updated_at: asNumber(this.values[8]),
+        contact_code: asNullableString(this.values[7]),
+        is_guest: asNumber(this.values[8]),
+        created_at: asNumber(this.values[9]),
+        updated_at: asNumber(this.values[10]),
         disabled_at: null
       });
     }

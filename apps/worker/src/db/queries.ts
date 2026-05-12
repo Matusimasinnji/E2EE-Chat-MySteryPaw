@@ -6,6 +6,8 @@ export type UserRow = {
   password_salt: string;
   password_algorithm: string;
   password_params_json: string;
+  contact_code: string | null;
+  is_guest: number;
   created_at: number;
   updated_at: number;
   disabled_at: number | null;
@@ -15,6 +17,8 @@ export type UserPublicRow = {
   id: string;
   email: string;
   display_name: string;
+  contact_code: string | null;
+  is_guest: number;
 };
 
 export type ActiveSessionRow = {
@@ -22,6 +26,8 @@ export type ActiveSessionRow = {
   user_id: string;
   email: string;
   display_name: string;
+  contact_code: string | null;
+  is_guest: number;
   disabled_at: number | null;
 };
 
@@ -111,6 +117,12 @@ export type AttachmentRow = {
 export const selectUserByEmail = (db: D1Database, email: string) =>
   db.prepare("SELECT * FROM users WHERE email = ? LIMIT 1").bind(email).first<UserRow>();
 
+export const selectUserByContactCode = (db: D1Database, contactCode: string) =>
+  db
+    .prepare("SELECT * FROM users WHERE contact_code = ? AND disabled_at IS NULL LIMIT 1")
+    .bind(contactCode)
+    .first<UserRow>();
+
 export const selectUserById = (db: D1Database, userId: string) =>
   db.prepare("SELECT * FROM users WHERE id = ? LIMIT 1").bind(userId).first<UserRow>();
 
@@ -122,7 +134,7 @@ export const searchUsersByEmail = (
 ) =>
   db
     .prepare(
-      `SELECT id, email, display_name
+      `SELECT id, email, display_name, contact_code, is_guest
       FROM users
       WHERE email LIKE ?
         AND id != ?
@@ -143,6 +155,8 @@ export const insertUser = (
     passwordSalt: string;
     passwordAlgorithm: string;
     passwordParamsJson: string;
+    contactCode?: string | null;
+    isGuest?: boolean;
     createdAt: number;
     updatedAt: number;
   }
@@ -151,8 +165,9 @@ export const insertUser = (
     .prepare(
       `INSERT INTO users (
         id, email, display_name, password_hash, password_salt,
-        password_algorithm, password_params_json, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        password_algorithm, password_params_json, contact_code, is_guest,
+        created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
     .bind(
       user.id,
@@ -162,6 +177,8 @@ export const insertUser = (
       user.passwordSalt,
       user.passwordAlgorithm,
       user.passwordParamsJson,
+      user.contactCode ?? null,
+      user.isGuest === true ? 1 : 0,
       user.createdAt,
       user.updatedAt
     )
@@ -204,6 +221,8 @@ export const selectActiveSessionByTokenHash = (db: D1Database, tokenHash: string
         sessions.user_id AS user_id,
         users.email AS email,
         users.display_name AS display_name,
+        users.contact_code AS contact_code,
+        users.is_guest AS is_guest,
         users.disabled_at AS disabled_at
       FROM sessions
       INNER JOIN users ON users.id = sessions.user_id

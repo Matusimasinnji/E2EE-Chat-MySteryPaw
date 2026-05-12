@@ -105,6 +105,8 @@ export const readCurrentSession = async (
       id: session.user_id,
       email: session.email,
       displayName: session.display_name,
+      contactCode: session.contact_code,
+      isGuest: session.is_guest === 1,
       disabledAt: session.disabled_at
     }
   };

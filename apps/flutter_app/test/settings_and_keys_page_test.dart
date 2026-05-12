@@ -51,6 +51,11 @@ class FakeDeviceKeyRepository implements DeviceKeyRepository {
   }
 
   @override
+  Future<IdentityKeyRecord?> readLocalIdentityKey() async {
+    return _record;
+  }
+
+  @override
   Future<IdentityKeyRecord> uploadPublicIdentityKey() async {
     return _record;
   }

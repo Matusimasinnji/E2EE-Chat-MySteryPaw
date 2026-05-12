@@ -99,6 +99,29 @@ describe("auth routes", () => {
     expect(response.headers.get("Set-Cookie")).toContain("e2ee_session=");
   });
 
+  it("creates a guest session with a server allocated contact code", async () => {
+    const db = new TestD1Database();
+    const response = await createApp().request(
+      "/auth/guest",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ deviceName: "Guest phone" })
+      },
+      createTestEnv(db)
+    );
+    const body = (await response.json()) as {
+      ok: true;
+      data: { user: { contactCode: string; isGuest: boolean } };
+    };
+
+    expect(response.status).toBe(201);
+    expect(response.headers.get("Set-Cookie")).toContain("e2ee_session=");
+    expect(body.data.user.isGuest).toBe(true);
+    expect(body.data.user.contactCode).toMatch(/^[A-Z2-9]{8}$/);
+    expect(db.users[0]?.contact_code).toBe(body.data.user.contactCode);
+  });
+
   it("rejects protected routes without a session", async () => {
     const response = await createApp().request("/me", {}, createTestEnv(new TestD1Database()));
     const body = (await response.json()) as ApiBody;
