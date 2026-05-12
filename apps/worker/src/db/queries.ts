@@ -126,6 +126,59 @@ export const selectUserByContactCode = (db: D1Database, contactCode: string) =>
 export const selectUserById = (db: D1Database, userId: string) =>
   db.prepare("SELECT * FROM users WHERE id = ? LIMIT 1").bind(userId).first<UserRow>();
 
+export const updateUserDisplayName = (
+  db: D1Database,
+  userId: string,
+  displayName: string,
+  updatedAt: number
+) =>
+  db
+    .prepare("UPDATE users SET display_name = ?, updated_at = ? WHERE id = ? AND disabled_at IS NULL")
+    .bind(displayName, updatedAt, userId)
+    .run();
+
+export const updateUserEmail = (
+  db: D1Database,
+  userId: string,
+  email: string,
+  updatedAt: number
+) =>
+  db
+    .prepare("UPDATE users SET email = ?, updated_at = ? WHERE id = ? AND disabled_at IS NULL")
+    .bind(email, updatedAt, userId)
+    .run();
+
+export const updateUserPassword = (
+  db: D1Database,
+  userId: string,
+  password: {
+    passwordHash: string;
+    passwordSalt: string;
+    passwordAlgorithm: string;
+    passwordParamsJson: string;
+  },
+  updatedAt: number
+) =>
+  db
+    .prepare(
+      `UPDATE users
+      SET password_hash = ?,
+        password_salt = ?,
+        password_algorithm = ?,
+        password_params_json = ?,
+        updated_at = ?
+      WHERE id = ? AND disabled_at IS NULL`
+    )
+    .bind(
+      password.passwordHash,
+      password.passwordSalt,
+      password.passwordAlgorithm,
+      password.passwordParamsJson,
+      updatedAt,
+      userId
+    )
+    .run();
+
 export const searchUsersByEmail = (
   db: D1Database,
   emailQuery: string,

@@ -18,5 +18,28 @@ export const resolveUserQuerySchema = z
     value: input.kind === "email" ? input.value.toLowerCase() : input.value.toUpperCase()
   }));
 
+export const updateProfileRequestSchema = z
+  .object({
+    displayName: z.string().trim().min(1).max(80)
+  })
+  .strict();
+
+export const updateEmailRequestSchema = z
+  .object({
+    email: z.string().trim().email().max(320).toLowerCase(),
+    currentPassword: z.string().min(8).max(256)
+  })
+  .strict();
+
+export const updatePasswordRequestSchema = z
+  .object({
+    currentPassword: z.string().min(8).max(256),
+    nextPassword: z.string().min(8).max(256)
+  })
+  .strict();
+
 export type SearchUsersQuery = z.infer<typeof searchUsersQuerySchema>;
 export type ResolveUserQuery = z.infer<typeof resolveUserQuerySchema>;
+export type UpdateProfileRequest = z.infer<typeof updateProfileRequestSchema>;
+export type UpdateEmailRequest = z.infer<typeof updateEmailRequestSchema>;
+export type UpdatePasswordRequest = z.infer<typeof updatePasswordRequestSchema>;

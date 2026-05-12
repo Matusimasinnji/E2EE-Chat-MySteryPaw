@@ -10,6 +10,11 @@ abstract class ApiClient {
     String path, {
     Map<String, dynamic>? body,
   });
+
+  Future<ApiEnvelope<Map<String, dynamic>>> patchJson(
+    String path, {
+    Map<String, dynamic>? body,
+  });
 }
 
 class DioApiClient implements ApiClient {
@@ -30,6 +35,14 @@ class DioApiClient implements ApiClient {
     Map<String, dynamic>? body,
   }) async {
     return _send(() => _dio.post<Object?>(path, data: body ?? const {}));
+  }
+
+  @override
+  Future<ApiEnvelope<Map<String, dynamic>>> patchJson(
+    String path, {
+    Map<String, dynamic>? body,
+  }) async {
+    return _send(() => _dio.patch<Object?>(path, data: body ?? const {}));
   }
 
   Future<ApiEnvelope<Map<String, dynamic>>> _send(

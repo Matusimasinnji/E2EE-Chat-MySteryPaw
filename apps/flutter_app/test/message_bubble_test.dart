@@ -21,6 +21,7 @@ void main() {
               createdAt: DateTime.fromMillisecondsSinceEpoch(1),
             ),
             text: '开发占位密文消息',
+            isMine: false,
             placeholder: true,
           ),
         ),

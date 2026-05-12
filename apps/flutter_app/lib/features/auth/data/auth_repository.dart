@@ -40,6 +40,44 @@ class AuthRepository {
     await _apiClient.postJson('/auth/logout');
   }
 
+  Future<SessionUser> updateDisplayName(String displayName) async {
+    final response = await _apiClient.patchJson(
+      '/me/profile',
+      body: {'displayName': displayName},
+    );
+    return _readUserOrThrow(response);
+  }
+
+  Future<SessionUser> updateEmail({
+    required String email,
+    required String currentPassword,
+  }) async {
+    final response = await _apiClient.patchJson(
+      '/me/email',
+      body: {
+        'email': email,
+        'currentPassword': currentPassword,
+      },
+    );
+    return _readUserOrThrow(response);
+  }
+
+  Future<void> updatePassword({
+    required String currentPassword,
+    required String nextPassword,
+  }) async {
+    final response = await _apiClient.patchJson(
+      '/me/password',
+      body: {
+        'currentPassword': currentPassword,
+        'nextPassword': nextPassword,
+      },
+    );
+    if (!response.ok) {
+      throw response.error?.toAppError() ?? const AppError('请求失败');
+    }
+  }
+
   Future<SessionUser?> me() async {
     final response = await _apiClient.getJson('/me');
     if (!response.ok) {

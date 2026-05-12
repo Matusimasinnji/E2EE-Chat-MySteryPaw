@@ -90,6 +90,10 @@ class TestStatement {
         null) as T | null;
     }
 
+    if (sql.includes("SELECT * FROM users WHERE id")) {
+      return (this.db.users.find((user) => user.id === this.values[0]) ?? null) as T | null;
+    }
+
     if (sql.includes("FROM sessions") && sql.includes("INNER JOIN users")) {
       const tokenHash = asString(this.values[0]);
       const now = asNumber(this.values[1]);
@@ -401,6 +405,40 @@ class TestStatement {
       const session = this.db.sessions.find((item) => item.id === sessionId);
       if (session) {
         session.revoked_at = revokedAt;
+      }
+    }
+
+    if (sql.includes("UPDATE users SET display_name")) {
+      const displayName = asString(this.values[0]);
+      const updatedAt = asNumber(this.values[1]);
+      const userId = asString(this.values[2]);
+      const user = this.db.users.find((item) => item.id === userId && item.disabled_at === null);
+      if (user) {
+        user.display_name = displayName;
+        user.updated_at = updatedAt;
+      }
+    }
+
+    if (sql.includes("UPDATE users SET email")) {
+      const email = asString(this.values[0]);
+      const updatedAt = asNumber(this.values[1]);
+      const userId = asString(this.values[2]);
+      const user = this.db.users.find((item) => item.id === userId && item.disabled_at === null);
+      if (user) {
+        user.email = email;
+        user.updated_at = updatedAt;
+      }
+    }
+
+    if (sql.includes("UPDATE users") && sql.includes("password_hash")) {
+      const userId = asString(this.values[5]);
+      const user = this.db.users.find((item) => item.id === userId && item.disabled_at === null);
+      if (user) {
+        user.password_hash = asString(this.values[0]);
+        user.password_salt = asString(this.values[1]);
+        user.password_algorithm = asString(this.values[2]);
+        user.password_params_json = asString(this.values[3]);
+        user.updated_at = asNumber(this.values[4]);
       }
     }
 

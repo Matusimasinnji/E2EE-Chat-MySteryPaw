@@ -22,6 +22,14 @@ class FakeApiClient implements ApiClient {
   }) async {
     return response;
   }
+
+  @override
+  Future<ApiEnvelope<Map<String, dynamic>>> patchJson(
+    String path, {
+    Map<String, dynamic>? body,
+  }) async {
+    return response;
+  }
 }
 
 void main() {

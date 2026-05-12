@@ -10,6 +10,7 @@ import '../../../core/sync/message_sync_controller.dart';
 import '../../../security/identity_key_manager.dart';
 import '../../../security/message_crypto.dart';
 import '../../keys/data/device_key_repository.dart';
+import '../data/conversation_local_settings.dart';
 import '../data/conversation_dtos.dart';
 import '../data/conversation_repository.dart';
 import 'widgets/message_bubble.dart';
@@ -154,6 +155,112 @@ class _ConversationDetailPageState
     return null;
   }
 
+  Future<void> _editRemark({
+    required String userId,
+    required String currentRemark,
+  }) async {
+    final controller = TextEditingController(text: currentRemark);
+    final next = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('聊天备注'),
+        content: TextField(
+          controller: controller,
+          decoration: const InputDecoration(labelText: '备注'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(controller.text),
+            child: const Text('保存'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (next == null) return;
+    await ref
+        .read(conversationLocalSettingsProvider)
+        .writeRemark(userId, widget.conversationId, next);
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('备注已保存在本机')),
+      );
+    }
+  }
+
+  Future<void> _showConversationSettings(
+    List<ConversationMemberKeys> members,
+    String? currentUserId,
+  ) async {
+    if (currentUserId == null) return;
+    final settings = ref.read(conversationLocalSettingsProvider);
+    final remark =
+        await settings.readRemark(currentUserId, widget.conversationId) ?? '';
+    if (!mounted) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              Text('聊天设置', style: Theme.of(context).textTheme.titleLarge),
+              const SizedBox(height: 12),
+              ListTile(
+                leading: const Icon(Icons.edit_note_outlined),
+                title: const Text('备注'),
+                subtitle: Text(remark.isEmpty ? '未设置' : remark),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () {
+                  Navigator.of(context).pop();
+                  _editRemark(userId: currentUserId, currentRemark: remark);
+                },
+              ),
+              const Divider(),
+              Text('成员设备', style: Theme.of(context).textTheme.titleMedium),
+              const SizedBox(height: 8),
+              for (final member in members)
+                Card(
+                  elevation: 0,
+                  child: ExpansionTile(
+                    leading: Icon(
+                      member.userId == currentUserId
+                          ? Icons.person_outline
+                          : Icons.person_pin_outlined,
+                    ),
+                    title: Text(member.displayName),
+                    subtitle: Text(
+                      member.userId == currentUserId ? '我' : member.userId,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    children: [
+                      if (member.devices.isEmpty)
+                        const ListTile(title: Text('暂无设备密钥')),
+                      for (final device in member.devices)
+                        ListTile(
+                          title: SelectableText('设备 ID：${device.deviceId}'),
+                          subtitle: SelectableText(
+                            '指纹：${device.publicFingerprint}',
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     ref.listen(messageSyncControllerProvider, (previous, next) {
@@ -209,6 +316,16 @@ class _ConversationDetailPageState
             ),
           ],
         ),
+        actions: [
+          IconButton(
+            tooltip: '聊天设置',
+            onPressed: () => _showConversationSettings(
+              members,
+              currentUser?.id,
+            ),
+            icon: const Icon(Icons.more_horiz),
+          ),
+        ],
       ),
       body: Column(
         children: [
@@ -241,14 +358,24 @@ class _ConversationDetailPageState
           ),
           SafeArea(
             child: Padding(
-              padding: const EdgeInsets.all(12),
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
               child: Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   Expanded(
                     child: TextField(
                       controller: _messageController,
+                      minLines: 1,
+                      maxLines: 4,
                       decoration: const InputDecoration(
                         hintText: '输入后在本地加密再发送',
+                        filled: true,
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.all(Radius.circular(22)),
+                          borderSide: BorderSide.none,
+                        ),
+                        contentPadding:
+                            EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                       ),
                     ),
                   ),
@@ -293,7 +420,12 @@ class _DecryptingMessageBubble extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final userId = currentUserId;
     if (userId == null) {
-      return MessageBubble(message: message, text: '消息无法解密', failed: true);
+      return MessageBubble(
+        message: message,
+        text: '消息无法解密',
+        isMine: false,
+        failed: true,
+      );
     }
 
     return FutureBuilder<DecryptedMessage>(
@@ -304,11 +436,16 @@ class _DecryptingMessageBubble extends ConsumerWidget {
       builder: (context, snapshot) {
         final decrypted = snapshot.data;
         if (decrypted == null) {
-          return MessageBubble(message: message, text: '正在解密...');
+          return MessageBubble(
+            message: message,
+            text: '正在解密...',
+            isMine: message.senderUserId == userId,
+          );
         }
         return MessageBubble(
           message: message,
           text: decrypted.text,
+          isMine: message.senderUserId == userId,
           failed: decrypted.failed,
           placeholder: decrypted.isPlaceholder,
         );

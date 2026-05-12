@@ -194,12 +194,8 @@ class _DeviceKeysPageState extends ConsumerState<DeviceKeysPage> {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      builder: (context) => Padding(
-        padding:
-            EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-        child: ExportKeyBackupDialog(
-          repository: ref.read(deviceKeyRepositoryProvider),
-        ),
+      builder: (context) => ExportKeyBackupDialog(
+        repository: ref.read(deviceKeyRepositoryProvider),
       ),
     );
     if (!mounted || backup == null) {
@@ -215,13 +211,9 @@ class _DeviceKeysPageState extends ConsumerState<DeviceKeysPage> {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      builder: (context) => Padding(
-        padding:
-            EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-        child: ImportKeyBackupDialog(
-          repository: ref.read(deviceKeyRepositoryProvider),
-          hasExistingKey: hasExistingKey,
-        ),
+      builder: (context) => ImportKeyBackupDialog(
+        repository: ref.read(deviceKeyRepositoryProvider),
+        hasExistingKey: hasExistingKey,
       ),
     );
     if (!mounted || imported == null) {
@@ -730,20 +722,18 @@ class _ExportKeyBackupDialogState extends State<ExportKeyBackupDialog> {
       ),
       color: Theme.of(context).colorScheme.surface,
       child: SafeArea(
-        top: true,
+        top: false,
         child: Padding(
-          padding: EdgeInsets.only(
-            left: 16,
-            right: 16,
-            top: 12,
-            bottom: MediaQuery.viewInsetsOf(context).bottom + 16,
-          ),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
           child: ConstrainedBox(
             constraints: BoxConstraints(
               maxWidth: 560,
-              maxHeight: MediaQuery.sizeOf(context).height * 0.72,
+              maxHeight: MediaQuery.sizeOf(context).height * 0.76,
             ),
             child: SingleChildScrollView(
+              padding: EdgeInsets.only(
+                bottom: MediaQuery.viewInsetsOf(context).bottom,
+              ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1195,20 +1185,18 @@ class _ImportKeyBackupDialogState extends State<ImportKeyBackupDialog> {
       ),
       color: Theme.of(context).colorScheme.surface,
       child: SafeArea(
-        top: true,
+        top: false,
         child: Padding(
-          padding: EdgeInsets.only(
-            left: 16,
-            right: 16,
-            top: 16,
-            bottom: MediaQuery.viewInsetsOf(context).bottom + 16,
-          ),
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
           child: ConstrainedBox(
             constraints: BoxConstraints(
               maxWidth: 560,
-              maxHeight: MediaQuery.sizeOf(context).height * 0.9,
+              maxHeight: MediaQuery.sizeOf(context).height * 0.82,
             ),
             child: SingleChildScrollView(
+              padding: EdgeInsets.only(
+                bottom: MediaQuery.viewInsetsOf(context).bottom,
+              ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,

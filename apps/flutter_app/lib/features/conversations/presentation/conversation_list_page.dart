@@ -4,9 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
-import 'package:qr_flutter/qr_flutter.dart';
 
-import '../../../core/auth/session_controller.dart';
+import '../../../app/app_bottom_nav.dart';
 import '../../../core/sync/message_sync_controller.dart';
 import '../../../core/errors/app_error.dart';
 import '../../keys/presentation/key_backup_helpers.dart';
@@ -34,47 +33,6 @@ class ConversationListPage extends ConsumerWidget {
     }
   }
 
-  Future<void> _showMyContactQr(BuildContext context, WidgetRef ref) {
-    final user = ref.read(sessionControllerProvider).user;
-    final contactCode = user?.contactCode;
-    if (contactCode == null || contactCode.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('当前账号还没有联络码')),
-      );
-      return Future.value();
-    }
-    final payload = jsonEncode({
-      'kind': 'e2ee-contact-v1',
-      'type': 'contactCode',
-      'value': contactCode,
-    });
-    return showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('我的联络二维码'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            QrImageView(
-              data: payload,
-              version: QrVersions.auto,
-              size: 240,
-              backgroundColor: Colors.white,
-            ),
-            const SizedBox(height: 12),
-            SelectableText('联络码：$contactCode'),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('关闭'),
-          ),
-        ],
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     ref.listen(messageSyncControllerProvider, (previous, next) {
@@ -87,22 +45,12 @@ class ConversationListPage extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Chats'),
+        title: const Text('聊天'),
         actions: [
           IconButton(
-            tooltip: '我的联络二维码',
-            onPressed: () => _showMyContactQr(context, ref),
-            icon: const Icon(Icons.qr_code_2_outlined),
-          ),
-          IconButton(
-            tooltip: 'Device keys',
-            onPressed: () => context.push('/device-keys'),
-            icon: const Icon(Icons.vpn_key_outlined),
-          ),
-          IconButton(
-            tooltip: 'Settings',
-            onPressed: () => context.push('/settings'),
-            icon: const Icon(Icons.settings_outlined),
+            tooltip: '新建聊天',
+            onPressed: () => _openNewConversationSheet(context, ref),
+            icon: const Icon(Icons.add_comment_outlined),
           ),
         ],
       ),
@@ -111,28 +59,67 @@ class ConversationListPage extends ConsumerWidget {
         error: (error, _) => Center(child: Text(error.toString())),
         data: (items) {
           if (items.isEmpty) {
-            return const Center(child: Text('暂无会话'));
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.all(32),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.chat_bubble_outline,
+                      size: 56,
+                      color: Theme.of(context).colorScheme.primary,
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      '还没有聊天',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      '从联系人页添加联系人，或点击右上角创建新会话。',
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.bodyMedium,
+                    ),
+                  ],
+                ),
+              ),
+            );
           }
           return ListView.separated(
+            padding: const EdgeInsets.all(12),
             itemCount: items.length,
-            separatorBuilder: (_, __) => const Divider(height: 1),
+            separatorBuilder: (_, __) => const SizedBox(height: 8),
             itemBuilder: (context, index) {
               final item = items[index];
-              return ListTile(
-                title: Text(item.title ?? 'Encrypted conversation'),
-                subtitle: Text('Updated ${item.updatedAt.toLocal()}'),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => context.push('/chats/${item.id}'),
+              return Card(
+                elevation: 0,
+                child: ListTile(
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                  leading: CircleAvatar(
+                    backgroundColor:
+                        Theme.of(context).colorScheme.primaryContainer,
+                    child: Icon(
+                      Icons.lock_outline,
+                      color: Theme.of(context).colorScheme.onPrimaryContainer,
+                    ),
+                  ),
+                  title: Text(
+                    item.title ?? '加密会话',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  subtitle: Text('最近更新 ${item.updatedAt.toLocal()}'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => context.push('/chats/${item.id}'),
+                ),
               );
             },
           );
         },
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _openNewConversationSheet(context, ref),
-        icon: const Icon(Icons.add_comment_outlined),
-        label: const Text('新建会话'),
-      ),
+      bottomNavigationBar: const AppBottomNav(currentIndex: 0),
     );
   }
 }
