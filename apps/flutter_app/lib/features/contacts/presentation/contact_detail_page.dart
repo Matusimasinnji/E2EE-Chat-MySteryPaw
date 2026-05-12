@@ -1,0 +1,186 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../../core/auth/session_controller.dart';
+import '../../conversations/data/conversation_dtos.dart';
+import '../../conversations/data/conversation_local_settings.dart';
+import '../../conversations/data/conversation_repository.dart';
+import '../data/contact_repository.dart';
+import 'contacts_page.dart';
+
+class ContactDetailPage extends ConsumerWidget {
+  const ContactDetailPage({required this.contactId, super.key});
+
+  final String contactId;
+
+  Future<ContactEntry?> _load(BuildContext context, WidgetRef ref) async {
+    final userId = ref.read(sessionControllerProvider).user?.id;
+    if (userId == null) return null;
+    return ref.read(contactRepositoryProvider).findById(userId, contactId);
+  }
+
+  Future<void> _editRemark(
+    BuildContext context,
+    WidgetRef ref,
+    ContactEntry contact,
+  ) async {
+    final userId = ref.read(sessionControllerProvider).user?.id;
+    if (userId == null) return;
+    final controller = TextEditingController(text: contact.remark ?? '');
+    final next = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('编辑备注'),
+        content: TextField(
+          controller: controller,
+          decoration: const InputDecoration(labelText: '备注'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(controller.text),
+            child: const Text('保存'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (next == null) return;
+    await ref.read(contactRepositoryProvider).updateRemark(
+          userId,
+          contact.id,
+          next,
+        );
+    if (contact.conversationId != null) {
+      await ref.read(conversationLocalSettingsProvider).writeRemark(
+            userId,
+            contact.conversationId!,
+            next,
+          );
+    }
+    ref.invalidate(contactsProvider);
+  }
+
+  Future<void> _sendMessage(
+    BuildContext context,
+    WidgetRef ref,
+    ContactEntry contact,
+  ) async {
+    if (contact.conversationId != null) {
+      context.push('/chats/${contact.conversationId}');
+      return;
+    }
+    final userId = ref.read(sessionControllerProvider).user?.id;
+    if (userId == null) return;
+    final conversation =
+        await ref.read(conversationRepositoryProvider).createOneToOneConversation(
+              UserSearchResult(
+                id: contact.id,
+                email: contact.email,
+                displayName: contact.title,
+                contactCode: contact.contactCode,
+                isGuest: contact.isGuest,
+              ),
+            );
+    await ref
+        .read(contactRepositoryProvider)
+        .attachConversation(userId, contact.id, conversation.id);
+    ref.invalidate(contactsProvider);
+    if (context.mounted) {
+      context.push('/chats/${conversation.id}');
+    }
+  }
+
+  Future<void> _delete(
+    BuildContext context,
+    WidgetRef ref,
+    ContactEntry contact,
+  ) async {
+    final userId = ref.read(sessionControllerProvider).user?.id;
+    if (userId == null) return;
+    await ref.read(contactRepositoryProvider).remove(userId, contact.id);
+    ref.invalidate(contactsProvider);
+    if (context.mounted) context.pop();
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return FutureBuilder<ContactEntry?>(
+      future: _load(context, ref),
+      builder: (context, snapshot) {
+        final contact = snapshot.data;
+        return Scaffold(
+          appBar: AppBar(title: Text(contact?.title ?? '联系人详情')),
+          body: snapshot.connectionState != ConnectionState.done
+              ? const Center(child: CircularProgressIndicator())
+              : contact == null
+                  ? const Center(child: Text('联系人不存在'))
+                  : ListView(
+                      padding: const EdgeInsets.all(16),
+                      children: [
+                        Card(
+                          elevation: 0,
+                          child: Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: Column(
+                              children: [
+                                CircleAvatar(
+                                  radius: 32,
+                                  child: Text(
+                                    contact.title.isEmpty
+                                        ? '?'
+                                        : contact.title.substring(0, 1),
+                                  ),
+                                ),
+                                const SizedBox(height: 12),
+                                Text(
+                                  contact.title,
+                                  style: Theme.of(context).textTheme.titleLarge,
+                                ),
+                                const SizedBox(height: 4),
+                                Text(contact.email),
+                                if (contact.contactCode != null) ...[
+                                  const SizedBox(height: 4),
+                                  SelectableText('联络码：${contact.contactCode}'),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        Card(
+                          elevation: 0,
+                          child: Column(
+                            children: [
+                              ListTile(
+                                leading: const Icon(Icons.chat_outlined),
+                                title: const Text('发送信息'),
+                                trailing: const Icon(Icons.chevron_right),
+                                onTap: () => _sendMessage(context, ref, contact),
+                              ),
+                              ListTile(
+                                leading: const Icon(Icons.edit_note_outlined),
+                                title: const Text('编辑本地备注'),
+                                subtitle: Text(contact.remark ?? '未设置'),
+                                trailing: const Icon(Icons.chevron_right),
+                                onTap: () => _editRemark(context, ref, contact),
+                              ),
+                              ListTile(
+                                leading: const Icon(Icons.delete_outline),
+                                title: const Text('删除联系人'),
+                                onTap: () => _delete(context, ref, contact),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+        );
+      },
+    );
+  }
+}

@@ -6,18 +6,36 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/errors/app_error.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/network/dio_factory.dart';
+import '../../../core/network/service_connectivity.dart';
+import '../../../core/auth/session_controller.dart';
 import '../../../security/crypto_models.dart';
+import 'conversation_cache_repository.dart';
 import 'conversation_dtos.dart';
 
 final conversationRepositoryProvider = Provider<ConversationRepository>((ref) {
-  return ConversationRepository(apiClient: ref.watch(apiClientProvider));
+  return ConversationRepository(
+    apiClient: ref.watch(apiClientProvider),
+    cache: ref.watch(conversationCacheRepositoryProvider),
+    userId: ref.watch(sessionControllerProvider).user?.id,
+    connectivity: ref.read(serviceConnectivityProvider.notifier),
+  );
 });
 
 class ConversationRepository {
-  const ConversationRepository({required ApiClient apiClient})
-      : _apiClient = apiClient;
+  const ConversationRepository({
+    required ApiClient apiClient,
+    required ConversationCacheRepository cache,
+    required String? userId,
+    required ServiceConnectivityController connectivity,
+  })  : _apiClient = apiClient,
+        _cache = cache,
+        _userId = userId,
+        _connectivity = connectivity;
 
   final ApiClient _apiClient;
+  final ConversationCacheRepository _cache;
+  final String? _userId;
+  final ServiceConnectivityController _connectivity;
 
   Future<List<UserSearchResult>> searchUsersByEmail(String email) async {
     final query = Uri(queryParameters: {
@@ -82,41 +100,75 @@ class ConversationRepository {
   }
 
   Future<List<ConversationSummary>> listConversations() async {
-    final response = await _apiClient.getJson('/conversations');
-    if (!response.ok) {
-      throw response.error?.toAppError() ?? const AppError('无法加载会话');
-    }
+    try {
+      final response = await _apiClient.getJson('/conversations');
+      if (!response.ok) {
+        throw response.error?.toAppError() ?? const AppError('无法加载会话');
+      }
 
-    final conversations = response.data?['conversations'];
-    if (conversations is! List) {
-      return const [];
-    }
+      final conversations = response.data?['conversations'];
+      if (conversations is! List) {
+        _connectivity.markOnline();
+        return const [];
+      }
 
-    return conversations
-        .whereType<Map<String, dynamic>>()
-        .map(ConversationSummary.fromJson)
-        .toList(growable: false);
+      final items = conversations
+          .whereType<Map<String, dynamic>>()
+          .map(ConversationSummary.fromJson)
+          .toList(growable: false);
+      final userId = _userId;
+      if (userId != null) {
+        await _cache.writeConversations(userId, items);
+      }
+      _connectivity.markOnline();
+      return userId == null ? items : await _cache.readConversations(userId);
+    } on AppError catch (error) {
+      _connectivity.markOffline(error.message);
+      final userId = _userId;
+      if (userId != null) {
+        final cached = await _cache.readConversations(userId);
+        if (cached.isNotEmpty) return cached;
+      }
+      rethrow;
+    }
   }
 
   Future<List<CiphertextMessage>> listMessages(String conversationId) async {
-    final response = await _apiClient.getJson('/messages/$conversationId');
-    if (!response.ok) {
-      throw response.error?.toAppError() ?? const AppError('无法加载消息');
-    }
+    try {
+      final response = await _apiClient.getJson('/messages/$conversationId');
+      if (!response.ok) {
+        throw response.error?.toAppError() ?? const AppError('无法加载消息');
+      }
 
-    final messages = response.data?['messages'];
-    if (messages is! List) {
-      return const [];
-    }
+      final messages = response.data?['messages'];
+      if (messages is! List) {
+        _connectivity.markOnline();
+        return const [];
+      }
 
-    final byId = <String, CiphertextMessage>{};
-    for (final message in messages
-        .whereType<Map<String, dynamic>>()
-        .map(CiphertextMessage.fromJson)) {
-      byId[message.id] = message;
-    }
+      final byId = <String, CiphertextMessage>{};
+      for (final message in messages
+          .whereType<Map<String, dynamic>>()
+          .map(CiphertextMessage.fromJson)) {
+        byId[message.id] = message;
+      }
 
-    return byId.values.toList(growable: false);
+      final items = byId.values.toList(growable: false);
+      final userId = _userId;
+      if (userId != null) {
+        await _cache.writeMessages(userId, conversationId, items);
+      }
+      _connectivity.markOnline();
+      return items;
+    } on AppError catch (error) {
+      _connectivity.markOffline(error.message);
+      final userId = _userId;
+      if (userId != null) {
+        final cached = await _cache.readMessages(userId, conversationId);
+        if (cached.isNotEmpty) return cached;
+      }
+      rethrow;
+    }
   }
 
   Future<List<ConversationMemberKeys>> listMemberKeys(
@@ -176,8 +228,14 @@ class ConversationRepository {
     if (message is! Map<String, dynamic>) {
       throw const AppError('服务器响应格式错误');
     }
-
-    return CiphertextMessage.fromJson(message);
+    final sent = CiphertextMessage.fromJson(message);
+    final userId = _userId;
+    if (userId != null) {
+      final cached = await _cache.readMessages(userId, conversationId);
+      await _cache.writeMessages(userId, conversationId, [...cached, sent]);
+    }
+    _connectivity.markOnline();
+    return sent;
   }
 
   Future<CiphertextMessage> sendDevelopmentPlaceholderMessage({

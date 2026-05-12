@@ -6,10 +6,14 @@ import 'package:go_router/go_router.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../../../app/app_bottom_nav.dart';
-import '../../../core/sync/message_sync_controller.dart';
+import '../../../core/auth/session_controller.dart';
 import '../../../core/errors/app_error.dart';
+import '../../../core/network/service_connectivity.dart';
+import '../../../core/sync/message_sync_controller.dart';
 import '../../keys/presentation/key_backup_helpers.dart';
+import '../data/conversation_cache_repository.dart';
 import '../data/conversation_dtos.dart';
+import '../data/conversation_local_settings.dart';
 import '../data/conversation_repository.dart';
 
 final conversationsProvider = FutureProvider.autoDispose((ref) {
@@ -33,6 +37,55 @@ class ConversationListPage extends ConsumerWidget {
     }
   }
 
+  Future<void> _deleteLocalConversation(
+    BuildContext context,
+    WidgetRef ref,
+    ConversationSummary conversation,
+  ) async {
+    final userId = ref.read(sessionControllerProvider).user?.id;
+    if (userId == null) return;
+    await ref
+        .read(conversationCacheRepositoryProvider)
+        .hideConversation(userId, conversation.id);
+    ref.invalidate(conversationsProvider);
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('已从本机删除该聊天记录')),
+      );
+    }
+  }
+
+  Future<void> _clearLocalChats(BuildContext context, WidgetRef ref) async {
+    final userId = ref.read(sessionControllerProvider).user?.id;
+    if (userId == null) return;
+    final confirmed = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('批量删除聊天记录'),
+            content: const Text('只会清理本机缓存和本机隐藏记录，不会删除服务端会话。'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(false),
+                child: const Text('取消'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.of(context).pop(true),
+                child: const Text('清理'),
+              ),
+            ],
+          ),
+        ) ??
+        false;
+    if (!confirmed) return;
+    await ref.read(conversationCacheRepositoryProvider).clearAll(userId);
+    ref.invalidate(conversationsProvider);
+  }
+
+  Future<void> _refresh(WidgetRef ref) async {
+    ref.invalidate(conversationsProvider);
+    await ref.read(messageSyncControllerProvider.notifier).syncNow();
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     ref.listen(messageSyncControllerProvider, (previous, next) {
@@ -42,11 +95,30 @@ class ConversationListPage extends ConsumerWidget {
     });
 
     final conversations = ref.watch(conversationsProvider);
+    final connectivity = ref.watch(serviceConnectivityProvider);
+    final currentUserId = ref.watch(sessionControllerProvider).user?.id;
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('聊天'),
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('聊天'),
+            if (!connectivity.reachable)
+              Text(
+                connectivity.message ?? '无法连接至服务端',
+                style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+              ),
+          ],
+        ),
         actions: [
+          IconButton(
+            tooltip: '批量删除本地聊天记录',
+            onPressed: () => _clearLocalChats(context, ref),
+            icon: const Icon(Icons.cleaning_services_outlined),
+          ),
           IconButton(
             tooltip: '新建聊天',
             onPressed: () => _openNewConversationSheet(context, ref),
@@ -59,67 +131,134 @@ class ConversationListPage extends ConsumerWidget {
         error: (error, _) => Center(child: Text(error.toString())),
         data: (items) {
           if (items.isEmpty) {
-            return Center(
-              child: Padding(
-                padding: const EdgeInsets.all(32),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.chat_bubble_outline,
-                      size: 56,
-                      color: Theme.of(context).colorScheme.primary,
+            return RefreshIndicator(
+              onRefresh: () => _refresh(ref),
+              child: ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                children: [
+                  SizedBox(height: MediaQuery.sizeOf(context).height * 0.24),
+                  Padding(
+                    padding: const EdgeInsets.all(32),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.chat_bubble_outline,
+                          size: 56,
+                          color: Theme.of(context).colorScheme.primary,
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          '还没有聊天',
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          '从联系人页添加联系人，或点击右上角创建新会话。',
+                          textAlign: TextAlign.center,
+                          style: Theme.of(context).textTheme.bodyMedium,
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 12),
-                    Text(
-                      '还没有聊天',
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      '从联系人页添加联系人，或点击右上角创建新会话。',
-                      textAlign: TextAlign.center,
-                      style: Theme.of(context).textTheme.bodyMedium,
-                    ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             );
           }
-          return ListView.separated(
-            padding: const EdgeInsets.all(12),
-            itemCount: items.length,
-            separatorBuilder: (_, __) => const SizedBox(height: 8),
-            itemBuilder: (context, index) {
-              final item = items[index];
-              return Card(
-                elevation: 0,
-                child: ListTile(
-                  contentPadding:
-                      const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                  leading: CircleAvatar(
-                    backgroundColor:
-                        Theme.of(context).colorScheme.primaryContainer,
-                    child: Icon(
-                      Icons.lock_outline,
-                      color: Theme.of(context).colorScheme.onPrimaryContainer,
+          return RefreshIndicator(
+            onRefresh: () => _refresh(ref),
+            child: ListView.separated(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.all(12),
+              itemCount: items.length,
+              separatorBuilder: (_, __) => const SizedBox(height: 8),
+              itemBuilder: (context, index) {
+                final item = items[index];
+                return Dismissible(
+                  key: ValueKey(item.id),
+                  direction: DismissDirection.endToStart,
+                  background: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).colorScheme.errorContainer,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: Padding(
+                        padding: const EdgeInsets.only(right: 20),
+                        child: Icon(
+                          Icons.delete_outline,
+                          color: Theme.of(context).colorScheme.onErrorContainer,
+                        ),
+                      ),
                     ),
                   ),
-                  title: Text(
-                    item.title ?? '加密会话',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                  confirmDismiss: (_) async {
+                    await _deleteLocalConversation(context, ref, item);
+                    return true;
+                  },
+                  child: _ConversationTile(
+                    item: item,
+                    currentUserId: currentUserId,
                   ),
-                  subtitle: Text('最近更新 ${item.updatedAt.toLocal()}'),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => context.push('/chats/${item.id}'),
-                ),
-              );
-            },
+                );
+              },
+            ),
           );
         },
       ),
       bottomNavigationBar: const AppBottomNav(currentIndex: 0),
+    );
+  }
+}
+
+class _ConversationTile extends ConsumerWidget {
+  const _ConversationTile({
+    required this.item,
+    required this.currentUserId,
+  });
+
+  final ConversationSummary item;
+  final String? currentUserId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final remarkFuture = currentUserId == null
+        ? Future<String?>.value()
+        : ref
+            .read(conversationLocalSettingsProvider)
+            .readRemark(currentUserId!, item.id);
+
+    return FutureBuilder<String?>(
+      future: remarkFuture,
+      builder: (context, snapshot) {
+        final remark = snapshot.data?.trim();
+        final title = remark == null || remark.isEmpty
+            ? (item.title ?? '加密会话')
+            : remark;
+        return Card(
+          elevation: 0,
+          child: ListTile(
+            contentPadding:
+                const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            leading: CircleAvatar(
+              backgroundColor: Theme.of(context).colorScheme.primaryContainer,
+              child: Icon(
+                Icons.lock_outline,
+                color: Theme.of(context).colorScheme.onPrimaryContainer,
+              ),
+            ),
+            title: Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            subtitle: Text('最近更新 ${item.updatedAt.toLocal()}'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => context.push('/chats/${item.id}'),
+          ),
+        );
+      },
     );
   }
 }

@@ -17,6 +17,7 @@ class ContactEntry {
     this.contactCode,
     this.isGuest = false,
     this.remark,
+    this.conversationId,
   });
 
   factory ContactEntry.fromJson(Map<String, dynamic> json) {
@@ -27,6 +28,7 @@ class ContactEntry {
       contactCode: json['contactCode']?.toString(),
       isGuest: json['isGuest'] == true,
       remark: json['remark']?.toString(),
+      conversationId: json['conversationId']?.toString(),
     );
   }
 
@@ -46,6 +48,7 @@ class ContactEntry {
   final String? contactCode;
   final bool isGuest;
   final String? remark;
+  final String? conversationId;
 
   String get title =>
       remark == null || remark!.trim().isEmpty ? displayName : remark!.trim();
@@ -57,16 +60,18 @@ class ContactEntry {
         'contactCode': contactCode,
         'isGuest': isGuest,
         'remark': remark,
+        'conversationId': conversationId,
       };
 
-  ContactEntry copyWith({String? remark}) {
+  ContactEntry copyWith({String? remark, String? conversationId}) {
     return ContactEntry(
       id: id,
       email: email,
       displayName: displayName,
       contactCode: contactCode,
       isGuest: isGuest,
-      remark: remark,
+      remark: remark ?? this.remark,
+      conversationId: conversationId ?? this.conversationId,
     );
   }
 }
@@ -102,10 +107,14 @@ class ContactRepository {
   }
 
   Future<void> add(String userId, UserSearchResult user) async {
+    return addEntry(userId, ContactEntry.fromUser(user));
+  }
+
+  Future<void> addEntry(String userId, ContactEntry entry) async {
     final contacts = await list(userId);
     final next = [
-      ContactEntry.fromUser(user),
-      ...contacts.where((contact) => contact.id != user.id),
+      entry,
+      ...contacts.where((contact) => contact.id != entry.id),
     ];
     await save(userId, next);
   }
@@ -134,5 +143,31 @@ class ContactRepository {
           )
           .toList(),
     );
+  }
+
+  Future<void> attachConversation(
+    String userId,
+    String contactId,
+    String conversationId,
+  ) async {
+    final contacts = await list(userId);
+    await save(
+      userId,
+      contacts
+          .map(
+            (contact) => contact.id == contactId
+                ? contact.copyWith(conversationId: conversationId)
+                : contact,
+          )
+          .toList(),
+    );
+  }
+
+  Future<ContactEntry?> findById(String userId, String contactId) async {
+    final contacts = await list(userId);
+    for (final contact in contacts) {
+      if (contact.id == contactId) return contact;
+    }
+    return null;
   }
 }

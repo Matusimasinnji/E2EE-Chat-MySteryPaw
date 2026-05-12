@@ -11,6 +11,7 @@ import '../../../core/auth/session_controller.dart';
 import '../../../core/network/dio_factory.dart';
 import '../../../core/sync/message_sync_controller.dart';
 import '../../auth/data/auth_repository.dart';
+import '../../conversations/data/conversation_cache_repository.dart';
 import '../../keys/data/device_key_repository.dart';
 
 class MyPage extends ConsumerWidget {
@@ -200,6 +201,36 @@ class MyPage extends ConsumerWidget {
     }
   }
 
+  Future<void> _clearCache(BuildContext context, WidgetRef ref) async {
+    final userId = ref.read(sessionControllerProvider).user?.id;
+    if (userId == null) return;
+    final confirmed = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('清理缓存'),
+            content: const Text('将清理本机聊天缓存和本机隐藏记录，不会删除服务端会话。'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(false),
+                child: const Text('取消'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.of(context).pop(true),
+                child: const Text('清理'),
+              ),
+            ],
+          ),
+        ) ??
+        false;
+    if (!confirmed) return;
+    await ref.read(conversationCacheRepositoryProvider).clearAll(userId);
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('缓存已清理')),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final user = ref.watch(sessionControllerProvider).user;
@@ -270,6 +301,13 @@ class MyPage extends ConsumerWidget {
                 subtitle: Text(apiBaseUrl),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => showApiBaseUrlDialog(context, ref),
+              ),
+              ListTile(
+                leading: const Icon(Icons.cleaning_services_outlined),
+                title: const Text('清理缓存'),
+                subtitle: const Text('清理本机聊天缓存'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => _clearCache(context, ref),
               ),
               SwitchListTile(
                 secondary: const Icon(Icons.sync),

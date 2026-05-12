@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 
 import '../core/auth/session_controller.dart';
 import '../features/auth/presentation/login_page.dart';
+import '../features/contacts/presentation/contact_detail_page.dart';
 import '../features/auth/presentation/register_page.dart';
 import '../features/contacts/presentation/contacts_page.dart';
 import '../features/conversations/presentation/conversation_detail_page.dart';
@@ -21,6 +22,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       final isAuthRoute = location == '/login' || location == '/register';
       final protectedRoute = location.startsWith('/chats') ||
           location == '/contacts' ||
+          location.startsWith('/contacts/') ||
           location == '/me' ||
           location == '/settings' ||
           location == '/device-keys';
@@ -44,15 +46,27 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/chats',
-        builder: (context, state) => const ConversationListPage(),
+        pageBuilder: (context, state) => const NoTransitionPage(
+          child: ConversationListPage(),
+        ),
       ),
       GoRoute(
         path: '/contacts',
-        builder: (context, state) => const ContactsPage(),
+        pageBuilder: (context, state) => const NoTransitionPage(
+          child: ContactsPage(),
+        ),
+      ),
+      GoRoute(
+        path: '/contacts/:contactId',
+        builder: (context, state) => ContactDetailPage(
+          contactId: state.pathParameters['contactId']!,
+        ),
       ),
       GoRoute(
         path: '/me',
-        builder: (context, state) => const MyPage(),
+        pageBuilder: (context, state) => const NoTransitionPage(
+          child: MyPage(),
+        ),
       ),
       GoRoute(
         path: '/chats/:conversationId',

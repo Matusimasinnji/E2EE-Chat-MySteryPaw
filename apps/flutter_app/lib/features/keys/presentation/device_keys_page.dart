@@ -149,7 +149,9 @@ class _DeviceKeysPageState extends ConsumerState<DeviceKeysPage> {
 
   Future<void> _generate() {
     return _run(() async {
-      await ref.read(deviceKeyRepositoryProvider).generateLocalIdentityKey();
+      final repository = ref.read(deviceKeyRepositoryProvider);
+      await repository.generateLocalIdentityKey();
+      await repository.uploadPublicIdentityKey();
     });
   }
 

@@ -6,9 +6,11 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/auth/session_controller.dart';
 import '../../../core/errors/app_error.dart';
+import '../../../core/network/service_connectivity.dart';
 import '../../../core/sync/message_sync_controller.dart';
 import '../../../security/identity_key_manager.dart';
 import '../../../security/message_crypto.dart';
+import '../../contacts/data/contact_repository.dart';
 import '../../keys/data/device_key_repository.dart';
 import '../data/conversation_local_settings.dart';
 import '../data/conversation_dtos.dart';
@@ -158,6 +160,7 @@ class _ConversationDetailPageState
   Future<void> _editRemark({
     required String userId,
     required String currentRemark,
+    String? peerUserId,
   }) async {
     final controller = TextEditingController(text: currentRemark);
     final next = await showDialog<String>(
@@ -185,6 +188,15 @@ class _ConversationDetailPageState
     await ref
         .read(conversationLocalSettingsProvider)
         .writeRemark(userId, widget.conversationId, next);
+    if (peerUserId != null) {
+      final contact =
+          await ref.read(contactRepositoryProvider).findById(userId, peerUserId);
+      if (contact != null) {
+        await ref
+            .read(contactRepositoryProvider)
+            .updateRemark(userId, peerUserId, next);
+      }
+    }
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('备注已保存在本机')),
@@ -201,6 +213,13 @@ class _ConversationDetailPageState
     final remark =
         await settings.readRemark(currentUserId, widget.conversationId) ?? '';
     if (!mounted) return;
+    ConversationMemberKeys? peer;
+    for (final member in members) {
+      if (member.userId != currentUserId) {
+        peer = member;
+        break;
+      }
+    }
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -220,9 +239,42 @@ class _ConversationDetailPageState
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () {
                   Navigator.of(context).pop();
-                  _editRemark(userId: currentUserId, currentRemark: remark);
+                  _editRemark(
+                    userId: currentUserId,
+                    currentRemark: remark,
+                    peerUserId: peer?.userId,
+                  );
                 },
               ),
+              if (peer != null)
+                Builder(builder: (context) {
+                  final peerMember = peer!;
+                  return ListTile(
+                    leading: const Icon(Icons.person_add_alt_1_outlined),
+                    title: const Text('添加到联系人'),
+                    subtitle: Text(peerMember.displayName),
+                    onTap: () async {
+                      await ref.read(contactRepositoryProvider).addEntry(
+                            currentUserId,
+                            ContactEntry(
+                              id: peerMember.userId,
+                              email: peerMember.userId,
+                              displayName: peerMember.displayName,
+                              remark: remark.isEmpty ? null : remark,
+                              conversationId: widget.conversationId,
+                            ),
+                          );
+                      if (context.mounted) Navigator.of(context).pop();
+                      if (mounted) {
+                        ScaffoldMessenger.of(this.context).showSnackBar(
+                          SnackBar(
+                            content: Text('已添加 ${peerMember.displayName}'),
+                          ),
+                        );
+                      }
+                    },
+                  );
+                }),
               const Divider(),
               Text('成员设备', style: Theme.of(context).textTheme.titleMedium),
               const SizedBox(height: 8),
@@ -274,6 +326,7 @@ class _ConversationDetailPageState
     final messages = ref.watch(messagesProvider(widget.conversationId));
     final memberKeys = ref.watch(memberKeysProvider(widget.conversationId));
     final localKey = ref.watch(identityKeyRecordProvider);
+    final connectivity = ref.watch(serviceConnectivityProvider);
 
     final localRecord = localKey.valueOrNull;
     final members = memberKeys.valueOrNull ?? const <ConversationMemberKeys>[];
@@ -292,6 +345,11 @@ class _ConversationDetailPageState
       recipientUserId: recipientUserId,
       sending: _sending,
     );
+    final titleFuture = currentUser == null
+        ? Future<String?>.value(null)
+        : ref
+            .read(conversationLocalSettingsProvider)
+            .readRemark(currentUser.id, widget.conversationId);
 
     return Scaffold(
       appBar: AppBar(
@@ -304,17 +362,34 @@ class _ConversationDetailPageState
             }
           },
         ),
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('会话详情'),
-            Text(
-              widget.conversationId,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-          ],
+        title: FutureBuilder<String?>(
+          future: titleFuture,
+          builder: (context, snapshot) {
+            final remark = snapshot.data?.trim();
+            String? peerName;
+            for (final member in members) {
+              if (member.userId != currentUser?.id) {
+                peerName = member.displayName;
+                break;
+              }
+            }
+            final title = remark == null || remark.isEmpty
+                ? (peerName ?? '会话')
+                : remark;
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                if (!connectivity.reachable)
+                  Text(
+                    connectivity.message ?? '无法连接至服务端',
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                  ),
+              ],
+            );
+          },
         ),
         actions: [
           IconButton(
@@ -340,16 +415,39 @@ class _ConversationDetailPageState
               error: (error, _) => Center(child: Text(error.toString())),
               data: (items) {
                 if (items.isEmpty) {
-                  return const Center(child: Text('暂无密文消息'));
+                  return RefreshIndicator(
+                    onRefresh: () async {
+                      ref.invalidate(messagesProvider(widget.conversationId));
+                      await ref
+                          .read(messageSyncControllerProvider.notifier)
+                          .syncNow();
+                    },
+                    child: ListView(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      children: const [
+                        SizedBox(height: 220),
+                        Center(child: Text('暂无密文消息')),
+                      ],
+                    ),
+                  );
                 }
-                return ListView.builder(
-                  padding: const EdgeInsets.all(16),
-                  itemCount: items.length,
-                  itemBuilder: (context, index) => Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
-                    child: _DecryptingMessageBubble(
-                      message: items[index],
-                      currentUserId: currentUser?.id,
+                return RefreshIndicator(
+                  onRefresh: () async {
+                    ref.invalidate(messagesProvider(widget.conversationId));
+                    await ref
+                        .read(messageSyncControllerProvider.notifier)
+                        .syncNow();
+                  },
+                  child: ListView.builder(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: const EdgeInsets.all(16),
+                    itemCount: items.length,
+                    itemBuilder: (context, index) => Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: _DecryptingMessageBubble(
+                        message: items[index],
+                        currentUserId: currentUser?.id,
+                      ),
                     ),
                   ),
                 );

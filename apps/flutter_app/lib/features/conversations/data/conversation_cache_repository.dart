@@ -1,0 +1,104 @@
+import 'dart:convert';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+
+import 'conversation_dtos.dart';
+
+final conversationCacheRepositoryProvider =
+    Provider<ConversationCacheRepository>((ref) {
+  return ConversationCacheRepository();
+});
+
+class ConversationCacheRepository {
+  ConversationCacheRepository({FlutterSecureStorage? storage})
+      : _storage = storage ?? const FlutterSecureStorage();
+
+  final FlutterSecureStorage _storage;
+
+  String _conversationsKey(String userId) => 'chatCache.$userId.conversations';
+  String _messagesKey(String userId, String conversationId) =>
+      'chatCache.$userId.messages.$conversationId';
+  String _hiddenKey(String userId) => 'chatCache.$userId.hiddenConversations';
+
+  Future<List<ConversationSummary>> readConversations(String userId) async {
+    final raw = await _storage.read(key: _conversationsKey(userId));
+    if (raw == null || raw.isEmpty) return const [];
+    final decoded = jsonDecode(raw);
+    if (decoded is! List) return const [];
+    final hidden = await hiddenConversationIds(userId);
+    return decoded
+        .whereType<Map<String, dynamic>>()
+        .map(ConversationSummary.fromJson)
+        .where((item) => !hidden.contains(item.id))
+        .toList(growable: false);
+  }
+
+  Future<void> writeConversations(
+    String userId,
+    List<ConversationSummary> conversations,
+  ) async {
+    final hidden = await hiddenConversationIds(userId);
+    await _storage.write(
+      key: _conversationsKey(userId),
+      value: jsonEncode(
+        conversations
+            .where((item) => !hidden.contains(item.id))
+            .map((item) => item.toJson())
+            .toList(),
+      ),
+    );
+  }
+
+  Future<List<CiphertextMessage>> readMessages(
+    String userId,
+    String conversationId,
+  ) async {
+    final raw = await _storage.read(key: _messagesKey(userId, conversationId));
+    if (raw == null || raw.isEmpty) return const [];
+    final decoded = jsonDecode(raw);
+    if (decoded is! List) return const [];
+    return decoded
+        .whereType<Map<String, dynamic>>()
+        .map(CiphertextMessage.fromJson)
+        .toList(growable: false);
+  }
+
+  Future<void> writeMessages(
+    String userId,
+    String conversationId,
+    List<CiphertextMessage> messages,
+  ) {
+    return _storage.write(
+      key: _messagesKey(userId, conversationId),
+      value: jsonEncode(messages.map((item) => item.toJson()).toList()),
+    );
+  }
+
+  Future<Set<String>> hiddenConversationIds(String userId) async {
+    final raw = await _storage.read(key: _hiddenKey(userId));
+    if (raw == null || raw.isEmpty) return <String>{};
+    final decoded = jsonDecode(raw);
+    if (decoded is! List) return <String>{};
+    return decoded.map((item) => item.toString()).toSet();
+  }
+
+  Future<void> hideConversation(String userId, String conversationId) async {
+    final hidden = await hiddenConversationIds(userId);
+    hidden.add(conversationId);
+    await _storage.write(
+      key: _hiddenKey(userId),
+      value: jsonEncode(hidden.toList()),
+    );
+    await _storage.delete(key: _messagesKey(userId, conversationId));
+  }
+
+  Future<void> clearAll(String userId) async {
+    final conversations = await readConversations(userId);
+    for (final conversation in conversations) {
+      await _storage.delete(key: _messagesKey(userId, conversation.id));
+    }
+    await _storage.delete(key: _conversationsKey(userId));
+    await _storage.delete(key: _hiddenKey(userId));
+  }
+}

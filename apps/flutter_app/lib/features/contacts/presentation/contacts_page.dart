@@ -119,6 +119,11 @@ class ContactsPage extends ConsumerWidget {
     WidgetRef ref,
     ContactEntry contact,
   ) async {
+    if (contact.conversationId != null) {
+      context.push('/chats/${contact.conversationId}');
+      return;
+    }
+    final currentUserId = ref.read(sessionControllerProvider).user?.id;
     final conversation = await ref
         .read(conversationRepositoryProvider)
         .createOneToOneConversation(
@@ -130,6 +135,12 @@ class ContactsPage extends ConsumerWidget {
             isGuest: contact.isGuest,
           ),
         );
+    if (currentUserId != null) {
+      await ref
+          .read(contactRepositoryProvider)
+          .attachConversation(currentUserId, contact.id, conversation.id);
+      ref.invalidate(contactsProvider);
+    }
     if (context.mounted) {
       context.push('/chats/${conversation.id}');
     }
@@ -221,7 +232,9 @@ class ContactsPage extends ConsumerWidget {
                       PopupMenuItem(value: 'delete', child: Text('删除')),
                     ],
                   ),
-                  onTap: () => _startChat(context, ref, contact),
+                  onTap: () => context.push(
+                    '/contacts/${Uri.encodeComponent(contact.id)}',
+                  ),
                 ),
               );
             },
@@ -314,20 +327,50 @@ class _AddContactSheetState extends ConsumerState<_AddContactSheet> {
       final raw = await showModalBottomSheet<String>(
         context: context,
         isScrollControlled: true,
-        backgroundColor: Colors.black,
+        backgroundColor: Colors.transparent,
         builder: (context) => SafeArea(
-          child: SizedBox(
-            height: 520,
-            child: MobileScanner(
-              controller: scanController,
-              onDetect: (capture) async {
-                if (handled) return;
-                final value = _firstQrValue(capture);
-                if (value == null) return;
-                handled = true;
-                await scanController.stop();
-                if (context.mounted) Navigator.of(context).pop(value);
-              },
+          child: ClipRRect(
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+            child: SizedBox(
+              height: 520,
+              child: Stack(
+                children: [
+                  MobileScanner(
+                    controller: scanController,
+                    onDetect: (capture) async {
+                      if (handled) return;
+                      final value = _firstQrValue(capture);
+                      if (value == null) return;
+                      handled = true;
+                      await scanController.stop();
+                      if (context.mounted) Navigator.of(context).pop(value);
+                    },
+                  ),
+                  Positioned(
+                    left: 16,
+                    right: 8,
+                    top: 8,
+                    child: Row(
+                      children: [
+                        const Expanded(
+                          child: Text(
+                            '扫描联系人二维码',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 18,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        IconButton.filledTonal(
+                          onPressed: () => Navigator.of(context).pop(),
+                          icon: const Icon(Icons.close),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),

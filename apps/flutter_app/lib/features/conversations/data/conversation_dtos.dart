@@ -21,6 +21,13 @@ class ConversationSummary {
   final String? title;
   final String? createdByUserId;
   final DateTime updatedAt;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'createdByUserId': createdByUserId,
+        'updatedAt': updatedAt.millisecondsSinceEpoch,
+      };
 }
 
 class UserSearchResult {
@@ -145,6 +152,17 @@ class CiphertextMessage {
   final String nonce;
   final String headerJson;
   final DateTime createdAt;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'conversationId': conversationId,
+        'senderUserId': senderUserId,
+        'senderDeviceId': senderDeviceId,
+        'ciphertext': ciphertext,
+        'nonce': nonce,
+        'headerJson': headerJson,
+        'createdAt': createdAt.millisecondsSinceEpoch,
+      };
 }
 
 class SyncPayload {
