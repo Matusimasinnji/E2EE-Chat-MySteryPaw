@@ -235,8 +235,24 @@ class _ConversationTile extends ConsumerWidget {
       future: remarkFuture,
       builder: (context, snapshot) {
         final remark = snapshot.data?.trim();
-        final title =
-            remark == null || remark.isEmpty ? (item.title ?? '加密会话') : remark;
+        final fallbackTitle = switch (item.kind) {
+          'group' => item.title ?? 'Group chat',
+          'temporary' => item.title ?? 'Temporary room',
+          _ => item.title ?? 'Encrypted chat',
+        };
+        final title = remark == null || remark.isEmpty ? fallbackTitle : remark;
+        final icon = switch (item.kind) {
+          'group' => Icons.groups_outlined,
+          'temporary' => Icons.timer_outlined,
+          _ => Icons.lock_outline,
+        };
+        final subtitle = switch (item.kind) {
+          'group' =>
+            'Group · key v${item.currentKeyVersion ?? '-'} · ${item.updatedAt.toLocal()}',
+          'temporary' =>
+            'Temporary room · key from room code · ${item.updatedAt.toLocal()}',
+          _ => 'Direct encrypted chat · ${item.updatedAt.toLocal()}',
+        };
         return Card(
           elevation: 0,
           child: ListTile(
@@ -245,7 +261,7 @@ class _ConversationTile extends ConsumerWidget {
             leading: CircleAvatar(
               backgroundColor: Theme.of(context).colorScheme.primaryContainer,
               child: Icon(
-                Icons.lock_outline,
+                icon,
                 color: Theme.of(context).colorScheme.onPrimaryContainer,
               ),
             ),
@@ -254,7 +270,7 @@ class _ConversationTile extends ConsumerWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
-            subtitle: Text('最近更新 ${item.updatedAt.toLocal()}'),
+            subtitle: Text(subtitle),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => context.push('/chats/${item.id}'),
           ),
@@ -577,7 +593,12 @@ class _NewConversationSheetState extends ConsumerState<_NewConversationSheet> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text('新建一对一会话', style: Theme.of(context).textTheme.titleLarge),
+            Text('New chat', style: Theme.of(context).textTheme.titleLarge),
+            const SizedBox(height: 6),
+            Text(
+              'Tap people to select group members, or use the chat button for a 1:1 chat.',
+              style: Theme.of(context).textTheme.bodyMedium,
+            ),
             const SizedBox(height: 16),
             Row(
               children: [
@@ -652,7 +673,7 @@ class _NewConversationSheetState extends ConsumerState<_NewConversationSheet> {
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
                     : const Icon(Icons.group_add_outlined),
-                label: const Text('Create group'),
+                label: Text('Create group (${_selected.length + 1})'),
               ),
             ],
             if (_error != null) ...[
@@ -675,11 +696,23 @@ class _NewConversationSheetState extends ConsumerState<_NewConversationSheet> {
                       itemBuilder: (context, index) {
                         final user = _results[index];
                         final creating = _creatingUserId == user.id;
+                        final selected =
+                            _selected.any((item) => item.id == user.id);
                         return ListTile(
-                          leading: const CircleAvatar(
-                              child: Icon(Icons.person_outline)),
+                          leading: CircleAvatar(
+                            child: Icon(
+                              selected
+                                  ? Icons.check_circle
+                                  : Icons.person_outline,
+                            ),
+                          ),
                           title: Text(user.displayName),
-                          subtitle: Text(user.email),
+                          subtitle: Text(
+                            selected
+                                ? 'Selected for group · ${user.email}'
+                                : user.email,
+                          ),
+                          selected: selected,
                           onTap: () => _toggleSelected(user),
                           trailing: IconButton.filledTonal(
                             tooltip: '创建会话',

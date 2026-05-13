@@ -267,9 +267,43 @@ class _ConversationDetailPageState
     }
   }
 
+  Future<void> _refreshGroupKeys({
+    required ConversationSummary conversation,
+    required String senderDeviceId,
+  }) async {
+    try {
+      final repository = ref.read(conversationRepositoryProvider);
+      final crypto = ref.read(messageCryptoServiceProvider);
+      final envelopes = await repository.listGroupKeyEnvelopes(
+        conversationId: conversation.id,
+        recipientDeviceId: senderDeviceId,
+      );
+      await crypto.importGroupKeyEnvelopes(envelopes: envelopes);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+            content:
+                Text('Imported ${envelopes.length} group key envelope(s).')),
+      );
+      ref.invalidate(messagesProvider(widget.conversationId));
+    } on AppError catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.message)));
+      }
+    } on StateError catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.message)));
+      }
+    }
+  }
+
   Future<void> _showConversationSettings(
+    ConversationSummary? conversation,
     List<ConversationMemberKeys> members,
     String? currentUserId,
+    String? senderDeviceId,
   ) async {
     if (currentUserId == null) return;
     final settings = ref.read(conversationLocalSettingsProvider);
@@ -283,6 +317,7 @@ class _ConversationDetailPageState
         break;
       }
     }
+    final isGroup = conversation?.kind == 'group';
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -295,6 +330,39 @@ class _ConversationDetailPageState
             children: [
               Text('聊天设置', style: Theme.of(context).textTheme.titleLarge),
               const SizedBox(height: 12),
+              if (isGroup && conversation != null) ...[
+                Card(
+                  elevation: 0,
+                  child: ListTile(
+                    leading: const CircleAvatar(
+                      child: Icon(Icons.groups_outlined),
+                    ),
+                    title: Text(conversation.title ?? 'Group chat'),
+                    subtitle: Text(
+                      '${members.length} members · key v${conversation.currentKeyVersion ?? '-'}',
+                    ),
+                    trailing: senderDeviceId == null
+                        ? null
+                        : IconButton.filledTonal(
+                            tooltip: 'Refresh group keys',
+                            onPressed: () {
+                              Navigator.of(context).pop();
+                              unawaited(_refreshGroupKeys(
+                                conversation: conversation,
+                                senderDeviceId: senderDeviceId,
+                              ));
+                            },
+                            icon: const Icon(Icons.key_outlined),
+                          ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Messages use the current group key version. Old messages stay tied to the key version they were sent with.',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                const SizedBox(height: 12),
+              ],
               ListTile(
                 leading: const Icon(Icons.edit_note_outlined),
                 title: const Text('备注'),
@@ -309,7 +377,7 @@ class _ConversationDetailPageState
                   );
                 },
               ),
-              if (peer != null)
+              if (!isGroup && peer != null)
                 Builder(builder: (context) {
                   final peerMember = peer!;
                   return ListTile(
@@ -339,7 +407,10 @@ class _ConversationDetailPageState
                   );
                 }),
               const Divider(),
-              Text('成员设备', style: Theme.of(context).textTheme.titleMedium),
+              Text(
+                isGroup ? 'Group members' : '成员设备',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
               const SizedBox(height: 8),
               for (final member in members)
                 Card(
@@ -450,8 +521,11 @@ class _ConversationDetailPageState
                 break;
               }
             }
+            final fallbackTitle = isGroup
+                ? (conversationValue?.title ?? 'Group chat')
+                : (peerName ?? '会话');
             final title =
-                remark == null || remark.isEmpty ? (peerName ?? '会话') : remark;
+                remark == null || remark.isEmpty ? fallbackTitle : remark;
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -463,6 +537,11 @@ class _ConversationDetailPageState
                           color: Theme.of(context).colorScheme.error,
                         ),
                   ),
+                if (connectivity.reachable && isGroup)
+                  Text(
+                    '${members.length} members · key v${conversationValue?.currentKeyVersion ?? '-'}',
+                    style: Theme.of(context).textTheme.labelSmall,
+                  ),
               ],
             );
           },
@@ -471,8 +550,10 @@ class _ConversationDetailPageState
           IconButton(
             tooltip: '聊天设置',
             onPressed: () => _showConversationSettings(
+              conversationValue,
               members,
               currentUser?.id,
+              senderDeviceId,
             ),
             icon: const Icon(Icons.more_horiz),
           ),
@@ -486,6 +567,13 @@ class _ConversationDetailPageState
               recipientDevice == null &&
               !isGroup)
             const _StatusBanner(text: '对方尚未上传设备密钥，无法加密消息'),
+          if (hasLocalDeviceKeys &&
+              isGroup &&
+              conversationValue?.currentKeyVersion != null)
+            _GroupKeyStatusBanner(
+              conversationId: widget.conversationId,
+              keyVersion: conversationValue!.currentKeyVersion!,
+            ),
           Expanded(
             child: messages.when(
               loading: () => const Center(child: CircularProgressIndicator()),
@@ -655,6 +743,35 @@ class _DecryptingMessageBubble extends ConsumerWidget {
     return crypto.decryptMessage(
       message: message,
       currentUserId: userId,
+    );
+  }
+}
+
+class _GroupKeyStatusBanner extends ConsumerWidget {
+  const _GroupKeyStatusBanner({
+    required this.conversationId,
+    required this.keyVersion,
+  });
+
+  final String conversationId;
+  final int keyVersion;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return FutureBuilder<bool>(
+      future: ref.read(messageCryptoServiceProvider).hasGroupKey(
+            conversationId: conversationId,
+            keyVersion: keyVersion,
+          ),
+      builder: (context, snapshot) {
+        if (!snapshot.hasData || snapshot.data == true) {
+          return const SizedBox.shrink();
+        }
+        return _StatusBanner(
+          text:
+              'Group key v$keyVersion is not in local secure storage. Open chat settings and refresh group keys.',
+        );
+      },
     );
   }
 }
