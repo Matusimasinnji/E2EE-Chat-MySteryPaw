@@ -27,6 +27,12 @@ export const conversationIdParamSchema = z
   })
   .strict();
 
+export const updateConversationRequestSchema = z
+  .object({
+    title: z.string().trim().min(1).max(120)
+  })
+  .strict();
+
 export const conversationMemberParamSchema = z
   .object({
     conversationId: z.string().min(1).max(128),

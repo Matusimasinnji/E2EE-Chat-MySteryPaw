@@ -22,8 +22,17 @@ final conversationsProvider = FutureProvider.autoDispose((ref) {
   return ref.watch(conversationRepositoryProvider).listConversations();
 });
 
-class ConversationListPage extends ConsumerWidget {
+class ConversationListPage extends ConsumerStatefulWidget {
   const ConversationListPage({super.key});
+
+  @override
+  ConsumerState<ConversationListPage> createState() =>
+      _ConversationListPageState();
+}
+
+class _ConversationListPageState extends ConsumerState<ConversationListPage> {
+  bool _selecting = false;
+  final Set<String> _selectedConversationIds = <String>{};
 
   Future<void> _openNewConversationSheet(
       BuildContext context, WidgetRef ref) async {
@@ -64,85 +73,46 @@ class ConversationListPage extends ConsumerWidget {
   ) async {
     final userId = ref.read(sessionControllerProvider).user?.id;
     if (userId == null) return;
-    if (conversations.isEmpty) return;
-    final selected = <String>{};
-    final selectedIds = await showDialog<Set<String>>(
-      context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          title: const Text('选择要删除的聊天记录'),
-          content: SizedBox(
-            width: double.maxFinite,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 420),
-              child: ListView.builder(
-                shrinkWrap: true,
-                itemCount: conversations.length,
-                itemBuilder: (context, index) {
-                  final item = conversations[index];
-                  final checked = selected.contains(item.id);
-                  return CheckboxListTile(
-                    value: checked,
-                    title: Text(item.title ?? item.id),
-                    subtitle: Text(
-                      item.kind == 'group'
-                          ? 'Group · key v${item.currentKeyVersion ?? '-'}'
-                          : 'Direct encrypted chat',
-                    ),
-                    onChanged: (value) {
-                      setDialogState(() {
-                        if (value == true) {
-                          selected.add(item.id);
-                        } else {
-                          selected.remove(item.id);
-                        }
-                      });
-                    },
-                  );
-                },
-              ),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => setDialogState(() {
-                if (selected.length == conversations.length) {
-                  selected.clear();
-                } else {
-                  selected
-                    ..clear()
-                    ..addAll(conversations.map((item) => item.id));
-                }
-              }),
-              child: Text(
-                selected.length == conversations.length ? '清空选择' : '全选',
-              ),
-            ),
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text('取消'),
-            ),
-            FilledButton(
-              onPressed: selected.isEmpty
-                  ? null
-                  : () => Navigator.of(context).pop(Set<String>.of(selected)),
-              child: const Text('删除所选'),
-            ),
-          ],
-        ),
-      ),
-    );
-    if (selectedIds == null || selectedIds.isEmpty) return;
+    final selectedIds = Set<String>.of(_selectedConversationIds);
+    if (selectedIds.isEmpty) return;
     final cache = ref.read(conversationCacheRepositoryProvider);
     for (final conversationId in selectedIds) {
       await cache.hideConversation(userId, conversationId);
     }
+    setState(() {
+      _selecting = false;
+      _selectedConversationIds.clear();
+    });
     ref.invalidate(conversationsProvider);
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('已删除 ${selectedIds.length} 条本地聊天记录')),
       );
     }
+  }
+
+  void _toggleSelection(String conversationId, bool? selected) {
+    setState(() {
+      if (selected == true) {
+        _selectedConversationIds.add(conversationId);
+      } else {
+        _selectedConversationIds.remove(conversationId);
+      }
+      if (_selectedConversationIds.isEmpty) {
+        _selecting = false;
+      }
+    });
+  }
+
+  void _startSelection() {
+    setState(() => _selecting = true);
+  }
+
+  void _cancelSelection() {
+    setState(() {
+      _selecting = false;
+      _selectedConversationIds.clear();
+    });
   }
 
   Future<void> _togglePinned(
@@ -157,6 +127,42 @@ class ConversationListPage extends ConsumerWidget {
         .read(conversationLocalSettingsProvider)
         .setPinned(userId, conversation.id, !pinned);
     ref.invalidate(conversationsProvider);
+  }
+
+  Future<void> _showChatSwipeActions(
+    BuildContext context,
+    WidgetRef ref,
+    ConversationSummary conversation,
+    bool pinned,
+  ) async {
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: Icon(pinned ? Icons.push_pin : Icons.push_pin_outlined),
+              title: Text(pinned ? '取消置顶' : '置顶聊天'),
+              onTap: () => Navigator.of(context).pop('pin'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.delete_outline),
+              title: const Text('删除本地聊天记录'),
+              onTap: () => Navigator.of(context).pop('delete'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (action == 'pin') {
+      if (!context.mounted) return;
+      await _togglePinned(context, ref, conversation, pinned);
+    } else if (action == 'delete') {
+      if (!context.mounted) return;
+      await _deleteLocalConversation(context, ref, conversation);
+    }
   }
 
   Future<List<({ConversationSummary item, bool pinned})>> _loadPinnedEntries(
@@ -189,7 +195,7 @@ class ConversationListPage extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     ref.listen(messageSyncControllerProvider, (previous, next) {
       if (previous?.lastSyncedAt != next.lastSyncedAt) {
         ref.invalidate(conversationsProvider);
@@ -204,10 +210,18 @@ class ConversationListPage extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(
+        leading: _selecting
+            ? IconButton(
+                tooltip: '取消',
+                onPressed: _cancelSelection,
+                icon: const Icon(Icons.close),
+              )
+            : null,
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('聊天'),
+            Text(
+                _selecting ? '已选择 ${_selectedConversationIds.length} 项' : '聊天'),
             if (!connectivity.reachable)
               Text(
                 connectivity.message ?? '无法连接至服务端',
@@ -222,18 +236,23 @@ class ConversationListPage extends ConsumerWidget {
             tooltip: '批量删除本地聊天记录',
             onPressed: conversationItems.isEmpty
                 ? null
-                : () => _deleteSelectedLocalChats(
-                      context,
-                      ref,
-                      conversationItems,
-                    ),
+                : _selecting
+                    ? (_selectedConversationIds.isEmpty
+                        ? null
+                        : () => _deleteSelectedLocalChats(
+                              context,
+                              ref,
+                              conversationItems,
+                            ))
+                    : _startSelection,
             icon: const Icon(Icons.cleaning_services_outlined),
           ),
-          IconButton(
-            tooltip: '新建聊天',
-            onPressed: () => _openNewConversationSheet(context, ref),
-            icon: const Icon(Icons.add_comment_outlined),
-          ),
+          if (!_selecting)
+            IconButton(
+              tooltip: '新建聊天',
+              onPressed: () => _openNewConversationSheet(context, ref),
+              icon: const Icon(Icons.add_comment_outlined),
+            ),
         ],
       ),
       body: conversations.when(
@@ -314,19 +333,22 @@ class ConversationListPage extends ConsumerWidget {
                         ),
                       ),
                       confirmDismiss: (_) async {
-                        await _deleteLocalConversation(context, ref, item);
-                        return true;
+                        await _showChatSwipeActions(
+                          context,
+                          ref,
+                          item,
+                          entry.pinned,
+                        );
+                        return false;
                       },
                       child: _ConversationTile(
                         item: item,
                         currentUserId: currentUserId,
                         pinned: entry.pinned,
-                        onTogglePinned: () => _togglePinned(
-                          context,
-                          ref,
-                          item,
-                          entry.pinned,
-                        ),
+                        selecting: _selecting,
+                        selected: _selectedConversationIds.contains(item.id),
+                        onSelected: (selected) =>
+                            _toggleSelection(item.id, selected),
                       ),
                     );
                   },
@@ -346,13 +368,17 @@ class _ConversationTile extends ConsumerWidget {
     required this.item,
     required this.currentUserId,
     required this.pinned,
-    required this.onTogglePinned,
+    required this.selecting,
+    required this.selected,
+    required this.onSelected,
   });
 
   final ConversationSummary item;
   final String? currentUserId;
   final bool pinned;
-  final VoidCallback onTogglePinned;
+  final bool selecting;
+  final bool selected;
+  final ValueChanged<bool?> onSelected;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -389,33 +415,29 @@ class _ConversationTile extends ConsumerWidget {
           child: ListTile(
             contentPadding:
                 const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            leading: CircleAvatar(
-              backgroundColor: Theme.of(context).colorScheme.primaryContainer,
-              child: Icon(
-                icon,
-                color: Theme.of(context).colorScheme.onPrimaryContainer,
-              ),
-            ),
+            leading: selecting
+                ? Checkbox(value: selected, onChanged: onSelected)
+                : CircleAvatar(
+                    backgroundColor:
+                        Theme.of(context).colorScheme.primaryContainer,
+                    child: Icon(
+                      icon,
+                      color: Theme.of(context).colorScheme.onPrimaryContainer,
+                    ),
+                  ),
             title: Text(
               title,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
             subtitle: Text(subtitle),
-            trailing: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                IconButton(
-                  tooltip: pinned ? '取消置顶' : '置顶聊天',
-                  onPressed: onTogglePinned,
-                  icon: Icon(
-                    pinned ? Icons.push_pin : Icons.push_pin_outlined,
-                  ),
-                ),
-                const Icon(Icons.chevron_right),
-              ],
+            trailing: Icon(
+              pinned ? Icons.push_pin : Icons.chevron_right,
+              size: pinned ? 18 : 24,
             ),
-            onTap: () => context.push('/chats/${item.id}'),
+            onTap: selecting
+                ? () => onSelected(!selected)
+                : () => context.push('/chats/${item.id}'),
           ),
         );
       },

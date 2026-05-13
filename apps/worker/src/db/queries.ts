@@ -679,6 +679,21 @@ export const updateConversationDeletedAt = (
     .bind(deletedAt, deletedAt, conversationId)
     .run();
 
+export const updateConversationTitle = (
+  db: D1Database,
+  conversationId: string,
+  title: string,
+  updatedAt: number
+) =>
+  db
+    .prepare(
+      `UPDATE conversations
+      SET title = ?, updated_at = ?
+      WHERE id = ? AND deleted_at IS NULL`
+    )
+    .bind(title, updatedAt, conversationId)
+    .run();
+
 export const updateConversationMemberRemovedAt = (
   db: D1Database,
   conversationId: string,

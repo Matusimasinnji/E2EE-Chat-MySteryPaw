@@ -9,7 +9,8 @@ import {
   joinTemporaryRoomRequestSchema,
   listConversationKeyEnvelopesQuerySchema,
   removeConversationMemberRequestSchema,
-  transferConversationOwnerRequestSchema
+  transferConversationOwnerRequestSchema,
+  updateConversationRequestSchema
 } from "@e2ee-chat/shared";
 import { DEFAULT_PAGE_SIZE } from "@e2ee-chat/config";
 import type { AppEnv } from "../env";
@@ -33,7 +34,8 @@ import {
   updateConversationCurrentKeyVersion,
   updateConversationDeletedAt,
   updateConversationMemberRemovedAt,
-  updateConversationMemberRole
+  updateConversationMemberRole,
+  updateConversationTitle
 } from "../db/queries";
 import { hmacSha256Base64Url } from "../services/crypto-safe";
 import { newConversationEventId, newConversationId, newKeyEnvelopeId } from "../utils/ids";
@@ -313,6 +315,52 @@ conversationsRoutes.get("/:conversationId", async (c) => {
 
   return ok(c, {
     conversation: toConversation(conversation)
+  });
+});
+
+conversationsRoutes.patch("/:conversationId", async (c) => {
+  const params = conversationIdParamSchema.safeParse(c.req.param());
+  const parsed = updateConversationRequestSchema.safeParse(await readJson(c));
+  if (!params.success || !parsed.success) {
+    return fail(c, 422, "VALIDATION_ERROR", "Invalid conversation update request.");
+  }
+
+  const user = c.get("user");
+  const conversation = await selectConversationForUser(
+    c.env.DB,
+    params.data.conversationId,
+    user.id
+  );
+  const actor = await selectConversationMember(c.env.DB, params.data.conversationId, user.id);
+  if (!conversation || !actor || !canManageMembers(actor.role)) {
+    return fail(c, 403, "CONVERSATION_ACCESS_DENIED", "Conversation access is denied.");
+  }
+  if (conversation.kind !== "group") {
+    return fail(
+      c,
+      409,
+      "UNSUPPORTED_CONVERSATION_KIND",
+      "Only normal group conversations support synced title changes."
+    );
+  }
+
+  const now = nowUnixMs();
+  await updateConversationTitle(c.env.DB, params.data.conversationId, parsed.data.title, now);
+  await addEvent(c.env.DB, {
+    conversationId: params.data.conversationId,
+    actorUserId: user.id,
+    eventType: "title_updated",
+    targetUserId: null,
+    keyVersion: conversation.current_key_version,
+    createdAt: now
+  });
+
+  return ok(c, {
+    conversation: toConversation({
+      ...conversation,
+      title: parsed.data.title,
+      updated_at: now
+    })
   });
 });
 

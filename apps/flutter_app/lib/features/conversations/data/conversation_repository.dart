@@ -124,6 +124,55 @@ class ConversationRepository {
     return ConversationSummary.fromJson(conversation);
   }
 
+  Future<TemporaryRoomResult> createTemporaryRoom({
+    String? title,
+    int? maxMembers,
+  }) async {
+    final response = await _apiClient.postJson(
+      '/conversations/temporary-rooms',
+      body: {
+        if (title != null && title.trim().isNotEmpty) 'title': title.trim(),
+        if (maxMembers != null) 'maxMembers': maxMembers,
+      },
+    );
+    if (!response.ok) {
+      throw response.error?.toAppError() ??
+          const AppError('Unable to create temporary room.');
+    }
+    return TemporaryRoomResult.fromJson(response.data ?? const {});
+  }
+
+  Future<TemporaryRoomResult> joinTemporaryRoom(String roomCode) async {
+    final response = await _apiClient.postJson(
+      '/conversations/temporary-rooms/join',
+      body: {'roomCode': roomCode.trim()},
+    );
+    if (!response.ok) {
+      throw response.error?.toAppError() ??
+          const AppError('Unable to join temporary room.');
+    }
+    return TemporaryRoomResult.fromJson(response.data ?? const {});
+  }
+
+  Future<ConversationSummary> updateConversationTitle({
+    required String conversationId,
+    required String title,
+  }) async {
+    final response = await _apiClient.patchJson(
+      '/conversations/$conversationId',
+      body: {'title': title.trim()},
+    );
+    if (!response.ok) {
+      throw response.error?.toAppError() ??
+          const AppError('Unable to update group name.');
+    }
+    final conversation = response.data?['conversation'];
+    if (conversation is! Map<String, dynamic>) {
+      throw const AppError('Invalid server response.');
+    }
+    return ConversationSummary.fromJson(conversation);
+  }
+
   Future<ConversationSummary> getConversation(String conversationId) async {
     final response = await _apiClient.getJson('/conversations/$conversationId');
     if (!response.ok) {
@@ -229,6 +278,22 @@ class ConversationRepository {
         .toList(growable: false);
   }
 
+  Future<List<ConversationMemberKeys>> listConversationMembers(
+      String conversationId) async {
+    final response =
+        await _apiClient.getJson('/conversations/$conversationId/members');
+    if (!response.ok) {
+      throw response.error?.toAppError() ??
+          const AppError('Unable to load group members.');
+    }
+    final members = response.data?['members'];
+    if (members is! List) return const [];
+    return members
+        .whereType<Map<String, dynamic>>()
+        .map(ConversationMemberKeys.fromJson)
+        .toList(growable: false);
+  }
+
   Future<List<GroupKeyEnvelope>> listGroupKeyEnvelopes({
     required String conversationId,
     String? recipientDeviceId,
@@ -279,6 +344,72 @@ class ConversationRepository {
       throw response.error?.toAppError() ??
           const AppError('Unable to distribute group key.');
     }
+  }
+
+  Future<void> removeGroupMember({
+    required String conversationId,
+    required String memberUserId,
+    required int keyVersion,
+    required List<GroupKeyEnvelopeRequest> keyEnvelopes,
+  }) async {
+    final response = await _apiClient.deleteJson(
+      '/conversations/$conversationId/members/$memberUserId',
+      body: {
+        'keyVersion': keyVersion,
+        'keyEnvelopes':
+            keyEnvelopes.map((envelope) => envelope.toJson()).toList(),
+      },
+    );
+    if (!response.ok) {
+      throw response.error?.toAppError() ??
+          const AppError('Unable to remove group member.');
+    }
+  }
+
+  Future<void> transferGroupOwner({
+    required String conversationId,
+    required String newOwnerUserId,
+    required int keyVersion,
+    required List<GroupKeyEnvelopeRequest> keyEnvelopes,
+  }) async {
+    final response = await _apiClient.postJson(
+      '/conversations/$conversationId/owner',
+      body: {
+        'newOwnerUserId': newOwnerUserId,
+        'keyVersion': keyVersion,
+        'keyEnvelopes':
+            keyEnvelopes.map((envelope) => envelope.toJson()).toList(),
+      },
+    );
+    if (!response.ok) {
+      throw response.error?.toAppError() ??
+          const AppError('Unable to transfer group owner.');
+    }
+  }
+
+  Future<void> dissolveConversation(String conversationId) async {
+    final response =
+        await _apiClient.deleteJson('/conversations/$conversationId');
+    if (!response.ok) {
+      throw response.error?.toAppError() ??
+          const AppError('Unable to dissolve conversation.');
+    }
+  }
+
+  Future<List<ConversationEvent>> listConversationEvents(
+      String conversationId) async {
+    final response =
+        await _apiClient.getJson('/conversations/$conversationId/events');
+    if (!response.ok) {
+      throw response.error?.toAppError() ??
+          const AppError('Unable to load group events.');
+    }
+    final events = response.data?['events'];
+    if (events is! List) return const [];
+    return events
+        .whereType<Map<String, dynamic>>()
+        .map(ConversationEvent.fromJson)
+        .toList(growable: false);
   }
 
   Future<SyncPayload> sync({int? since}) async {
@@ -335,6 +466,7 @@ class ConversationRepository {
     required String conversationId,
     required String senderDeviceId,
     required String draftText,
+    int? keyVersion,
   }) async {
     if (draftText.trim().isEmpty) {
       throw const AppError('请输入消息');
@@ -353,6 +485,7 @@ class ConversationRepository {
           'kind': 'development-placeholder',
           'bodyStoredByServer': false,
         }),
+        if (keyVersion != null) 'keyVersion': keyVersion,
       },
     );
     if (!response.ok) {

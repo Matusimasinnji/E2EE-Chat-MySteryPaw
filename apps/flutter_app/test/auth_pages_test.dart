@@ -28,6 +28,14 @@ class ThrowingApiClient implements ApiClient {
   }) {
     throw StateError('boom');
   }
+
+  @override
+  Future<ApiEnvelope<Map<String, dynamic>>> deleteJson(
+    String path, {
+    Map<String, dynamic>? body,
+  }) {
+    throw StateError('boom');
+  }
 }
 
 void main() {

@@ -73,6 +73,9 @@ class ConversationMemberKeys {
     required this.userId,
     required this.displayName,
     required this.devices,
+    this.role,
+    this.tempAlias,
+    this.joinedAt,
   });
 
   factory ConversationMemberKeys.fromJson(Map<String, dynamic> json) {
@@ -80,6 +83,13 @@ class ConversationMemberKeys {
     return ConversationMemberKeys(
       userId: json['userId'].toString(),
       displayName: json['displayName'].toString(),
+      role: json['role']?.toString(),
+      tempAlias: int.tryParse(json['tempAlias'].toString()),
+      joinedAt: json['joinedAt'] == null
+          ? null
+          : DateTime.fromMillisecondsSinceEpoch(
+              int.tryParse(json['joinedAt'].toString()) ?? 0,
+            ),
       devices: devices is List
           ? devices
               .whereType<Map<String, dynamic>>()
@@ -92,6 +102,39 @@ class ConversationMemberKeys {
   final String userId;
   final String displayName;
   final List<DevicePublicKeys> devices;
+  final String? role;
+  final int? tempAlias;
+  final DateTime? joinedAt;
+}
+
+class TemporaryRoomResult {
+  const TemporaryRoomResult({
+    required this.conversation,
+    required this.closesAt,
+    this.roomCode,
+    this.tempAlias,
+  });
+
+  factory TemporaryRoomResult.fromJson(Map<String, dynamic> json) {
+    final conversation = json['conversation'];
+    if (conversation is! Map<String, dynamic>) {
+      throw const FormatException('Invalid temporary room response.');
+    }
+    return TemporaryRoomResult(
+      conversation: ConversationSummary.fromJson(conversation),
+      roomCode: json['roomCode']?.toString(),
+      tempAlias: int.tryParse(json['tempAlias'].toString()) ??
+          int.tryParse(conversation['tempAlias'].toString()),
+      closesAt: DateTime.fromMillisecondsSinceEpoch(
+        int.tryParse(json['closesAt'].toString()) ?? 0,
+      ),
+    );
+  }
+
+  final ConversationSummary conversation;
+  final String? roomCode;
+  final int? tempAlias;
+  final DateTime closesAt;
 }
 
 class DevicePublicKeys {

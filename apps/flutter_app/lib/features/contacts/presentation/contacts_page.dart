@@ -285,18 +285,21 @@ class _CreateGroupFromContactsSheet extends ConsumerStatefulWidget {
 class _CreateGroupFromContactsSheetState
     extends ConsumerState<_CreateGroupFromContactsSheet> {
   final _titleController = TextEditingController();
+  final _maxMembersController = TextEditingController(text: '20');
   final Set<String> _selected = <String>{};
+  bool _temporary = false;
   bool _creating = false;
   String? _error;
 
   @override
   void dispose() {
     _titleController.dispose();
+    _maxMembersController.dispose();
     super.dispose();
   }
 
   Future<void> _createGroup() async {
-    if (_selected.length < 2) {
+    if (!_temporary && _selected.length < 2) {
       setState(() => _error = '请至少选择 2 个联系人');
       return;
     }
@@ -306,10 +309,22 @@ class _CreateGroupFromContactsSheetState
     });
 
     try {
+      final repository = ref.read(conversationRepositoryProvider);
+      if (_temporary) {
+        final result = await repository.createTemporaryRoom(
+          title: _titleController.text.trim(),
+          maxMembers: int.tryParse(_maxMembersController.text.trim()),
+        );
+        if (!mounted) return;
+        await _showTemporaryRoomCode(context, result);
+        if (mounted) {
+          Navigator.of(context).pop(result.conversation);
+        }
+        return;
+      }
       final selectedContacts = widget.contacts
           .where((contact) => _selected.contains(contact.id))
           .toList(growable: false);
-      final repository = ref.read(conversationRepositoryProvider);
       final fallbackTitle =
           selectedContacts.map((contact) => contact.title).join(', ');
       final rawTitle = _titleController.text.trim().isEmpty
@@ -364,6 +379,48 @@ class _CreateGroupFromContactsSheetState
     }
   }
 
+  Future<void> _showTemporaryRoomCode(
+    BuildContext context,
+    TemporaryRoomResult result,
+  ) {
+    final roomCode = result.roomCode;
+    if (roomCode == null || roomCode.isEmpty) return Future.value();
+    final payload = jsonEncode({
+      'kind': 'e2ee-temporary-room-v1',
+      'roomCode': roomCode,
+    });
+    return showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('临时群组加入码'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            QrImageView(
+              data: payload,
+              version: QrVersions.auto,
+              size: 240,
+              backgroundColor: Colors.white,
+            ),
+            const SizedBox(height: 12),
+            SelectableText(
+              roomCode,
+              style: Theme.of(context).textTheme.headlineSmall,
+            ),
+            const SizedBox(height: 8),
+            Text('到期时间：${result.closesAt.toLocal()}'),
+          ],
+        ),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('进入房间'),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
@@ -376,42 +433,73 @@ class _CreateGroupFromContactsSheetState
           children: [
             Text('创建群聊', style: Theme.of(context).textTheme.titleLarge),
             const SizedBox(height: 12),
+            SegmentedButton<bool>(
+              segments: const [
+                ButtonSegment(
+                  value: false,
+                  icon: Icon(Icons.groups_outlined),
+                  label: Text('普通群聊'),
+                ),
+                ButtonSegment(
+                  value: true,
+                  icon: Icon(Icons.timer_outlined),
+                  label: Text('临时群组'),
+                ),
+              ],
+              selected: {_temporary},
+              onSelectionChanged: _creating
+                  ? null
+                  : (value) => setState(() => _temporary = value.first),
+            ),
+            const SizedBox(height: 12),
             TextField(
               controller: _titleController,
               decoration: const InputDecoration(
-                labelText: '群名称（可选）',
+                labelText: '群名称',
                 prefixIcon: Icon(Icons.groups_outlined),
               ),
             ),
-            const SizedBox(height: 12),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 360),
-              child: ListView.separated(
-                shrinkWrap: true,
-                itemCount: widget.contacts.length,
-                separatorBuilder: (_, __) => const Divider(height: 1),
-                itemBuilder: (context, index) {
-                  final contact = widget.contacts[index];
-                  final selected = _selected.contains(contact.id);
-                  return CheckboxListTile(
-                    value: selected,
-                    title: Text(contact.title),
-                    subtitle: Text(contact.email),
-                    onChanged: _creating
-                        ? null
-                        : (value) {
-                            setState(() {
-                              if (value == true) {
-                                _selected.add(contact.id);
-                              } else {
-                                _selected.remove(contact.id);
-                              }
-                            });
-                          },
-                  );
-                },
+            if (_temporary) ...[
+              const SizedBox(height: 12),
+              TextField(
+                controller: _maxMembersController,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: '人数上限',
+                  prefixIcon: Icon(Icons.people_outline),
+                ),
               ),
-            ),
+            ],
+            const SizedBox(height: 12),
+            if (!_temporary)
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 360),
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  itemCount: widget.contacts.length,
+                  separatorBuilder: (_, __) => const Divider(height: 1),
+                  itemBuilder: (context, index) {
+                    final contact = widget.contacts[index];
+                    final selected = _selected.contains(contact.id);
+                    return CheckboxListTile(
+                      value: selected,
+                      title: Text(contact.title),
+                      subtitle: Text(contact.email),
+                      onChanged: _creating
+                          ? null
+                          : (value) {
+                              setState(() {
+                                if (value == true) {
+                                  _selected.add(contact.id);
+                                } else {
+                                  _selected.remove(contact.id);
+                                }
+                              });
+                            },
+                    );
+                  },
+                ),
+              ),
             if (_error != null) ...[
               const SizedBox(height: 8),
               Text(
@@ -428,7 +516,9 @@ class _CreateGroupFromContactsSheetState
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
                   : const Icon(Icons.group_add_outlined),
-              label: Text('创建群聊（${_selected.length + 1}人）'),
+              label: Text(
+                _temporary ? '创建临时群组' : '创建群聊（${_selected.length + 1}人）',
+              ),
             ),
           ],
         ),
@@ -469,6 +559,18 @@ class _AddContactSheetState extends ConsumerState<_AddContactSheet> {
       }
     } catch (_) {}
     return null;
+  }
+
+  String? _parseRoomCode(String raw) {
+    final trimmed = raw.trim();
+    try {
+      final decoded = jsonDecode(trimmed);
+      if (decoded is Map<String, dynamic> &&
+          decoded['kind'] == 'e2ee-temporary-room-v1') {
+        return decoded['roomCode']?.toString().trim();
+      }
+    } catch (_) {}
+    return trimmed.length >= 6 ? trimmed : null;
   }
 
   String? _firstQrValue(BarcodeCapture? capture) {
@@ -570,7 +672,12 @@ class _AddContactSheetState extends ConsumerState<_AddContactSheet> {
       if (raw == null) return;
       final parsed = _parseContactQr(raw);
       if (parsed == null) {
-        setState(() => _error = '二维码不是有效的联系人二维码');
+        final roomCode = _parseRoomCode(raw);
+        if (roomCode != null) {
+          await _joinRoom(roomCode);
+          return;
+        }
+        setState(() => _error = '二维码不是有效的联系人或临时群组二维码');
         return;
       }
       await _resolve(kind: parsed.kind, value: parsed.value);
@@ -591,12 +698,63 @@ class _AddContactSheetState extends ConsumerState<_AddContactSheet> {
       final raw = _firstQrValue(capture);
       final parsed = raw == null ? null : _parseContactQr(raw);
       if (parsed == null) {
-        setState(() => _error = '未识别到有效的联系人二维码');
+        final roomCode = raw == null ? null : _parseRoomCode(raw);
+        if (roomCode != null) {
+          await _joinRoom(roomCode);
+          return;
+        }
+        setState(() => _error = '未识别到有效的联系人或临时群组二维码');
         return;
       }
       await _resolve(kind: parsed.kind, value: parsed.value);
     } finally {
       await scanController.dispose();
+    }
+  }
+
+  Future<void> _joinRoom([String? value]) async {
+    final controller = TextEditingController(text: value ?? '');
+    final code = value ??
+        await showDialog<String>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('加入临时群组'),
+            content: TextField(
+              controller: controller,
+              decoration: const InputDecoration(labelText: '加入码'),
+              textCapitalization: TextCapitalization.characters,
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(),
+                child: const Text('取消'),
+              ),
+              FilledButton(
+                onPressed: () =>
+                    Navigator.of(context).pop(controller.text.trim()),
+                child: const Text('加入'),
+              ),
+            ],
+          ),
+        );
+    controller.dispose();
+    if (code == null || code.trim().isEmpty) return;
+    setState(() {
+      _searching = true;
+      _error = null;
+    });
+    try {
+      final result = await ref
+          .read(conversationRepositoryProvider)
+          .joinTemporaryRoom(code);
+      if (mounted) {
+        Navigator.of(context).pop();
+        context.push('/chats/${result.conversation.id}');
+      }
+    } on AppError catch (error) {
+      if (mounted) setState(() => _error = error.message);
+    } finally {
+      if (mounted) setState(() => _searching = false);
     }
   }
 
@@ -655,6 +813,12 @@ class _AddContactSheetState extends ConsumerState<_AddContactSheet> {
                     )
                   : const Icon(Icons.person_search_outlined),
               label: const Text('查找联系人'),
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: _searching ? null : () => _joinRoom(),
+              icon: const Icon(Icons.meeting_room_outlined),
+              label: const Text('加入临时群组'),
             ),
             if (_error != null) ...[
               const SizedBox(height: 10),
