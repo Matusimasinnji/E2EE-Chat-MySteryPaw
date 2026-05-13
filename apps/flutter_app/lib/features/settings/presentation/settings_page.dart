@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../app/app_version.dart';
 import '../../../config/api_base_url_controller.dart';
 import '../../../config/api_settings_dialog.dart';
 import '../../../core/auth/session_controller.dart';
@@ -87,6 +88,14 @@ class SettingsPage extends ConsumerWidget {
             child: ListTile(
               title: Text(user?.displayName ?? 'Unknown user'),
               subtitle: Text(user?.email ?? ''),
+            ),
+          ),
+          const SizedBox(height: 12),
+          const Card(
+            child: ListTile(
+              leading: Icon(Icons.info_outline),
+              title: Text('软件版本'),
+              subtitle: Text(appVersion),
             ),
           ),
           const SizedBox(height: 12),

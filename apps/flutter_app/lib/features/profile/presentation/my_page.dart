@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../app/app_bottom_nav.dart';
+import '../../../app/app_version.dart';
 import '../../../config/api_base_url_controller.dart';
 import '../../../config/api_settings_dialog.dart';
 import '../../../core/auth/session_controller.dart';
@@ -43,8 +44,11 @@ class MyPage extends ConsumerWidget {
     );
     controller.dispose();
     if (next == null || next.isEmpty) return;
-    final updated = await ref.read(authRepositoryProvider).updateDisplayName(next);
-    await ref.read(sessionControllerProvider.notifier).setAuthenticated(updated);
+    final updated =
+        await ref.read(authRepositoryProvider).updateDisplayName(next);
+    await ref
+        .read(sessionControllerProvider.notifier)
+        .setAuthenticated(updated);
   }
 
   Future<void> _editEmail(BuildContext context, WidgetRef ref) async {
@@ -94,7 +98,9 @@ class MyPage extends ConsumerWidget {
           email: next.email,
           currentPassword: next.password,
         );
-    await ref.read(sessionControllerProvider.notifier).setAuthenticated(updated);
+    await ref
+        .read(sessionControllerProvider.notifier)
+        .setAuthenticated(updated);
   }
 
   Future<void> _editPassword(BuildContext context, WidgetRef ref) async {
@@ -316,7 +322,9 @@ class MyPage extends ConsumerWidget {
                 value: syncState.autoSyncEnabled,
                 onChanged: (enabled) {
                   unawaited(
-                    ref.read(messageSyncControllerProvider.notifier).setInterval(
+                    ref
+                        .read(messageSyncControllerProvider.notifier)
+                        .setInterval(
                           enabled
                               ? Duration(
                                   seconds: syncState.pollingIntervalSeconds,
@@ -325,6 +333,11 @@ class MyPage extends ConsumerWidget {
                         ),
                   );
                 },
+              ),
+              const ListTile(
+                leading: Icon(Icons.info_outline),
+                title: Text('软件版本'),
+                subtitle: Text(appVersion),
               ),
             ],
           ),

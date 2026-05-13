@@ -1,6 +1,9 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../../core/auth/session_controller.dart';
 import '../../conversations/data/conversation_dtos.dart';
@@ -76,16 +79,17 @@ class ContactDetailPage extends ConsumerWidget {
     }
     final userId = ref.read(sessionControllerProvider).user?.id;
     if (userId == null) return;
-    final conversation =
-        await ref.read(conversationRepositoryProvider).createOneToOneConversation(
-              UserSearchResult(
-                id: contact.id,
-                email: contact.email,
-                displayName: contact.title,
-                contactCode: contact.contactCode,
-                isGuest: contact.isGuest,
-              ),
-            );
+    final conversation = await ref
+        .read(conversationRepositoryProvider)
+        .createOneToOneConversation(
+          UserSearchResult(
+            id: contact.id,
+            email: contact.email,
+            displayName: contact.title,
+            contactCode: contact.contactCode,
+            isGuest: contact.isGuest,
+          ),
+        );
     await ref
         .read(contactRepositoryProvider)
         .attachConversation(userId, contact.id, conversation.id);
@@ -93,6 +97,46 @@ class ContactDetailPage extends ConsumerWidget {
     if (context.mounted) {
       context.push('/chats/${conversation.id}');
     }
+  }
+
+  Future<void> _showContactQr(
+    BuildContext context,
+    ContactEntry contact,
+  ) {
+    final hasContactCode =
+        contact.contactCode != null && contact.contactCode!.isNotEmpty;
+    final payload = {
+      'kind': 'e2ee-contact-v1',
+      'type': hasContactCode ? 'contactCode' : 'email',
+      'value': hasContactCode ? contact.contactCode! : contact.email,
+    };
+    return showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('${contact.title} 的联络二维码'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            QrImageView(
+              data: jsonEncode(payload),
+              version: QrVersions.auto,
+              size: 240,
+              backgroundColor: Colors.white,
+            ),
+            const SizedBox(height: 12),
+            SelectableText(
+              hasContactCode ? '联络码：${contact.contactCode}' : contact.email,
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('关闭'),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _delete(
@@ -160,7 +204,14 @@ class ContactDetailPage extends ConsumerWidget {
                                 leading: const Icon(Icons.chat_outlined),
                                 title: const Text('发送信息'),
                                 trailing: const Icon(Icons.chevron_right),
-                                onTap: () => _sendMessage(context, ref, contact),
+                                onTap: () =>
+                                    _sendMessage(context, ref, contact),
+                              ),
+                              ListTile(
+                                leading: const Icon(Icons.qr_code_2_outlined),
+                                title: const Text('联络二维码'),
+                                trailing: const Icon(Icons.chevron_right),
+                                onTap: () => _showContactQr(context, contact),
                               ),
                               ListTile(
                                 leading: const Icon(Icons.edit_note_outlined),

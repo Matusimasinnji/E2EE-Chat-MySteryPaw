@@ -14,6 +14,8 @@ class ConversationLocalSettings {
 
   String _remarkKey(String userId, String conversationId) =>
       'conversation.$userId.$conversationId.remark';
+  String _pinnedKey(String userId, String conversationId) =>
+      'conversation.$userId.$conversationId.pinned';
 
   Future<String?> readRemark(String userId, String conversationId) {
     return _storage.read(key: _remarkKey(userId, conversationId));
@@ -28,5 +30,21 @@ class ConversationLocalSettings {
       key: _remarkKey(userId, conversationId),
       value: remark.trim(),
     );
+  }
+
+  Future<bool> isPinned(String userId, String conversationId) async {
+    return await _storage.read(key: _pinnedKey(userId, conversationId)) == '1';
+  }
+
+  Future<void> setPinned(
+    String userId,
+    String conversationId,
+    bool pinned,
+  ) {
+    final key = _pinnedKey(userId, conversationId);
+    if (!pinned) {
+      return _storage.delete(key: key);
+    }
+    return _storage.write(key: key, value: '1');
   }
 }

@@ -9,8 +9,10 @@ import 'package:qr_flutter/qr_flutter.dart';
 import '../../../app/app_bottom_nav.dart';
 import '../../../core/auth/session_controller.dart';
 import '../../../core/errors/app_error.dart';
+import '../../../security/message_crypto.dart';
 import '../../conversations/data/conversation_dtos.dart';
 import '../../conversations/data/conversation_repository.dart';
+import '../../keys/data/device_key_repository.dart';
 import '../../keys/presentation/key_backup_helpers.dart';
 import '../data/contact_repository.dart';
 
@@ -146,14 +148,38 @@ class ContactsPage extends ConsumerWidget {
     }
   }
 
+  Future<void> _createGroupFromContacts(
+    BuildContext context,
+    WidgetRef ref,
+    List<ContactEntry> contacts,
+  ) async {
+    final conversation = await showModalBottomSheet<ConversationSummary>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (context) => _CreateGroupFromContactsSheet(contacts: contacts),
+    );
+    if (context.mounted && conversation != null) {
+      context.push('/chats/${conversation.id}');
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final contacts = ref.watch(contactsProvider);
+    final contactItems = contacts.valueOrNull ?? const <ContactEntry>[];
 
     return Scaffold(
       appBar: AppBar(
         title: const Text('联系人'),
         actions: [
+          IconButton(
+            tooltip: '创建群聊',
+            onPressed: contactItems.length < 2
+                ? null
+                : () => _createGroupFromContacts(context, ref, contactItems),
+            icon: const Icon(Icons.group_add_outlined),
+          ),
           IconButton(
             tooltip: '我的二维码',
             onPressed: () => _showMyQr(context, ref),
@@ -246,6 +272,171 @@ class ContactsPage extends ConsumerWidget {
   }
 }
 
+class _CreateGroupFromContactsSheet extends ConsumerStatefulWidget {
+  const _CreateGroupFromContactsSheet({required this.contacts});
+
+  final List<ContactEntry> contacts;
+
+  @override
+  ConsumerState<_CreateGroupFromContactsSheet> createState() =>
+      _CreateGroupFromContactsSheetState();
+}
+
+class _CreateGroupFromContactsSheetState
+    extends ConsumerState<_CreateGroupFromContactsSheet> {
+  final _titleController = TextEditingController();
+  final Set<String> _selected = <String>{};
+  bool _creating = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _titleController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _createGroup() async {
+    if (_selected.length < 2) {
+      setState(() => _error = '请至少选择 2 个联系人');
+      return;
+    }
+    setState(() {
+      _creating = true;
+      _error = null;
+    });
+
+    try {
+      final selectedContacts = widget.contacts
+          .where((contact) => _selected.contains(contact.id))
+          .toList(growable: false);
+      final repository = ref.read(conversationRepositoryProvider);
+      final fallbackTitle =
+          selectedContacts.map((contact) => contact.title).join(', ');
+      final rawTitle = _titleController.text.trim().isEmpty
+          ? fallbackTitle
+          : _titleController.text.trim();
+      final conversation = await repository.createGroupConversation(
+        title: rawTitle.length > 120 ? rawTitle.substring(0, 120) : rawTitle,
+        memberUserIds: selectedContacts.map((contact) => contact.id).toList(),
+      );
+      final members = await repository.listMemberKeys(conversation.id);
+      final localRecord = await ref.read(identityKeyManagerProvider).read();
+      final senderDeviceId = localRecord?.serverDeviceId;
+      final currentUserId = ref.read(sessionControllerProvider).user?.id;
+      if (senderDeviceId == null ||
+          senderDeviceId.isEmpty ||
+          currentUserId == null) {
+        throw const AppError('请先上传本设备公钥');
+      }
+      final crypto = MessageCryptoService(
+        identityKeyManager: ref.read(identityKeyManagerProvider),
+        groupKeyStore: ref.read(groupKeyStoreProvider),
+      );
+      final nextKeyVersion = (conversation.currentKeyVersion ?? 1) + 1;
+      final envelopes = await crypto.createGroupKeyEnvelopes(
+        conversationId: conversation.id,
+        keyVersion: nextKeyVersion,
+        senderUserId: currentUserId,
+        members: members,
+      );
+      await repository.createGroupKeyVersion(
+        conversationId: conversation.id,
+        keyVersion: nextKeyVersion,
+        senderDeviceId: senderDeviceId,
+        reason: 'security_rotation',
+        keyEnvelopes: envelopes,
+      );
+      if (mounted) {
+        Navigator.of(context).pop(conversation);
+      }
+    } on AppError catch (error) {
+      if (mounted) {
+        setState(() => _error = error.message);
+      }
+    } on StateError catch (error) {
+      if (mounted) {
+        setState(() => _error = error.message);
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _creating = false);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(16, 12, 16, bottomInset + 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('创建群聊', style: Theme.of(context).textTheme.titleLarge),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _titleController,
+              decoration: const InputDecoration(
+                labelText: '群名称（可选）',
+                prefixIcon: Icon(Icons.groups_outlined),
+              ),
+            ),
+            const SizedBox(height: 12),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 360),
+              child: ListView.separated(
+                shrinkWrap: true,
+                itemCount: widget.contacts.length,
+                separatorBuilder: (_, __) => const Divider(height: 1),
+                itemBuilder: (context, index) {
+                  final contact = widget.contacts[index];
+                  final selected = _selected.contains(contact.id);
+                  return CheckboxListTile(
+                    value: selected,
+                    title: Text(contact.title),
+                    subtitle: Text(contact.email),
+                    onChanged: _creating
+                        ? null
+                        : (value) {
+                            setState(() {
+                              if (value == true) {
+                                _selected.add(contact.id);
+                              } else {
+                                _selected.remove(contact.id);
+                              }
+                            });
+                          },
+                  );
+                },
+              ),
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                _error!,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+            ],
+            const SizedBox(height: 12),
+            FilledButton.icon(
+              onPressed: _creating ? null : _createGroup,
+              icon: _creating
+                  ? const SizedBox.square(
+                      dimension: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.group_add_outlined),
+              label: Text('创建群聊（${_selected.length + 1}人）'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _AddContactSheet extends ConsumerStatefulWidget {
   const _AddContactSheet();
 
@@ -300,10 +491,11 @@ class _AddContactSheetState extends ConsumerState<_AddContactSheet> {
       _error = null;
     });
     try {
-      final resolved = await ref.read(conversationRepositoryProvider).resolveUser(
-            kind: kind ?? (raw.contains('@') ? 'email' : 'contactCode'),
-            value: raw,
-          );
+      final resolved =
+          await ref.read(conversationRepositoryProvider).resolveUser(
+                kind: kind ?? (raw.contains('@') ? 'email' : 'contactCode'),
+                value: raw,
+              );
       if (mounted) {
         setState(() {
           _controller.text = raw;
