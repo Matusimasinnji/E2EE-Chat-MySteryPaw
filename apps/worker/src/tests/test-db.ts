@@ -1,5 +1,6 @@
 import type {
   ActiveSessionRow,
+  AttachmentRow,
   ConversationEventRow,
   ConversationKeyEnvelopeRow,
   ConversationMemberKeyRow,
@@ -33,6 +34,8 @@ type ConversationMemberRecord = {
   created_at: number;
   removed_at: number | null;
 };
+
+type AttachmentRecord = AttachmentRow;
 
 const result = <T>(results: T[]): D1Result<T> =>
   ({
@@ -176,6 +179,39 @@ class TestStatement {
           member.user_id === userId &&
           member.removed_at === null
       ) ?? null) as T | null;
+    }
+
+    if (sql.includes("SELECT * FROM attachments")) {
+      const attachmentId = asString(this.values[0]);
+      const conversationId = asString(this.values[1]);
+      const userId = asString(this.values[2]);
+      return (this.db.attachments.find(
+        (attachment) =>
+          attachment.id === attachmentId &&
+          attachment.conversation_id === conversationId &&
+          attachment.uploader_user_id === userId
+      ) ?? null) as T | null;
+    }
+
+    if (sql.includes("SELECT attachments.*")) {
+      const attachmentId = asString(this.values[0]);
+      const userId = asString(this.values[1]);
+      const attachment = this.db.attachments.find(
+        (item) => item.id === attachmentId && item.completed_at !== null
+      );
+      if (!attachment) {
+        return null;
+      }
+      const member = this.db.conversationMembers.find(
+        (item) =>
+          item.conversation_id === attachment.conversation_id &&
+          item.user_id === userId &&
+          item.removed_at === null
+      );
+      const conversation = this.db.conversations.find(
+        (item) => item.id === attachment.conversation_id && item.deleted_at === null
+      );
+      return member && conversation ? (attachment as T) : null;
     }
 
     if (sql.includes("SELECT COUNT(*) AS count")) {
@@ -613,6 +649,20 @@ class TestStatement {
       });
     }
 
+    if (sql.includes("INSERT INTO attachments")) {
+      this.db.attachments.push({
+        id: asString(this.values[0]),
+        conversation_id: asString(this.values[1]),
+        uploader_user_id: asString(this.values[2]),
+        r2_object_key: asString(this.values[3]),
+        byte_size: asNumber(this.values[4]),
+        mime_hint: asNullableString(this.values[5]),
+        ciphertext_sha256: null,
+        created_at: asNumber(this.values[6]),
+        completed_at: null
+      });
+    }
+
     if (sql.includes("UPDATE conversations SET updated_at")) {
       const updatedAt = asNumber(this.values[0]);
       const conversationId = asString(this.values[1]);
@@ -751,6 +801,19 @@ class TestStatement {
       }
     }
 
+    if (sql.includes("UPDATE attachments")) {
+      const ciphertextSha256 = asString(this.values[0]);
+      const completedAt = asNumber(this.values[1]);
+      const attachmentId = asString(this.values[2]);
+      const attachment = this.db.attachments.find(
+        (item) => item.id === attachmentId && item.completed_at === null
+      );
+      if (attachment) {
+        attachment.ciphertext_sha256 = ciphertextSha256;
+        attachment.completed_at = completedAt;
+      }
+    }
+
     return result<never>([]);
   }
 }
@@ -774,6 +837,7 @@ export class TestD1Database {
   readonly events: ConversationEventRow[] = [];
   readonly temporaryRooms: TemporaryRoomRow[] = [];
   readonly messages: MessageRow[] = [];
+  readonly attachments: AttachmentRecord[] = [];
 
   prepare(sql: string) {
     return new TestStatement(this, sql);

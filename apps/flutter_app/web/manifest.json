@@ -1,10 +1,22 @@
 {
-  "name": "E2EE Chat",
-  "short_name": "E2EE Chat",
+  "name": "匿爪",
+  "short_name": "匿爪",
   "start_url": ".",
   "display": "standalone",
   "background_color": "#fbfbfd",
   "theme_color": "#1f6feb",
-  "description": "E2EE Chat MVP",
-  "orientation": "portrait-primary"
+  "description": "匿爪",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "icons/Icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "icons/Icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
 }

@@ -1,0 +1,298 @@
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:share_plus/share_plus.dart';
+
+import '../../conversations/data/conversation_dtos.dart';
+import '../data/attachment_crypto.dart';
+import '../data/attachment_dtos.dart';
+import '../data/attachment_repository.dart';
+
+class AttachmentMessageBubble extends ConsumerStatefulWidget {
+  const AttachmentMessageBubble({
+    required this.message,
+    required this.payload,
+    required this.isMine,
+    super.key,
+  });
+
+  final CiphertextMessage message;
+  final AttachmentMessagePayload payload;
+  final bool isMine;
+
+  @override
+  ConsumerState<AttachmentMessageBubble> createState() =>
+      _AttachmentMessageBubbleState();
+}
+
+class _AttachmentMessageBubbleState
+    extends ConsumerState<AttachmentMessageBubble> {
+  late Future<Uint8List> _bytesFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _bytesFuture = _loadBytes();
+  }
+
+  Future<Uint8List> _loadBytes() async {
+    final repository = ref.read(attachmentRepositoryProvider);
+    final downloadUrl = await repository.getDownloadUrl(
+      attachmentId: widget.payload.attachmentId,
+    );
+    final encryptedBytes = await repository.downloadEncryptedBytes(
+      downloadUrl: downloadUrl,
+    );
+    return decryptAttachment(
+      EncryptedAttachmentPayload(
+        ciphertext: encryptedBytes,
+        fileKey: widget.payload.fileKey,
+        fileNonce: widget.payload.fileNonce,
+        ciphertextSha256: widget.payload.ciphertextSha256,
+        originalSize: widget.payload.originalSize,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final payload = widget.payload;
+    final alignment =
+        widget.isMine ? Alignment.centerRight : Alignment.centerLeft;
+    return Align(
+      alignment: alignment,
+      child: FutureBuilder<Uint8List>(
+        future: _bytesFuture,
+        builder: (context, snapshot) {
+          if (snapshot.hasError) {
+            return _ErrorAttachment(
+              text: payload.type == AttachmentKind.image
+                  ? '图片加载失败'
+                  : payload.type == AttachmentKind.sticker
+                      ? '表情加载失败'
+                      : '文件加载失败',
+            );
+          }
+          if (!snapshot.hasData) {
+            return _LoadingAttachment(
+                isSticker: payload.type == AttachmentKind.sticker);
+          }
+          final bytes = snapshot.data!;
+          return switch (payload.type) {
+            AttachmentKind.image => _ImageAttachment(
+                bytes: bytes,
+                isMine: widget.isMine,
+                createdAt: widget.message.createdAt,
+              ),
+            AttachmentKind.sticker => _StickerAttachment(bytes: bytes),
+            AttachmentKind.file => _FileAttachment(
+                bytes: bytes,
+                payload: payload,
+                isMine: widget.isMine,
+                createdAt: widget.message.createdAt,
+              ),
+          };
+        },
+      ),
+    );
+  }
+}
+
+class _ImageAttachment extends StatelessWidget {
+  const _ImageAttachment({
+    required this.bytes,
+    required this.isMine,
+    required this.createdAt,
+  });
+
+  final Uint8List bytes;
+  final bool isMine;
+  final DateTime createdAt;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: isMine
+            ? colorScheme.primaryContainer
+            : colorScheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(6),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: GestureDetector(
+                onTap: () => showDialog<void>(
+                  context: context,
+                  builder: (context) => Dialog(
+                    child: InteractiveViewer(child: Image.memory(bytes)),
+                  ),
+                ),
+                child: Image.memory(
+                  bytes,
+                  width: 240,
+                  fit: BoxFit.contain,
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(top: 4, right: 6),
+              child: Text(
+                createdAt.toLocal().toString().substring(11, 16),
+                style: Theme.of(context).textTheme.labelSmall,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _StickerAttachment extends StatelessWidget {
+  const _StickerAttachment({required this.bytes});
+
+  final Uint8List bytes;
+
+  @override
+  Widget build(BuildContext context) {
+    return Image.memory(
+      bytes,
+      width: 160,
+      height: 160,
+      fit: BoxFit.contain,
+    );
+  }
+}
+
+class _FileAttachment extends StatelessWidget {
+  const _FileAttachment({
+    required this.bytes,
+    required this.payload,
+    required this.isMine,
+    required this.createdAt,
+  });
+
+  final Uint8List bytes;
+  final AttachmentMessagePayload payload;
+  final bool isMine;
+  final DateTime createdAt;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final name = payload.fileName?.trim().isNotEmpty == true
+        ? payload.fileName!.trim()
+        : 'encrypted-file';
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 320),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: isMine
+              ? colorScheme.primaryContainer
+              : colorScheme.surfaceContainerHighest,
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            crossAxisAlignment:
+                isMine ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.insert_drive_file_outlined),
+                  const SizedBox(width: 10),
+                  Flexible(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(name,
+                            maxLines: 2, overflow: TextOverflow.ellipsis),
+                        Text(_formatBytes(payload.originalSize)),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              TextButton.icon(
+                onPressed: () => SharePlus.instance.share(
+                  ShareParams(
+                    files: [
+                      XFile.fromData(
+                        bytes,
+                        name: name,
+                        mimeType: payload.mimeType,
+                      ),
+                    ],
+                  ),
+                ),
+                icon: const Icon(Icons.open_in_new),
+                label: const Text('打开 / 分享'),
+              ),
+              Text(
+                createdAt.toLocal().toString().substring(11, 16),
+                style: Theme.of(context).textTheme.labelSmall,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _LoadingAttachment extends StatelessWidget {
+  const _LoadingAttachment({required this.isSticker});
+
+  final bool isSticker;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: isSticker ? 160 : 220,
+      height: isSticker ? 160 : 80,
+      child: const Center(child: CircularProgressIndicator()),
+    );
+  }
+}
+
+class _ErrorAttachment extends StatelessWidget {
+  const _ErrorAttachment({required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.errorContainer,
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Text(
+          text,
+          style:
+              TextStyle(color: Theme.of(context).colorScheme.onErrorContainer),
+        ),
+      ),
+    );
+  }
+}
+
+String _formatBytes(int bytes) {
+  if (bytes < 1024) return '$bytes B';
+  if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
+  return '${(bytes / 1024 / 1024).toStringAsFixed(1)} MB';
+}

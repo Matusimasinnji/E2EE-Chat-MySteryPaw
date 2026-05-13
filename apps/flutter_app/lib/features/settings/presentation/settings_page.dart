@@ -2,11 +2,13 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../app/app_version.dart';
 import '../../../config/api_base_url_controller.dart';
 import '../../../config/api_settings_dialog.dart';
+import '../../../config/update_config.dart';
 import '../../../core/auth/session_controller.dart';
 import '../../../core/network/dio_factory.dart';
 import '../../../core/sync/message_sync_controller.dart';
@@ -15,6 +17,65 @@ import '../../../features/keys/data/device_key_repository.dart';
 
 class SettingsPage extends ConsumerWidget {
   const SettingsPage({super.key});
+
+  Future<void> _checkForUpdates(BuildContext context, WidgetRef ref) async {
+    var latestVersion = appVersion;
+    var downloadUrl = UpdateConfig.apkDownloadUrl;
+    var notes = '';
+    try {
+      if (UpdateConfig.manifestUrl.isNotEmpty) {
+        final response =
+            await ref.read(dioProvider).get<Object?>(UpdateConfig.manifestUrl);
+        final data = response.data;
+        if (data is Map<String, dynamic>) {
+          latestVersion = data['latestVersion']?.toString() ??
+              data['version']?.toString() ??
+              latestVersion;
+          downloadUrl = data['apkUrl']?.toString() ??
+              data['downloadUrl']?.toString() ??
+              downloadUrl;
+          notes = data['notes']?.toString() ?? '';
+        }
+      }
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('检查更新失败，请稍后重试')),
+        );
+      }
+      return;
+    }
+
+    if (!context.mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('检查更新'),
+        content: SelectableText(
+          [
+            '当前版本：$appVersion',
+            '最新版本：$latestVersion',
+            if (notes.isNotEmpty) '更新说明：$notes',
+            'APK 下载地址：$downloadUrl',
+          ].join('\n'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('关闭'),
+          ),
+          FilledButton.icon(
+            onPressed: () async {
+              await Clipboard.setData(ClipboardData(text: downloadUrl));
+              if (context.mounted) Navigator.of(context).pop();
+            },
+            icon: const Icon(Icons.copy),
+            label: const Text('复制地址'),
+          ),
+        ],
+      ),
+    );
+  }
 
   Future<void> _logout(BuildContext context, WidgetRef ref) async {
     final deleteLocal = await showDialog<bool>(
@@ -91,11 +152,16 @@ class SettingsPage extends ConsumerWidget {
             ),
           ),
           const SizedBox(height: 12),
-          const Card(
+          Card(
             child: ListTile(
-              leading: Icon(Icons.info_outline),
-              title: Text('软件版本'),
-              subtitle: Text(appVersion),
+              leading: const Icon(Icons.info_outline),
+              title: const Text('软件版本'),
+              subtitle: const Text(appVersion),
+              trailing: IconButton(
+                tooltip: '检查更新',
+                onPressed: () => _checkForUpdates(context, ref),
+                icon: const Icon(Icons.system_update_alt),
+              ),
             ),
           ),
           const SizedBox(height: 12),

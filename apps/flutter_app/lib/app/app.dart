@@ -86,7 +86,7 @@ class _E2EEChatAppState extends ConsumerState<E2EEChatApp> {
     final router = ref.watch(routerProvider);
 
     return MaterialApp.router(
-      title: 'E2EE Chat',
+      title: '匿爪',
       debugShowCheckedModeBanner: false,
       theme: buildAppTheme(),
       routerConfig: router,

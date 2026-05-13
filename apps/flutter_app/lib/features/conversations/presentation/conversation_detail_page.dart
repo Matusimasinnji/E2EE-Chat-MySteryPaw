@@ -1,8 +1,11 @@
 import 'dart:async';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../../../core/auth/session_controller.dart';
 import '../../../core/errors/app_error.dart';
@@ -10,6 +13,9 @@ import '../../../core/network/service_connectivity.dart';
 import '../../../core/sync/message_sync_controller.dart';
 import '../../../security/identity_key_manager.dart';
 import '../../../security/message_crypto.dart';
+import '../../attachments/data/attachment_dtos.dart';
+import '../../attachments/data/attachment_repository.dart';
+import '../../attachments/presentation/attachment_message_bubble.dart';
 import '../../contacts/data/contact_repository.dart';
 import '../../keys/data/device_key_repository.dart';
 import '../data/conversation_cache_repository.dart';
@@ -265,6 +271,368 @@ class _ConversationDetailPageState
         });
       }
     }
+  }
+
+  Future<void> _sendAttachment({
+    required AttachmentKind kind,
+    required Uint8List bytes,
+    required String mimeType,
+    required String pendingText,
+    required String senderUserId,
+    required String senderDeviceId,
+    required ConversationSummary? conversation,
+    required bool isGroup,
+    required bool isTemporary,
+    DevicePublicKeys? recipientDevice,
+    String? recipientUserId,
+    String? fileName,
+    int? width,
+    int? height,
+  }) async {
+    if (isTemporary) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('临时群组附件加密尚未接入房间码密钥')),
+      );
+      return;
+    }
+
+    final pendingId = 'pending_${DateTime.now().microsecondsSinceEpoch}';
+    setState(() {
+      _sending = true;
+      _pendingOutgoing
+          .add(_PendingOutgoingMessage(id: pendingId, text: pendingText));
+    });
+
+    try {
+      final payload =
+          await ref.read(attachmentRepositoryProvider).sendAttachmentMessage(
+                kind: kind,
+                conversationId: widget.conversationId,
+                bytes: bytes,
+                mimeType: mimeType,
+                fileName: fileName,
+                width: width,
+                height: height,
+              );
+      await _sendPlaintextPayload(
+        plaintext: payload.encodeForMessage(),
+        senderUserId: senderUserId,
+        senderDeviceId: senderDeviceId,
+        conversation: conversation,
+        isGroup: isGroup,
+        recipientDevice: recipientDevice,
+        recipientUserId: recipientUserId,
+      );
+      _pendingOutgoing.removeWhere((item) => item.id == pendingId);
+      ref.invalidate(messagesProvider(widget.conversationId));
+    } on AppError catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.message)));
+      }
+    } on StateError catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.message)));
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('附件发送失败')));
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _sending = false;
+          _pendingOutgoing.removeWhere((item) => item.id == pendingId);
+        });
+      }
+    }
+  }
+
+  Future<void> _sendPlaintextPayload({
+    required String plaintext,
+    required String senderUserId,
+    required String senderDeviceId,
+    required ConversationSummary? conversation,
+    required bool isGroup,
+    DevicePublicKeys? recipientDevice,
+    String? recipientUserId,
+  }) async {
+    if (isGroup) {
+      final group = conversation;
+      final keyVersion = group?.currentKeyVersion;
+      if (group == null || keyVersion == null || keyVersion <= 0) {
+        throw StateError('群组密钥不可用，无法发送附件消息');
+      }
+      final repository = ref.read(conversationRepositoryProvider);
+      final crypto = ref.read(messageCryptoServiceProvider);
+      final envelopes = await repository.listGroupKeyEnvelopes(
+        conversationId: group.id,
+        recipientDeviceId: senderDeviceId,
+      );
+      await crypto.importGroupKeyEnvelopes(envelopes: envelopes);
+      final encryptedMessage = await crypto.encryptGroupMessage(
+        plaintext: plaintext,
+        conversationId: group.id,
+        senderUserId: senderUserId,
+        senderDeviceId: senderDeviceId,
+        keyVersion: keyVersion,
+      );
+      await repository.sendEncryptedMessage(
+        conversationId: group.id,
+        senderDeviceId: senderDeviceId,
+        encryptedMessage: encryptedMessage,
+        keyVersion: keyVersion,
+      );
+      return;
+    }
+
+    final device = recipientDevice;
+    final peerUserId = recipientUserId;
+    if (device == null || peerUserId == null) {
+      throw StateError('缺少对方设备密钥，无法发送附件消息');
+    }
+    final encryptedMessage =
+        await ref.read(messageCryptoServiceProvider).encryptMessage(
+              plaintext: plaintext,
+              senderUserId: senderUserId,
+              recipientUserId: peerUserId,
+              recipientDevice: device,
+            );
+    await ref.read(conversationRepositoryProvider).sendEncryptedMessage(
+          conversationId: widget.conversationId,
+          senderDeviceId: senderDeviceId,
+          encryptedMessage: encryptedMessage,
+        );
+  }
+
+  Future<void> _showAttachmentSheet({
+    required String senderUserId,
+    required String senderDeviceId,
+    required ConversationSummary? conversation,
+    required bool isGroup,
+    required bool isTemporary,
+    DevicePublicKeys? recipientDevice,
+    String? recipientUserId,
+  }) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.image_outlined),
+              title: const Text('发送图片'),
+              onTap: () {
+                Navigator.of(context).pop();
+                unawaited(_pickAndSendImage(
+                  senderUserId: senderUserId,
+                  senderDeviceId: senderDeviceId,
+                  conversation: conversation,
+                  isGroup: isGroup,
+                  isTemporary: isTemporary,
+                  recipientDevice: recipientDevice,
+                  recipientUserId: recipientUserId,
+                ));
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.attach_file),
+              title: const Text('发送文件'),
+              onTap: () {
+                Navigator.of(context).pop();
+                unawaited(_pickAndSendFile(
+                  senderUserId: senderUserId,
+                  senderDeviceId: senderDeviceId,
+                  conversation: conversation,
+                  isGroup: isGroup,
+                  isTemporary: isTemporary,
+                  recipientDevice: recipientDevice,
+                  recipientUserId: recipientUserId,
+                ));
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.emoji_emotions_outlined),
+              title: const Text('发送表情包'),
+              onTap: () {
+                Navigator.of(context).pop();
+                unawaited(_showStickerSheet(
+                  senderUserId: senderUserId,
+                  senderDeviceId: senderDeviceId,
+                  conversation: conversation,
+                  isGroup: isGroup,
+                  isTemporary: isTemporary,
+                  recipientDevice: recipientDevice,
+                  recipientUserId: recipientUserId,
+                ));
+              },
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _pickAndSendImage({
+    required String senderUserId,
+    required String senderDeviceId,
+    required ConversationSummary? conversation,
+    required bool isGroup,
+    required bool isTemporary,
+    DevicePublicKeys? recipientDevice,
+    String? recipientUserId,
+  }) async {
+    final picked = await ImagePicker().pickImage(source: ImageSource.gallery);
+    if (picked == null) return;
+    final bytes = await picked.readAsBytes();
+    final size = await _decodeImageSize(bytes);
+    await _sendAttachment(
+      kind: AttachmentKind.image,
+      bytes: bytes,
+      mimeType: _mimeFromName(picked.name, fallback: 'image/jpeg'),
+      fileName: picked.name,
+      width: size?.width,
+      height: size?.height,
+      pendingText: '图片发送中...',
+      senderUserId: senderUserId,
+      senderDeviceId: senderDeviceId,
+      conversation: conversation,
+      isGroup: isGroup,
+      isTemporary: isTemporary,
+      recipientDevice: recipientDevice,
+      recipientUserId: recipientUserId,
+    );
+  }
+
+  Future<void> _pickAndSendFile({
+    required String senderUserId,
+    required String senderDeviceId,
+    required ConversationSummary? conversation,
+    required bool isGroup,
+    required bool isTemporary,
+    DevicePublicKeys? recipientDevice,
+    String? recipientUserId,
+  }) async {
+    final picked = await FilePicker.platform.pickFiles(withData: true);
+    final file = picked?.files.single;
+    final bytes = file?.bytes;
+    if (file == null || bytes == null) return;
+    await _sendAttachment(
+      kind: AttachmentKind.file,
+      bytes: bytes,
+      mimeType: _mimeFromName(file.name, fallback: 'application/octet-stream'),
+      fileName: file.name,
+      pendingText: '文件发送中...',
+      senderUserId: senderUserId,
+      senderDeviceId: senderDeviceId,
+      conversation: conversation,
+      isGroup: isGroup,
+      isTemporary: isTemporary,
+      recipientDevice: recipientDevice,
+      recipientUserId: recipientUserId,
+    );
+  }
+
+  Future<void> _showStickerSheet({
+    required String senderUserId,
+    required String senderDeviceId,
+    required ConversationSummary? conversation,
+    required bool isGroup,
+    required bool isTemporary,
+    DevicePublicKeys? recipientDevice,
+    String? recipientUserId,
+  }) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Wrap(
+            spacing: 12,
+            runSpacing: 12,
+            children: List.generate(
+              6,
+              (index) => InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: () {
+                  Navigator.of(context).pop();
+                  unawaited(_sendBuiltInSticker(
+                    senderUserId: senderUserId,
+                    senderDeviceId: senderDeviceId,
+                    conversation: conversation,
+                    isGroup: isGroup,
+                    isTemporary: isTemporary,
+                    recipientDevice: recipientDevice,
+                    recipientUserId: recipientUserId,
+                  ));
+                },
+                child: Padding(
+                  padding: const EdgeInsets.all(8),
+                  child: Image.asset(
+                    'assets/stickers/sticker_paw.png',
+                    width: 72,
+                    height: 72,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _sendBuiltInSticker({
+    required String senderUserId,
+    required String senderDeviceId,
+    required ConversationSummary? conversation,
+    required bool isGroup,
+    required bool isTemporary,
+    DevicePublicKeys? recipientDevice,
+    String? recipientUserId,
+  }) async {
+    final data = await rootBundle.load('assets/stickers/sticker_paw.png');
+    await _sendAttachment(
+      kind: AttachmentKind.sticker,
+      bytes: data.buffer.asUint8List(),
+      mimeType: 'image/png',
+      width: 256,
+      height: 256,
+      pendingText: '表情包发送中...',
+      senderUserId: senderUserId,
+      senderDeviceId: senderDeviceId,
+      conversation: conversation,
+      isGroup: isGroup,
+      isTemporary: isTemporary,
+      recipientDevice: recipientDevice,
+      recipientUserId: recipientUserId,
+    );
+  }
+
+  Future<({int width, int height})?> _decodeImageSize(Uint8List bytes) async {
+    try {
+      final image = await decodeImageFromList(bytes);
+      final result = (width: image.width, height: image.height);
+      image.dispose();
+      return result;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  String _mimeFromName(String name, {required String fallback}) {
+    final lower = name.toLowerCase();
+    if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
+    if (lower.endsWith('.png')) return 'image/png';
+    if (lower.endsWith('.webp')) return 'image/webp';
+    if (lower.endsWith('.pdf')) return 'application/pdf';
+    return fallback;
   }
 
   DevicePublicKeys? _recipientDevice(
@@ -1092,6 +1460,22 @@ class _ConversationDetailPageState
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
+                  IconButton.filledTonal(
+                    tooltip: '附件',
+                    onPressed: canSend
+                        ? () => _showAttachmentSheet(
+                              senderUserId: currentUser!.id,
+                              senderDeviceId: senderDeviceId!,
+                              conversation: conversationValue,
+                              isGroup: isGroup,
+                              isTemporary: isTemporary,
+                              recipientDevice: recipientDevice,
+                              recipientUserId: recipientUserId,
+                            )
+                        : null,
+                    icon: const Icon(Icons.add),
+                  ),
+                  const SizedBox(width: 8),
                   Expanded(
                     child: TextField(
                       controller: _messageController,
@@ -1250,6 +1634,16 @@ class _DecryptingMessageBubble extends ConsumerWidget {
             text: '正在解密...',
             isMine: message.senderUserId == userId,
           );
+        }
+        if (!decrypted.failed) {
+          final attachment = AttachmentMessagePayload.tryDecode(decrypted.text);
+          if (attachment != null) {
+            return AttachmentMessageBubble(
+              message: message,
+              payload: attachment,
+              isMine: message.senderUserId == userId,
+            );
+          }
         }
         return MessageBubble(
           message: message,

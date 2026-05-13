@@ -10,6 +10,9 @@ export type Bindings = {
   COOKIE_SECURE: string;
   TURNSTILE_ENABLED: string;
   R2_BUCKET_NAME: string;
+  R2_ACCOUNT_ID?: string;
+  R2_ACCESS_KEY_ID?: string;
+  R2_SECRET_ACCESS_KEY?: string;
   SESSION_TOKEN_SECRET: string;
   TURNSTILE_SECRET_KEY?: string;
 };

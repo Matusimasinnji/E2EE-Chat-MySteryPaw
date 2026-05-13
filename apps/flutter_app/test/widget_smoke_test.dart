@@ -7,7 +7,7 @@ void main() {
     await tester.pumpWidget(const ProviderScope(child: E2EEChatApp()));
     await tester.pumpAndSettle();
 
-    expect(find.text('E2EE Chat'), findsOneWidget);
+    expect(find.text('匿爪'), findsOneWidget);
     expect(find.text('登录'), findsOneWidget);
   });
 }

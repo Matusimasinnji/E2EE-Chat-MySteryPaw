@@ -499,7 +499,7 @@ class _DeviceKeysPageState extends ConsumerState<DeviceKeysPage> {
       final bytes = await _buildBackupQrPng(backup.jsonText);
       await Gal.putImageBytes(
         bytes,
-        album: 'E2EE Chat',
+        album: '匿爪',
         name: backup.fileName.replaceAll(RegExp(r'\.json$'), '-qr.png'),
       );
       if (!mounted) return;

@@ -12,8 +12,13 @@ export const createUploadUrlRequestSchema = z.object({
 export const completeAttachmentRequestSchema = z.object({
   attachmentId: z.string().min(1).max(128),
   conversationId: z.string().min(1).max(128),
-  ciphertextSha256: z.string().trim().min(32).max(128).optional()
+  ciphertextSha256: z.string().trim().regex(/^[a-f0-9]{64}$/i)
+}).strict();
+
+export const attachmentIdParamSchema = z.object({
+  attachmentId: z.string().min(1).max(128)
 }).strict();
 
 export type CreateUploadUrlRequest = z.infer<typeof createUploadUrlRequestSchema>;
 export type CompleteAttachmentRequest = z.infer<typeof completeAttachmentRequestSchema>;
+export type AttachmentIdParam = z.infer<typeof attachmentIdParamSchema>;

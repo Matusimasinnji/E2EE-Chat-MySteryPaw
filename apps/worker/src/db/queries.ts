@@ -156,8 +156,10 @@ export type AttachmentRow = {
   conversation_id: string;
   uploader_user_id: string;
   r2_object_key: string;
+  ciphertext_sha256: string | null;
   byte_size: number;
   mime_hint: string | null;
+  created_at: number;
   completed_at: number | null;
 };
 
@@ -1055,10 +1057,33 @@ export const selectAttachmentForUser = (
     .bind(attachmentId, conversationId, userId)
     .first<AttachmentRow>();
 
+export const selectCompletedAttachmentForMember = (
+  db: D1Database,
+  attachmentId: string,
+  userId: string
+) =>
+  db
+    .prepare(
+      `SELECT attachments.*
+      FROM attachments
+      INNER JOIN conversation_members
+        ON conversation_members.conversation_id = attachments.conversation_id
+      INNER JOIN conversations
+        ON conversations.id = attachments.conversation_id
+      WHERE attachments.id = ?
+        AND conversation_members.user_id = ?
+        AND conversation_members.removed_at IS NULL
+        AND conversations.deleted_at IS NULL
+        AND attachments.completed_at IS NOT NULL
+      LIMIT 1`
+    )
+    .bind(attachmentId, userId)
+    .first<AttachmentRow>();
+
 export const completeAttachment = (
   db: D1Database,
   attachmentId: string,
-  ciphertextSha256: string | null,
+  ciphertextSha256: string,
   completedAt: number
 ) =>
   db
