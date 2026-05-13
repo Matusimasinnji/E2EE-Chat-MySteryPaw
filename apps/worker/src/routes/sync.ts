@@ -1,7 +1,11 @@
 import { Hono } from "hono";
 import { syncQuerySchema } from "@e2ee-chat/shared";
 import type { AppEnv } from "../env";
-import { listSyncConversationsForUser, listSyncMessagesForUser } from "../db/queries";
+import {
+  listSyncConversationsForUser,
+  listSyncEventsForUser,
+  listSyncMessagesForUser
+} from "../db/queries";
 import { fail, ok } from "../utils/json";
 import { nowUnixMs } from "../utils/time";
 
@@ -12,12 +16,18 @@ const DEFAULT_SYNC_LIMIT = 100;
 const toConversation = (conversation: {
   id: string;
   title: string | null;
+  avatar_url: string | null;
+  kind: string;
+  current_key_version: number | null;
   created_by_user_id: string;
   created_at: number;
   updated_at: number;
 }) => ({
   id: conversation.id,
   title: conversation.title,
+  avatarUrl: conversation.avatar_url ?? null,
+  kind: conversation.kind ?? "direct",
+  currentKeyVersion: conversation.current_key_version ?? null,
   createdByUserId: conversation.created_by_user_id,
   createdAt: conversation.created_at,
   updatedAt: conversation.updated_at
@@ -31,6 +41,7 @@ const toMessage = (message: {
   ciphertext: string;
   nonce: string;
   header_json: string;
+  key_version: number | null;
   created_at: number;
 }) => ({
   id: message.id,
@@ -40,7 +51,26 @@ const toMessage = (message: {
   ciphertext: message.ciphertext,
   nonce: message.nonce,
   headerJson: message.header_json,
+  keyVersion: message.key_version,
   createdAt: message.created_at
+});
+
+const toEvent = (event: {
+  id: string;
+  conversation_id: string;
+  actor_user_id: string | null;
+  event_type: string;
+  target_user_id: string | null;
+  key_version: number | null;
+  created_at: number;
+}) => ({
+  id: event.id,
+  conversationId: event.conversation_id,
+  actorUserId: event.actor_user_id,
+  eventType: event.event_type,
+  targetUserId: event.target_user_id,
+  keyVersion: event.key_version,
+  createdAt: event.created_at
 });
 
 syncRoutes.get("/", async (c) => {
@@ -53,17 +83,23 @@ syncRoutes.get("/", async (c) => {
   const since = parsed.data.since ?? 0;
   const user = c.get("user");
   const queryLimit = limit + 1;
-  const [conversations, messages] = await Promise.all([
+  const [conversations, messages, events] = await Promise.all([
     listSyncConversationsForUser(c.env.DB, user.id, since, queryLimit),
-    listSyncMessagesForUser(c.env.DB, user.id, since, queryLimit)
+    listSyncMessagesForUser(c.env.DB, user.id, since, queryLimit),
+    listSyncEventsForUser(c.env.DB, user.id, since, queryLimit)
   ]);
   const conversationRows = conversations.results.slice(0, limit);
   const messageRows = messages.results.slice(0, limit);
+  const eventRows = events.results.slice(0, limit);
 
   return ok(c, {
     serverTime: nowUnixMs(),
     conversations: conversationRows.map(toConversation),
     messages: messageRows.map(toMessage),
-    hasMore: conversations.results.length > limit || messages.results.length > limit
+    events: eventRows.map(toEvent),
+    hasMore:
+      conversations.results.length > limit ||
+      messages.results.length > limit ||
+      events.results.length > limit
   });
 });

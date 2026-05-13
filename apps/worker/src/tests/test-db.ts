@@ -1,10 +1,14 @@
 import type {
   ActiveSessionRow,
+  ConversationEventRow,
+  ConversationKeyEnvelopeRow,
   ConversationMemberKeyRow,
+  ConversationMemberRow,
   ConversationRow,
   DeviceKeyRow,
   DeviceRow,
   MessageRow,
+  TemporaryRoomRow,
   UserRow
 } from "../db/queries";
 
@@ -25,6 +29,7 @@ type ConversationMemberRecord = {
   conversation_id: string;
   user_id: string;
   role: string;
+  temp_alias: number | null;
   created_at: number;
   removed_at: number | null;
 };
@@ -63,6 +68,13 @@ const asNullableString = (value: BoundValue | undefined) => {
     return value;
   }
   throw new Error("Expected nullable string value.");
+};
+
+const asNullableNumber = (value: BoundValue | undefined) => {
+  if (value === null || typeof value === "number") {
+    return value;
+  }
+  throw new Error("Expected nullable number value.");
 };
 
 class TestStatement {
@@ -148,6 +160,48 @@ class TestStatement {
       ) ?? null) as T | null;
     }
 
+    if (sql.includes("SELECT * FROM conversations WHERE id")) {
+      const conversationId = asString(this.values[0]);
+      return (this.db.conversations.find(
+        (conversation) => conversation.id === conversationId && conversation.deleted_at === null
+      ) ?? null) as T | null;
+    }
+
+    if (sql.includes("SELECT * FROM conversation_members")) {
+      const conversationId = asString(this.values[0]);
+      const userId = asString(this.values[1]);
+      return (this.db.conversationMembers.find(
+        (member) =>
+          member.conversation_id === conversationId &&
+          member.user_id === userId &&
+          member.removed_at === null
+      ) ?? null) as T | null;
+    }
+
+    if (sql.includes("SELECT COUNT(*) AS count")) {
+      const conversationId = asString(this.values[0]);
+      return {
+        count: this.db.conversationMembers.filter(
+          (member) => member.conversation_id === conversationId && member.removed_at === null
+        ).length
+      } as T;
+    }
+
+    if (sql.includes("FROM temporary_rooms") && sql.includes("room_code_hash")) {
+      const roomCodeHash = asString(this.values[0]);
+      const now = asNumber(this.values[1]);
+      return (this.db.temporaryRooms.find(
+        (room) =>
+          room.room_code_hash === roomCodeHash && room.closes_at > now && room.closed_at === null
+      ) ?? null) as T | null;
+    }
+
+    if (sql.includes("SELECT * FROM temporary_rooms WHERE conversation_id")) {
+      const conversationId = asString(this.values[0]);
+      return (this.db.temporaryRooms.find((room) => room.conversation_id === conversationId) ??
+        null) as T | null;
+    }
+
     return null;
   }
 
@@ -202,30 +256,53 @@ class TestStatement {
       return result(rows as T[]);
     }
 
-    if (sql.includes("SELECT messages.*") && sql.includes("messages.created_at >")) {
+    if (sql.includes("SELECT messages.*") && sql.includes("messages.created_at > ?")) {
       const userId = asString(this.values[0]);
       const since = asNumber(this.values[1]);
       const limit = asNumber(this.values[2]);
-      const allowedConversationIds = new Set(
-        this.db.conversationMembers
-          .filter((member) => member.user_id === userId && member.removed_at === null)
-          .map((member) => member.conversation_id)
+      const memberships = this.db.conversationMembers.filter(
+        (member) => member.user_id === userId && member.removed_at === null
       );
       const rows = this.db.messages
         .filter((message) => {
           const conversation = this.db.conversations.find(
             (item) => item.id === message.conversation_id
           );
+          const membership = memberships.find(
+            (member) => member.conversation_id === message.conversation_id
+          );
           return (
-            allowedConversationIds.has(message.conversation_id) &&
+            membership !== undefined &&
             conversation?.deleted_at === null &&
             message.deleted_at === null &&
+            message.created_at >= membership.created_at &&
             message.created_at > since
           );
         })
         .sort((a, b) => a.created_at - b.created_at)
         .slice(0, limit);
       return result(rows as T[]);
+    }
+
+    if (sql.includes("SELECT messages.*") && sql.includes("conversation_members.user_id")) {
+      const conversationId = asString(this.values[0]);
+      const userId = asString(this.values[1]);
+      const limit = asNumber(this.values[2]);
+      const membership = this.db.conversationMembers.find(
+        (member) => member.conversation_id === conversationId && member.user_id === userId
+      );
+      return result(
+        this.db.messages
+          .filter(
+            (message) =>
+              message.conversation_id === conversationId &&
+              message.deleted_at === null &&
+              membership !== undefined &&
+              message.created_at >= membership.created_at
+          )
+          .sort((a, b) => a.created_at - b.created_at)
+          .slice(0, limit) as T[]
+      );
     }
 
     if (sql.includes("SELECT * FROM messages")) {
@@ -235,6 +312,97 @@ class TestStatement {
         this.db.messages
           .filter(
             (message) => message.conversation_id === conversationId && message.deleted_at === null
+          )
+          .sort((a, b) => a.created_at - b.created_at)
+          .slice(0, limit) as T[]
+      );
+    }
+
+    if (sql.includes("SELECT conversation_members.*")) {
+      const conversationId = asString(this.values[0]);
+      return result(
+        this.db.conversationMembers
+          .filter(
+            (member) => member.conversation_id === conversationId && member.removed_at === null
+          )
+          .flatMap((member) => {
+            const user = this.db.users.find(
+              (item) => item.id === member.user_id && item.disabled_at === null
+            );
+            return user
+              ? [
+                  {
+                    ...member,
+                    display_name: user.display_name
+                  } satisfies ConversationMemberRow
+                ]
+              : [];
+          }) as T[]
+      );
+    }
+
+    if (sql.includes("FROM conversation_key_envelopes")) {
+      const conversationId = asString(this.values[0]);
+      const userId = asString(this.values[1]);
+      const recipientDeviceId = asNullableString(this.values[2]);
+      const sinceVersion = asNumber(this.values[4]);
+      return result(
+        this.db.keyEnvelopes
+          .filter(
+            (envelope) =>
+              envelope.conversation_id === conversationId &&
+              envelope.recipient_user_id === userId &&
+              (recipientDeviceId === null || envelope.recipient_device_id === recipientDeviceId) &&
+              envelope.key_version > sinceVersion
+          )
+          .sort((a, b) => a.key_version - b.key_version || a.created_at - b.created_at) as T[]
+      );
+    }
+
+    if (
+      sql.includes("SELECT conversation_events.*") &&
+      sql.includes("conversation_events.created_at > ?")
+    ) {
+      const userId = asString(this.values[0]);
+      const since = asNumber(this.values[1]);
+      const limit = asNumber(this.values[2]);
+      const rows = this.db.events
+        .filter((event) => {
+          const membership = this.db.conversationMembers.find(
+            (member) =>
+              member.conversation_id === event.conversation_id &&
+              member.user_id === userId &&
+              member.removed_at === null
+          );
+          const conversation = this.db.conversations.find(
+            (item) => item.id === event.conversation_id
+          );
+          return (
+            membership !== undefined &&
+            conversation?.deleted_at === null &&
+            event.created_at >= membership.created_at &&
+            event.created_at > since
+          );
+        })
+        .sort((a, b) => a.created_at - b.created_at)
+        .slice(0, limit);
+      return result(rows as T[]);
+    }
+
+    if (sql.includes("SELECT conversation_events.*")) {
+      const conversationId = asString(this.values[0]);
+      const userId = asString(this.values[1]);
+      const limit = asNumber(this.values[2]);
+      const membership = this.db.conversationMembers.find(
+        (member) => member.conversation_id === conversationId && member.user_id === userId
+      );
+      return result(
+        this.db.events
+          .filter(
+            (event) =>
+              event.conversation_id === conversationId &&
+              membership !== undefined &&
+              event.created_at >= membership.created_at
           )
           .sort((a, b) => a.created_at - b.created_at)
           .slice(0, limit) as T[]
@@ -351,10 +519,13 @@ class TestStatement {
       this.db.conversations.push({
         id: asString(this.values[0]),
         title: asNullableString(this.values[1]),
-        created_by_user_id: asString(this.values[2]),
-        created_at: asNumber(this.values[3]),
-        updated_at: asNumber(this.values[4]),
-        deleted_at: this.values[5] === null ? null : asNumber(this.values[5])
+        avatar_url: asNullableString(this.values[2]),
+        kind: asString(this.values[3]),
+        current_key_version: asNullableNumber(this.values[4]),
+        created_by_user_id: asString(this.values[5]),
+        created_at: asNumber(this.values[6]),
+        updated_at: asNumber(this.values[7]),
+        deleted_at: this.values[8] === null ? null : asNumber(this.values[8])
       });
     }
 
@@ -369,10 +540,61 @@ class TestStatement {
           conversation_id: conversationId,
           user_id: userId,
           role: asString(this.values[2]),
-          created_at: asNumber(this.values[3]),
+          temp_alias: asNullableNumber(this.values[3]),
+          created_at: asNumber(this.values[4]),
           removed_at: null
         });
       }
+    }
+
+    if (sql.includes("INSERT OR IGNORE INTO conversation_key_versions")) {
+      this.db.keyVersions.push({
+        conversation_id: asString(this.values[0]),
+        version: asNumber(this.values[1]),
+        created_by_user_id: asString(this.values[2]),
+        created_by_device_id: asNullableString(this.values[3]),
+        reason: asString(this.values[4]),
+        created_at: asNumber(this.values[5])
+      });
+    }
+
+    if (sql.includes("INSERT INTO conversation_key_envelopes")) {
+      this.db.keyEnvelopes.push({
+        id: asString(this.values[0]),
+        conversation_id: asString(this.values[1]),
+        key_version: asNumber(this.values[2]),
+        recipient_user_id: asString(this.values[3]),
+        recipient_device_id: asString(this.values[4]),
+        recipient_key_id: asNullableString(this.values[5]),
+        sender_user_id: asString(this.values[6]),
+        sender_device_id: asNullableString(this.values[7]),
+        encrypted_group_key: asString(this.values[8]),
+        algorithm: asString(this.values[9]),
+        created_at: asNumber(this.values[10])
+      });
+    }
+
+    if (sql.includes("INSERT INTO conversation_events")) {
+      this.db.events.push({
+        id: asString(this.values[0]),
+        conversation_id: asString(this.values[1]),
+        actor_user_id: asNullableString(this.values[2]),
+        event_type: asString(this.values[3]),
+        target_user_id: asNullableString(this.values[4]),
+        key_version: asNullableNumber(this.values[5]),
+        created_at: asNumber(this.values[6])
+      });
+    }
+
+    if (sql.includes("INSERT INTO temporary_rooms")) {
+      this.db.temporaryRooms.push({
+        conversation_id: asString(this.values[0]),
+        room_code_hash: asString(this.values[1]),
+        closes_at: asNumber(this.values[2]),
+        max_members: asNumber(this.values[3]),
+        created_at: asNumber(this.values[4]),
+        closed_at: asNullableNumber(this.values[5])
+      });
     }
 
     if (sql.includes("INSERT INTO messages")) {
@@ -385,8 +607,9 @@ class TestStatement {
         ciphertext: asString(this.values[5]),
         nonce: asString(this.values[6]),
         header_json: asString(this.values[7]),
-        created_at: asNumber(this.values[8]),
-        deleted_at: this.values[9] === null ? null : asNumber(this.values[9])
+        key_version: asNullableNumber(this.values[8]),
+        created_at: asNumber(this.values[9]),
+        deleted_at: this.values[10] === null ? null : asNumber(this.values[10])
       });
     }
 
@@ -396,6 +619,57 @@ class TestStatement {
       const conversation = this.db.conversations.find((item) => item.id === conversationId);
       if (conversation && conversation.deleted_at === null) {
         conversation.updated_at = updatedAt;
+      }
+    }
+
+    if (sql.includes("UPDATE conversations") && sql.includes("current_key_version")) {
+      const keyVersion = asNumber(this.values[0]);
+      const updatedAt = asNumber(this.values[1]);
+      const conversationId = asString(this.values[2]);
+      const conversation = this.db.conversations.find((item) => item.id === conversationId);
+      if (conversation && conversation.deleted_at === null) {
+        conversation.current_key_version = keyVersion;
+        conversation.updated_at = updatedAt;
+      }
+    }
+
+    if (sql.includes("UPDATE conversations") && sql.includes("SET deleted_at")) {
+      const deletedAt = asNumber(this.values[0]);
+      const conversationId = asString(this.values[2]);
+      const conversation = this.db.conversations.find((item) => item.id === conversationId);
+      if (conversation && conversation.deleted_at === null) {
+        conversation.deleted_at = deletedAt;
+        conversation.updated_at = asNumber(this.values[1]);
+      }
+    }
+
+    if (sql.includes("UPDATE conversation_members") && sql.includes("SET removed_at")) {
+      const removedAt = asNumber(this.values[0]);
+      const conversationId = asString(this.values[1]);
+      const userId = asString(this.values[2]);
+      const member = this.db.conversationMembers.find(
+        (item) =>
+          item.conversation_id === conversationId &&
+          item.user_id === userId &&
+          item.removed_at === null
+      );
+      if (member) {
+        member.removed_at = removedAt;
+      }
+    }
+
+    if (sql.includes("UPDATE conversation_members") && sql.includes("SET role")) {
+      const role = asString(this.values[0]);
+      const conversationId = asString(this.values[1]);
+      const userId = asString(this.values[2]);
+      const member = this.db.conversationMembers.find(
+        (item) =>
+          item.conversation_id === conversationId &&
+          item.user_id === userId &&
+          item.removed_at === null
+      );
+      if (member) {
+        member.role = role;
       }
     }
 
@@ -488,6 +762,17 @@ export class TestD1Database {
   readonly deviceKeys: DeviceKeyRow[] = [];
   readonly conversations: ConversationRow[] = [];
   readonly conversationMembers: ConversationMemberRecord[] = [];
+  readonly keyVersions: Array<{
+    conversation_id: string;
+    version: number;
+    created_by_user_id: string;
+    created_by_device_id: string | null;
+    reason: string;
+    created_at: number;
+  }> = [];
+  readonly keyEnvelopes: ConversationKeyEnvelopeRow[] = [];
+  readonly events: ConversationEventRow[] = [];
+  readonly temporaryRooms: TemporaryRoomRow[] = [];
   readonly messages: MessageRow[] = [];
 
   prepare(sql: string) {

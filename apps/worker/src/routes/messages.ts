@@ -11,6 +11,7 @@ import {
   listMessagesForConversation,
   selectConversationForUser,
   selectDeviceForUser,
+  selectTemporaryRoomByConversation,
   updateConversationTimestamp
 } from "../db/queries";
 import { assertSafeEncryptedHeader } from "../services/crypto-safe";
@@ -29,6 +30,7 @@ const toMessage = (message: {
   ciphertext: string;
   nonce: string;
   header_json: string;
+  key_version: number | null;
   created_at: number;
 }) => ({
   id: message.id,
@@ -39,6 +41,7 @@ const toMessage = (message: {
   ciphertext: message.ciphertext,
   nonce: message.nonce,
   headerJson: message.header_json,
+  keyVersion: message.key_version,
   createdAt: message.created_at
 });
 
@@ -60,6 +63,20 @@ messagesRoutes.post("/", async (c) => {
   if (!conversation) {
     return fail(c, 404, "CONVERSATION_NOT_FOUND", "Conversation was not found.");
   }
+  if (conversation.kind === "group") {
+    if (!input.keyVersion || input.keyVersion !== conversation.current_key_version) {
+      return fail(c, 409, "STALE_KEY_VERSION", "Group messages must use the current key version.");
+    }
+  }
+  if (conversation.kind === "temporary") {
+    const room = await selectTemporaryRoomByConversation(c.env.DB, input.conversationId);
+    if (!room || room.closed_at !== null || room.closes_at <= nowUnixMs()) {
+      return fail(c, 409, "TEMPORARY_ROOM_CLOSED", "Temporary room is closed.");
+    }
+    if (input.keyVersion !== undefined && input.keyVersion !== 0) {
+      return fail(c, 422, "INVALID_KEY_VERSION", "Temporary room messages must use key version 0.");
+    }
+  }
 
   const device = await selectDeviceForUser(c.env.DB, input.senderDeviceId, user.id);
   if (!device) {
@@ -76,6 +93,7 @@ messagesRoutes.post("/", async (c) => {
     ciphertext: input.ciphertext,
     nonce: input.nonce,
     header_json: input.headerJson,
+    key_version: conversation.kind === "temporary" ? 0 : (input.keyVersion ?? null),
     created_at: createdAt,
     deleted_at: null
   };
@@ -111,6 +129,7 @@ messagesRoutes.get("/:conversationId", async (c) => {
   const result = await listMessagesForConversation(
     c.env.DB,
     params.data.conversationId,
+    c.get("user").id,
     query.data.limit ?? DEFAULT_PAGE_SIZE
   );
 

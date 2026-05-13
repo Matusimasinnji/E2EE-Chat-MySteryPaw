@@ -99,6 +99,45 @@ class ConversationRepository {
     return ConversationSummary.fromJson(conversation);
   }
 
+  Future<ConversationSummary> createGroupConversation({
+    required String title,
+    required List<String> memberUserIds,
+  }) async {
+    final response = await _apiClient.postJson(
+      '/conversations',
+      body: {
+        'kind': 'group',
+        'title': title,
+        'memberUserIds': memberUserIds,
+      },
+    );
+    if (!response.ok) {
+      throw response.error?.toAppError() ??
+          const AppError('Unable to create group conversation.');
+    }
+
+    final conversation = response.data?['conversation'];
+    if (conversation is! Map<String, dynamic>) {
+      throw const AppError('Invalid server response.');
+    }
+
+    return ConversationSummary.fromJson(conversation);
+  }
+
+  Future<ConversationSummary> getConversation(String conversationId) async {
+    final response = await _apiClient.getJson('/conversations/$conversationId');
+    if (!response.ok) {
+      throw response.error?.toAppError() ??
+          const AppError('Unable to load conversation.');
+    }
+
+    final conversation = response.data?['conversation'];
+    if (conversation is! Map<String, dynamic>) {
+      throw const AppError('Invalid server response.');
+    }
+    return ConversationSummary.fromJson(conversation);
+  }
+
   Future<List<ConversationSummary>> listConversations() async {
     try {
       final response = await _apiClient.getJson('/conversations');
@@ -190,6 +229,58 @@ class ConversationRepository {
         .toList(growable: false);
   }
 
+  Future<List<GroupKeyEnvelope>> listGroupKeyEnvelopes({
+    required String conversationId,
+    String? recipientDeviceId,
+    int? sinceVersion,
+  }) async {
+    final query = Uri(
+      queryParameters: {
+        if (recipientDeviceId != null) 'recipientDeviceId': recipientDeviceId,
+        if (sinceVersion != null) 'sinceVersion': sinceVersion.toString(),
+      },
+    ).query;
+    final response = await _apiClient.getJson(
+      query.isEmpty
+          ? '/conversations/$conversationId/key-envelopes'
+          : '/conversations/$conversationId/key-envelopes?$query',
+    );
+    if (!response.ok) {
+      throw response.error?.toAppError() ??
+          const AppError('Unable to load group key envelopes.');
+    }
+
+    final envelopes = response.data?['keyEnvelopes'];
+    if (envelopes is! List) return const [];
+    return envelopes
+        .whereType<Map<String, dynamic>>()
+        .map(GroupKeyEnvelope.fromJson)
+        .toList(growable: false);
+  }
+
+  Future<void> createGroupKeyVersion({
+    required String conversationId,
+    required int keyVersion,
+    required String senderDeviceId,
+    required String reason,
+    required List<GroupKeyEnvelopeRequest> keyEnvelopes,
+  }) async {
+    final response = await _apiClient.postJson(
+      '/conversations/$conversationId/key-versions',
+      body: {
+        'keyVersion': keyVersion,
+        'senderDeviceId': senderDeviceId,
+        'reason': reason,
+        'keyEnvelopes':
+            keyEnvelopes.map((envelope) => envelope.toJson()).toList(),
+      },
+    );
+    if (!response.ok) {
+      throw response.error?.toAppError() ??
+          const AppError('Unable to distribute group key.');
+    }
+  }
+
   Future<SyncPayload> sync({int? since}) async {
     final query = Uri(
       queryParameters: {
@@ -208,6 +299,7 @@ class ConversationRepository {
     required String conversationId,
     required String senderDeviceId,
     required EncryptedMessage encryptedMessage,
+    int? keyVersion,
   }) async {
     final response = await _apiClient.postJson(
       '/messages',
@@ -218,6 +310,7 @@ class ConversationRepository {
         'ciphertext': encryptedMessage.ciphertext,
         'nonce': encryptedMessage.nonce,
         'headerJson': encryptedMessage.headerJson,
+        if (keyVersion != null) 'keyVersion': keyVersion,
       },
     );
     if (!response.ok) {

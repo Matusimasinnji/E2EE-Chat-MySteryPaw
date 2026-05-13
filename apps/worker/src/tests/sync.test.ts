@@ -37,6 +37,9 @@ const addConversationWithMessage = (
   db.conversations.push({
     id: conversationId,
     title: "Sync conversation",
+    avatar_url: null,
+    kind: "direct",
+    current_key_version: null,
     created_by_user_id: userId,
     created_at: createdAt,
     updated_at: createdAt,
@@ -46,6 +49,7 @@ const addConversationWithMessage = (
     conversation_id: conversationId,
     user_id: userId,
     role: "owner",
+    temp_alias: null,
     created_at: createdAt,
     removed_at: null
   });
@@ -58,6 +62,7 @@ const addConversationWithMessage = (
     ciphertext: "encrypted-ciphertext",
     nonce: "encrypted-nonce",
     header_json: JSON.stringify({ version: "dev-e2ee-v1" }),
+    key_version: null,
     created_at: createdAt,
     deleted_at: null
   });
@@ -150,6 +155,7 @@ describe("sync routes", () => {
         ciphertext: `ciphertext_${index}`,
         nonce: `nonce_${index}`,
         header_json: "{}",
+        key_version: null,
         created_at: 1_700_000_000_000 + index,
         deleted_at: null
       });

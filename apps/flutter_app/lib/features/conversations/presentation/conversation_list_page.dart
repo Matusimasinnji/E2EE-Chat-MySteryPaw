@@ -10,6 +10,8 @@ import '../../../core/auth/session_controller.dart';
 import '../../../core/errors/app_error.dart';
 import '../../../core/network/service_connectivity.dart';
 import '../../../core/sync/message_sync_controller.dart';
+import '../../../security/message_crypto.dart';
+import '../../keys/data/device_key_repository.dart';
 import '../../keys/presentation/key_backup_helpers.dart';
 import '../data/conversation_cache_repository.dart';
 import '../data/conversation_dtos.dart';
@@ -233,9 +235,8 @@ class _ConversationTile extends ConsumerWidget {
       future: remarkFuture,
       builder: (context, snapshot) {
         final remark = snapshot.data?.trim();
-        final title = remark == null || remark.isEmpty
-            ? (item.title ?? '加密会话')
-            : remark;
+        final title =
+            remark == null || remark.isEmpty ? (item.title ?? '加密会话') : remark;
         return Card(
           elevation: 0,
           child: ListTile(
@@ -274,8 +275,10 @@ class _NewConversationSheet extends ConsumerStatefulWidget {
 class _NewConversationSheetState extends ConsumerState<_NewConversationSheet> {
   final _emailController = TextEditingController();
   List<UserSearchResult> _results = const [];
+  final List<UserSearchResult> _selected = [];
   bool _searching = false;
   String? _creatingUserId;
+  bool _creatingGroup = false;
   String? _error;
 
   @override
@@ -490,6 +493,79 @@ class _NewConversationSheetState extends ConsumerState<_NewConversationSheet> {
     }
   }
 
+  void _toggleSelected(UserSearchResult user) {
+    setState(() {
+      final existing = _selected.indexWhere((item) => item.id == user.id);
+      if (existing >= 0) {
+        _selected.removeAt(existing);
+      } else {
+        _selected.add(user);
+      }
+    });
+  }
+
+  Future<void> _createGroup() async {
+    if (_selected.length < 2) {
+      setState(() => _error = 'Select at least 2 members.');
+      return;
+    }
+    setState(() {
+      _creatingGroup = true;
+      _error = null;
+    });
+
+    try {
+      final repository = ref.read(conversationRepositoryProvider);
+      final title = _selected.map((user) => user.displayName).join(', ');
+      final conversation = await repository.createGroupConversation(
+        title: title.length > 120 ? title.substring(0, 120) : title,
+        memberUserIds: _selected.map((user) => user.id).toList(),
+      );
+      final members = await repository.listMemberKeys(conversation.id);
+      final localRecord = await ref.read(identityKeyManagerProvider).read();
+      final senderDeviceId = localRecord?.serverDeviceId;
+      final currentUserId = ref.read(sessionControllerProvider).user?.id;
+      if (senderDeviceId == null ||
+          senderDeviceId.isEmpty ||
+          currentUserId == null) {
+        throw const AppError('Upload this device public key first.');
+      }
+      final crypto = MessageCryptoService(
+        identityKeyManager: ref.read(identityKeyManagerProvider),
+        groupKeyStore: ref.read(groupKeyStoreProvider),
+      );
+      final nextKeyVersion = (conversation.currentKeyVersion ?? 1) + 1;
+      final envelopes = await crypto.createGroupKeyEnvelopes(
+        conversationId: conversation.id,
+        keyVersion: nextKeyVersion,
+        senderUserId: currentUserId,
+        members: members,
+      );
+      await repository.createGroupKeyVersion(
+        conversationId: conversation.id,
+        keyVersion: nextKeyVersion,
+        senderDeviceId: senderDeviceId,
+        reason: 'security_rotation',
+        keyEnvelopes: envelopes,
+      );
+      if (mounted) {
+        Navigator.of(context).pop(conversation);
+      }
+    } on AppError catch (error) {
+      if (mounted) {
+        setState(() => _error = error.message);
+      }
+    } on StateError catch (error) {
+      if (mounted) {
+        setState(() => _error = error.message);
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _creatingGroup = false);
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
@@ -553,6 +629,32 @@ class _NewConversationSheetState extends ConsumerState<_NewConversationSheet> {
                 ),
               ],
             ),
+            if (_selected.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final user in _selected)
+                    InputChip(
+                      avatar: const Icon(Icons.group_outlined, size: 18),
+                      label: Text(user.displayName),
+                      onDeleted: () => _toggleSelected(user),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              FilledButton.icon(
+                onPressed: _creatingGroup ? null : _createGroup,
+                icon: _creatingGroup
+                    ? const SizedBox.square(
+                        dimension: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.group_add_outlined),
+                label: const Text('Create group'),
+              ),
+            ],
             if (_error != null) ...[
               const SizedBox(height: 12),
               Text(_error!,
@@ -578,6 +680,7 @@ class _NewConversationSheetState extends ConsumerState<_NewConversationSheet> {
                               child: Icon(Icons.person_outline)),
                           title: Text(user.displayName),
                           subtitle: Text(user.email),
+                          onTap: () => _toggleSelected(user),
                           trailing: IconButton.filledTonal(
                             tooltip: '创建会话',
                             onPressed: creating ? null : () => _create(user),

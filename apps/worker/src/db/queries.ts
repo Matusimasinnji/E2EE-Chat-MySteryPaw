@@ -85,10 +85,56 @@ export type ConversationMemberKeyRow = {
 export type ConversationRow = {
   id: string;
   title: string | null;
+  avatar_url: string | null;
+  kind: string;
+  current_key_version: number | null;
   created_by_user_id: string;
   created_at: number;
   updated_at: number;
   deleted_at: number | null;
+};
+
+export type ConversationMemberRow = {
+  conversation_id: string;
+  user_id: string;
+  role: string;
+  temp_alias: number | null;
+  created_at: number;
+  removed_at: number | null;
+  display_name?: string;
+};
+
+export type ConversationKeyEnvelopeRow = {
+  id: string;
+  conversation_id: string;
+  key_version: number;
+  recipient_user_id: string;
+  recipient_device_id: string;
+  recipient_key_id: string | null;
+  sender_user_id: string;
+  sender_device_id: string | null;
+  encrypted_group_key: string;
+  algorithm: string;
+  created_at: number;
+};
+
+export type ConversationEventRow = {
+  id: string;
+  conversation_id: string;
+  actor_user_id: string | null;
+  event_type: string;
+  target_user_id: string | null;
+  key_version: number | null;
+  created_at: number;
+};
+
+export type TemporaryRoomRow = {
+  conversation_id: string;
+  room_code_hash: string;
+  closes_at: number;
+  max_members: number;
+  created_at: number;
+  closed_at: number | null;
 };
 
 export type MessageRow = {
@@ -100,6 +146,7 @@ export type MessageRow = {
   ciphertext: string;
   nonce: string;
   header_json: string;
+  key_version: number | null;
   created_at: number;
   deleted_at: number | null;
 };
@@ -133,16 +180,13 @@ export const updateUserDisplayName = (
   updatedAt: number
 ) =>
   db
-    .prepare("UPDATE users SET display_name = ?, updated_at = ? WHERE id = ? AND disabled_at IS NULL")
+    .prepare(
+      "UPDATE users SET display_name = ?, updated_at = ? WHERE id = ? AND disabled_at IS NULL"
+    )
     .bind(displayName, updatedAt, userId)
     .run();
 
-export const updateUserEmail = (
-  db: D1Database,
-  userId: string,
-  email: string,
-  updatedAt: number
-) =>
+export const updateUserEmail = (db: D1Database, userId: string, email: string, updatedAt: number) =>
   db
     .prepare("UPDATE users SET email = ?, updated_at = ? WHERE id = ? AND disabled_at IS NULL")
     .bind(email, updatedAt, userId)
@@ -507,12 +551,16 @@ export const insertConversation = (db: D1Database, conversation: ConversationRow
   db
     .prepare(
       `INSERT INTO conversations (
-        id, title, created_by_user_id, created_at, updated_at, deleted_at
-      ) VALUES (?, ?, ?, ?, ?, ?)`
+        id, title, avatar_url, kind, current_key_version,
+        created_by_user_id, created_at, updated_at, deleted_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
     .bind(
       conversation.id,
       conversation.title,
+      conversation.avatar_url,
+      conversation.kind,
+      conversation.current_key_version,
       conversation.created_by_user_id,
       conversation.created_at,
       conversation.updated_at,
@@ -522,15 +570,27 @@ export const insertConversation = (db: D1Database, conversation: ConversationRow
 
 export const insertConversationMember = (
   db: D1Database,
-  member: { conversationId: string; userId: string; role: string; createdAt: number }
+  member: {
+    conversationId: string;
+    userId: string;
+    role: string;
+    createdAt: number;
+    tempAlias?: number | null;
+  }
 ) =>
   db
     .prepare(
       `INSERT OR IGNORE INTO conversation_members (
-        conversation_id, user_id, role, created_at
-      ) VALUES (?, ?, ?, ?)`
+        conversation_id, user_id, role, temp_alias, created_at
+      ) VALUES (?, ?, ?, ?, ?)`
     )
-    .bind(member.conversationId, member.userId, member.role, member.createdAt)
+    .bind(
+      member.conversationId,
+      member.userId,
+      member.role,
+      member.tempAlias ?? null,
+      member.createdAt
+    )
     .run();
 
 export const selectConversationForUser = (db: D1Database, conversationId: string, userId: string) =>
@@ -547,6 +607,284 @@ export const selectConversationForUser = (db: D1Database, conversationId: string
     )
     .bind(conversationId, userId)
     .first<ConversationRow>();
+
+export const selectConversationById = (db: D1Database, conversationId: string) =>
+  db
+    .prepare("SELECT * FROM conversations WHERE id = ? AND deleted_at IS NULL LIMIT 1")
+    .bind(conversationId)
+    .first<ConversationRow>();
+
+export const selectConversationMember = (db: D1Database, conversationId: string, userId: string) =>
+  db
+    .prepare(
+      `SELECT * FROM conversation_members
+      WHERE conversation_id = ? AND user_id = ? AND removed_at IS NULL
+      LIMIT 1`
+    )
+    .bind(conversationId, userId)
+    .first<ConversationMemberRow>();
+
+export const listConversationMembers = (db: D1Database, conversationId: string) =>
+  db
+    .prepare(
+      `SELECT
+        conversation_members.*,
+        users.display_name AS display_name
+      FROM conversation_members
+      INNER JOIN users ON users.id = conversation_members.user_id
+      WHERE conversation_members.conversation_id = ?
+        AND conversation_members.removed_at IS NULL
+        AND users.disabled_at IS NULL
+      ORDER BY conversation_members.created_at ASC`
+    )
+    .bind(conversationId)
+    .all<ConversationMemberRow>();
+
+export const countActiveConversationMembers = (db: D1Database, conversationId: string) =>
+  db
+    .prepare(
+      `SELECT COUNT(*) AS count
+      FROM conversation_members
+      WHERE conversation_id = ? AND removed_at IS NULL`
+    )
+    .bind(conversationId)
+    .first<{ count: number }>();
+
+export const updateConversationCurrentKeyVersion = (
+  db: D1Database,
+  conversationId: string,
+  keyVersion: number,
+  updatedAt: number
+) =>
+  db
+    .prepare(
+      `UPDATE conversations
+      SET current_key_version = ?, updated_at = ?
+      WHERE id = ? AND deleted_at IS NULL`
+    )
+    .bind(keyVersion, updatedAt, conversationId)
+    .run();
+
+export const updateConversationDeletedAt = (
+  db: D1Database,
+  conversationId: string,
+  deletedAt: number
+) =>
+  db
+    .prepare(
+      `UPDATE conversations
+      SET deleted_at = ?, updated_at = ?
+      WHERE id = ? AND deleted_at IS NULL`
+    )
+    .bind(deletedAt, deletedAt, conversationId)
+    .run();
+
+export const updateConversationMemberRemovedAt = (
+  db: D1Database,
+  conversationId: string,
+  userId: string,
+  removedAt: number
+) =>
+  db
+    .prepare(
+      `UPDATE conversation_members
+      SET removed_at = ?
+      WHERE conversation_id = ? AND user_id = ? AND removed_at IS NULL`
+    )
+    .bind(removedAt, conversationId, userId)
+    .run();
+
+export const updateConversationMemberRole = (
+  db: D1Database,
+  conversationId: string,
+  userId: string,
+  role: string
+) =>
+  db
+    .prepare(
+      `UPDATE conversation_members
+      SET role = ?
+      WHERE conversation_id = ? AND user_id = ? AND removed_at IS NULL`
+    )
+    .bind(role, conversationId, userId)
+    .run();
+
+export const insertConversationKeyVersion = (
+  db: D1Database,
+  item: {
+    conversationId: string;
+    version: number;
+    createdByUserId: string;
+    createdByDeviceId: string | null;
+    reason: string;
+    createdAt: number;
+  }
+) =>
+  db
+    .prepare(
+      `INSERT OR IGNORE INTO conversation_key_versions (
+        conversation_id, version, created_by_user_id, created_by_device_id, reason, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?)`
+    )
+    .bind(
+      item.conversationId,
+      item.version,
+      item.createdByUserId,
+      item.createdByDeviceId,
+      item.reason,
+      item.createdAt
+    )
+    .run();
+
+export const insertConversationKeyEnvelope = (
+  db: D1Database,
+  envelope: ConversationKeyEnvelopeRow
+) =>
+  db
+    .prepare(
+      `INSERT INTO conversation_key_envelopes (
+        id, conversation_id, key_version, recipient_user_id, recipient_device_id,
+        recipient_key_id, sender_user_id, sender_device_id, encrypted_group_key,
+        algorithm, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    )
+    .bind(
+      envelope.id,
+      envelope.conversation_id,
+      envelope.key_version,
+      envelope.recipient_user_id,
+      envelope.recipient_device_id,
+      envelope.recipient_key_id,
+      envelope.sender_user_id,
+      envelope.sender_device_id,
+      envelope.encrypted_group_key,
+      envelope.algorithm,
+      envelope.created_at
+    )
+    .run();
+
+export const listConversationKeyEnvelopesForUser = (
+  db: D1Database,
+  conversationId: string,
+  userId: string,
+  recipientDeviceId: string | null,
+  sinceVersion: number
+) =>
+  db
+    .prepare(
+      `SELECT *
+      FROM conversation_key_envelopes
+      WHERE conversation_id = ?
+        AND recipient_user_id = ?
+        AND (? IS NULL OR recipient_device_id = ?)
+        AND key_version > ?
+      ORDER BY key_version ASC, created_at ASC`
+    )
+    .bind(conversationId, userId, recipientDeviceId, recipientDeviceId, sinceVersion)
+    .all<ConversationKeyEnvelopeRow>();
+
+export const insertConversationEvent = (db: D1Database, event: ConversationEventRow) =>
+  db
+    .prepare(
+      `INSERT INTO conversation_events (
+        id, conversation_id, actor_user_id, event_type, target_user_id, key_version, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?)`
+    )
+    .bind(
+      event.id,
+      event.conversation_id,
+      event.actor_user_id,
+      event.event_type,
+      event.target_user_id,
+      event.key_version,
+      event.created_at
+    )
+    .run();
+
+export const listConversationEventsForUser = (
+  db: D1Database,
+  conversationId: string,
+  userId: string,
+  limit: number
+) =>
+  db
+    .prepare(
+      `SELECT conversation_events.*
+      FROM conversation_events
+      INNER JOIN conversation_members
+        ON conversation_members.conversation_id = conversation_events.conversation_id
+      WHERE conversation_events.conversation_id = ?
+        AND conversation_members.user_id = ?
+        AND conversation_events.created_at >= conversation_members.created_at
+      ORDER BY conversation_events.created_at ASC
+      LIMIT ?`
+    )
+    .bind(conversationId, userId, limit)
+    .all<ConversationEventRow>();
+
+export const listSyncEventsForUser = (
+  db: D1Database,
+  userId: string,
+  since: number,
+  limit: number
+) =>
+  db
+    .prepare(
+      `SELECT conversation_events.*
+      FROM conversation_events
+      INNER JOIN conversation_members
+        ON conversation_members.conversation_id = conversation_events.conversation_id
+      INNER JOIN conversations ON conversations.id = conversation_events.conversation_id
+      WHERE conversation_members.user_id = ?
+        AND conversation_members.removed_at IS NULL
+        AND conversations.deleted_at IS NULL
+        AND conversation_events.created_at >= conversation_members.created_at
+        AND conversation_events.created_at > ?
+      ORDER BY conversation_events.created_at ASC
+      LIMIT ?`
+    )
+    .bind(userId, since, limit)
+    .all<ConversationEventRow>();
+
+export const insertTemporaryRoom = (db: D1Database, room: TemporaryRoomRow) =>
+  db
+    .prepare(
+      `INSERT INTO temporary_rooms (
+        conversation_id, room_code_hash, closes_at, max_members, created_at, closed_at
+      ) VALUES (?, ?, ?, ?, ?, ?)`
+    )
+    .bind(
+      room.conversation_id,
+      room.room_code_hash,
+      room.closes_at,
+      room.max_members,
+      room.created_at,
+      room.closed_at
+    )
+    .run();
+
+export const selectOpenTemporaryRoomByCodeHash = (
+  db: D1Database,
+  roomCodeHash: string,
+  now: number
+) =>
+  db
+    .prepare(
+      `SELECT *
+      FROM temporary_rooms
+      WHERE room_code_hash = ?
+        AND closes_at > ?
+        AND closed_at IS NULL
+      LIMIT 1`
+    )
+    .bind(roomCodeHash, now)
+    .first<TemporaryRoomRow>();
+
+export const selectTemporaryRoomByConversation = (db: D1Database, conversationId: string) =>
+  db
+    .prepare("SELECT * FROM temporary_rooms WHERE conversation_id = ? LIMIT 1")
+    .bind(conversationId)
+    .first<TemporaryRoomRow>();
 
 export const listConversationsForUser = (db: D1Database, userId: string, limit: number) =>
   db
@@ -589,8 +927,8 @@ export const insertMessage = (db: D1Database, message: MessageRow) =>
     .prepare(
       `INSERT INTO messages (
         id, conversation_id, client_message_id, sender_user_id, sender_device_id,
-        ciphertext, nonce, header_json, created_at, deleted_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        ciphertext, nonce, header_json, key_version, created_at, deleted_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
     .bind(
       message.id,
@@ -601,6 +939,7 @@ export const insertMessage = (db: D1Database, message: MessageRow) =>
       message.ciphertext,
       message.nonce,
       message.header_json,
+      message.key_version,
       message.created_at,
       message.deleted_at
     )
@@ -623,16 +962,22 @@ export const updateConversationTimestamp = (
 export const listMessagesForConversation = (
   db: D1Database,
   conversationId: string,
+  userId: string,
   limit: number
 ) =>
   db
     .prepare(
-      `SELECT * FROM messages
-      WHERE conversation_id = ? AND deleted_at IS NULL
-      ORDER BY created_at ASC
+      `SELECT messages.*
+      FROM messages
+      INNER JOIN conversation_members ON conversation_members.conversation_id = messages.conversation_id
+      WHERE messages.conversation_id = ?
+        AND conversation_members.user_id = ?
+        AND messages.created_at >= conversation_members.created_at
+        AND messages.deleted_at IS NULL
+      ORDER BY messages.created_at ASC
       LIMIT ?`
     )
-    .bind(conversationId, limit)
+    .bind(conversationId, userId, limit)
     .all<MessageRow>();
 
 export const listSyncMessagesForUser = (
@@ -651,6 +996,7 @@ export const listSyncMessagesForUser = (
         AND conversation_members.removed_at IS NULL
         AND conversations.deleted_at IS NULL
         AND messages.deleted_at IS NULL
+        AND messages.created_at >= conversation_members.created_at
         AND messages.created_at > ?
       ORDER BY messages.created_at ASC
       LIMIT ?`

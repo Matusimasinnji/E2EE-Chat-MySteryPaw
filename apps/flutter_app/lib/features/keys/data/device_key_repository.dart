@@ -5,6 +5,7 @@ import '../../../core/errors/app_error.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/network/dio_factory.dart';
 import '../../../security/identity_key_manager.dart';
+import '../../../security/group_key_store.dart';
 import '../../../security/key_backup_manager.dart';
 import '../../../security/key_backup_models.dart';
 
@@ -18,6 +19,14 @@ final identityKeyStoreProvider = Provider<IdentityKeyStore>((ref) {
 
 final identityKeyManagerProvider = Provider<IdentityKeyManager>((ref) {
   return IdentityKeyManager(store: ref.watch(identityKeyStoreProvider));
+});
+
+final groupKeyStoreProvider = Provider<GroupKeyStore>((ref) {
+  final session = ref.watch(sessionControllerProvider);
+  if (!session.isAuthenticated || session.user?.id == null) {
+    throw const AppError('璇峰厛鐧诲綍');
+  }
+  return SecureGroupKeyStore(userId: session.user!.id);
 });
 
 final identityKeyRecordProvider =

@@ -29,9 +29,17 @@ final memberKeysProvider =
       .listMemberKeys(conversationId);
 });
 
+final conversationDetailProvider =
+    FutureProvider.autoDispose.family((ref, String conversationId) {
+  return ref
+      .watch(conversationRepositoryProvider)
+      .getConversation(conversationId);
+});
+
 final messageCryptoServiceProvider = Provider<MessageCryptoService>((ref) {
   return MessageCryptoService(
     identityKeyManager: ref.watch(identityKeyManagerProvider),
+    groupKeyStore: ref.watch(groupKeyStoreProvider),
   );
 });
 
@@ -133,6 +141,60 @@ class _ConversationDetailPageState
     }
   }
 
+  Future<void> _sendGroupEncrypted({
+    required ConversationSummary conversation,
+    required String senderUserId,
+    required String senderDeviceId,
+  }) async {
+    final keyVersion = conversation.currentKeyVersion;
+    if (keyVersion == null || keyVersion <= 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('缇ゅ瘑閽ョ増鏈笉鍙敤')),
+      );
+      return;
+    }
+
+    setState(() => _sending = true);
+    try {
+      final repository = ref.read(conversationRepositoryProvider);
+      final crypto = ref.read(messageCryptoServiceProvider);
+      final envelopes = await repository.listGroupKeyEnvelopes(
+        conversationId: conversation.id,
+        recipientDeviceId: senderDeviceId,
+      );
+      await crypto.importGroupKeyEnvelopes(envelopes: envelopes);
+      final encryptedMessage = await crypto.encryptGroupMessage(
+        plaintext: _messageController.text,
+        conversationId: conversation.id,
+        senderUserId: senderUserId,
+        senderDeviceId: senderDeviceId,
+        keyVersion: keyVersion,
+      );
+      await repository.sendEncryptedMessage(
+        conversationId: conversation.id,
+        senderDeviceId: senderDeviceId,
+        encryptedMessage: encryptedMessage,
+        keyVersion: keyVersion,
+      );
+      _messageController.clear();
+      ref.invalidate(messagesProvider(widget.conversationId));
+    } on AppError catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.message)));
+      }
+    } on StateError catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.message)));
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _sending = false);
+      }
+    }
+  }
+
   DevicePublicKeys? _recipientDevice(
     List<ConversationMemberKeys> members,
     String currentUserId,
@@ -189,8 +251,9 @@ class _ConversationDetailPageState
         .read(conversationLocalSettingsProvider)
         .writeRemark(userId, widget.conversationId, next);
     if (peerUserId != null) {
-      final contact =
-          await ref.read(contactRepositoryProvider).findById(userId, peerUserId);
+      final contact = await ref
+          .read(contactRepositoryProvider)
+          .findById(userId, peerUserId);
       if (contact != null) {
         await ref
             .read(contactRepositoryProvider)
@@ -324,6 +387,8 @@ class _ConversationDetailPageState
     final session = ref.watch(sessionControllerProvider);
     final currentUser = session.user;
     final messages = ref.watch(messagesProvider(widget.conversationId));
+    final conversation =
+        ref.watch(conversationDetailProvider(widget.conversationId));
     final memberKeys = ref.watch(memberKeysProvider(widget.conversationId));
     final localKey = ref.watch(identityKeyRecordProvider);
     final connectivity = ref.watch(serviceConnectivityProvider);
@@ -338,11 +403,23 @@ class _ConversationDetailPageState
     final hasLocalDeviceKeys = localRecord != null &&
         senderDeviceId != null &&
         senderDeviceId.isNotEmpty;
+    final conversationValue = conversation.valueOrNull;
+    final isGroup = conversationValue?.kind == 'group';
     final canSend = canSendEncryptedMessage(
       currentUserId: currentUser?.id,
       localRecord: localRecord,
-      recipientDevice: recipientDevice,
-      recipientUserId: recipientUserId,
+      recipientDevice: isGroup
+          ? const DevicePublicKeys(
+              keyId: 'group',
+              deviceId: 'group',
+              identityPublicKey: 'group',
+              identityAlgorithm: 'Group',
+              encryptionPublicKey: 'group',
+              encryptionAlgorithm: 'Group',
+              publicFingerprint: 'GROUP',
+            )
+          : recipientDevice,
+      recipientUserId: isGroup ? widget.conversationId : recipientUserId,
       sending: _sending,
     );
     final titleFuture = currentUser == null
@@ -373,9 +450,8 @@ class _ConversationDetailPageState
                 break;
               }
             }
-            final title = remark == null || remark.isEmpty
-                ? (peerName ?? '会话')
-                : remark;
+            final title =
+                remark == null || remark.isEmpty ? (peerName ?? '会话') : remark;
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -407,7 +483,8 @@ class _ConversationDetailPageState
           if (!hasLocalDeviceKeys) const _StatusBanner(text: '请先在密钥管理页生成设备密钥'),
           if (hasLocalDeviceKeys &&
               memberKeys.hasValue &&
-              recipientDevice == null)
+              recipientDevice == null &&
+              !isGroup)
             const _StatusBanner(text: '对方尚未上传设备密钥，无法加密消息'),
           Expanded(
             child: messages.when(
@@ -447,6 +524,8 @@ class _ConversationDetailPageState
                       child: _DecryptingMessageBubble(
                         message: items[index],
                         currentUserId: currentUser?.id,
+                        conversationId: widget.conversationId,
+                        senderDeviceId: senderDeviceId,
                       ),
                     ),
                   ),
@@ -481,12 +560,22 @@ class _ConversationDetailPageState
                   IconButton.filled(
                     tooltip: 'Send',
                     onPressed: canSend
-                        ? () => _sendEncrypted(
+                        ? () {
+                            if (isGroup && conversationValue != null) {
+                              unawaited(_sendGroupEncrypted(
+                                conversation: conversationValue,
+                                senderUserId: currentUser!.id,
+                                senderDeviceId: senderDeviceId!,
+                              ));
+                              return;
+                            }
+                            unawaited(_sendEncrypted(
                               senderUserId: currentUser!.id,
                               recipientUserId: recipientUserId!,
                               recipientDevice: recipientDevice!,
                               senderDeviceId: senderDeviceId!,
-                            )
+                            ));
+                          }
                         : null,
                     icon: _sending
                         ? const SizedBox.square(
@@ -509,10 +598,14 @@ class _DecryptingMessageBubble extends ConsumerWidget {
   const _DecryptingMessageBubble({
     required this.message,
     required this.currentUserId,
+    required this.conversationId,
+    required this.senderDeviceId,
   });
 
   final CiphertextMessage message;
   final String? currentUserId;
+  final String conversationId;
+  final String? senderDeviceId;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -527,10 +620,7 @@ class _DecryptingMessageBubble extends ConsumerWidget {
     }
 
     return FutureBuilder<DecryptedMessage>(
-      future: ref.read(messageCryptoServiceProvider).decryptMessage(
-            message: message,
-            currentUserId: userId,
-          ),
+      future: _decrypt(ref, userId),
       builder: (context, snapshot) {
         final decrypted = snapshot.data;
         if (decrypted == null) {
@@ -548,6 +638,23 @@ class _DecryptingMessageBubble extends ConsumerWidget {
           placeholder: decrypted.isPlaceholder,
         );
       },
+    );
+  }
+
+  Future<DecryptedMessage> _decrypt(WidgetRef ref, String userId) async {
+    final crypto = ref.read(messageCryptoServiceProvider);
+    final deviceId = senderDeviceId;
+    if (deviceId != null && deviceId.isNotEmpty) {
+      final envelopes =
+          await ref.read(conversationRepositoryProvider).listGroupKeyEnvelopes(
+                conversationId: conversationId,
+                recipientDeviceId: deviceId,
+              );
+      await crypto.importGroupKeyEnvelopes(envelopes: envelopes);
+    }
+    return crypto.decryptMessage(
+      message: message,
+      currentUserId: userId,
     );
   }
 }

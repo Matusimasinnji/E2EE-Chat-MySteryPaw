@@ -4,12 +4,18 @@ class ConversationSummary {
     required this.title,
     required this.createdByUserId,
     required this.updatedAt,
+    this.avatarUrl,
+    this.kind = 'direct',
+    this.currentKeyVersion,
   });
 
   factory ConversationSummary.fromJson(Map<String, dynamic> json) {
     return ConversationSummary(
       id: json['id'].toString(),
       title: json['title']?.toString(),
+      avatarUrl: json['avatarUrl']?.toString(),
+      kind: json['kind']?.toString() ?? 'direct',
+      currentKeyVersion: int.tryParse(json['currentKeyVersion'].toString()),
       createdByUserId: json['createdByUserId']?.toString(),
       updatedAt: DateTime.fromMillisecondsSinceEpoch(
         int.tryParse(json['updatedAt'].toString()) ?? 0,
@@ -19,12 +25,18 @@ class ConversationSummary {
 
   final String id;
   final String? title;
+  final String? avatarUrl;
+  final String kind;
+  final int? currentKeyVersion;
   final String? createdByUserId;
   final DateTime updatedAt;
 
   Map<String, dynamic> toJson() => {
         'id': id,
         'title': title,
+        'avatarUrl': avatarUrl,
+        'kind': kind,
+        'currentKeyVersion': currentKeyVersion,
         'createdByUserId': createdByUserId,
         'updatedAt': updatedAt.millisecondsSinceEpoch,
       };
@@ -117,6 +129,76 @@ class DevicePublicKeys {
   final bool isActive;
 }
 
+class GroupKeyEnvelopeRequest {
+  const GroupKeyEnvelopeRequest({
+    required this.recipientUserId,
+    required this.recipientDeviceId,
+    required this.encryptedGroupKey,
+    required this.algorithm,
+    this.recipientKeyId,
+  });
+
+  final String recipientUserId;
+  final String recipientDeviceId;
+  final String? recipientKeyId;
+  final String encryptedGroupKey;
+  final String algorithm;
+
+  Map<String, dynamic> toJson() => {
+        'recipientUserId': recipientUserId,
+        'recipientDeviceId': recipientDeviceId,
+        if (recipientKeyId != null) 'recipientKeyId': recipientKeyId,
+        'encryptedGroupKey': encryptedGroupKey,
+        'algorithm': algorithm,
+      };
+}
+
+class GroupKeyEnvelope {
+  const GroupKeyEnvelope({
+    required this.id,
+    required this.conversationId,
+    required this.keyVersion,
+    required this.recipientUserId,
+    required this.recipientDeviceId,
+    required this.senderUserId,
+    required this.encryptedGroupKey,
+    required this.algorithm,
+    required this.createdAt,
+    this.recipientKeyId,
+    this.senderDeviceId,
+  });
+
+  factory GroupKeyEnvelope.fromJson(Map<String, dynamic> json) {
+    return GroupKeyEnvelope(
+      id: json['id'].toString(),
+      conversationId: json['conversationId'].toString(),
+      keyVersion: int.tryParse(json['keyVersion'].toString()) ?? 0,
+      recipientUserId: json['recipientUserId'].toString(),
+      recipientDeviceId: json['recipientDeviceId'].toString(),
+      recipientKeyId: json['recipientKeyId']?.toString(),
+      senderUserId: json['senderUserId'].toString(),
+      senderDeviceId: json['senderDeviceId']?.toString(),
+      encryptedGroupKey: json['encryptedGroupKey'].toString(),
+      algorithm: json['algorithm'].toString(),
+      createdAt: DateTime.fromMillisecondsSinceEpoch(
+        int.tryParse(json['createdAt'].toString()) ?? 0,
+      ),
+    );
+  }
+
+  final String id;
+  final String conversationId;
+  final int keyVersion;
+  final String recipientUserId;
+  final String recipientDeviceId;
+  final String? recipientKeyId;
+  final String senderUserId;
+  final String? senderDeviceId;
+  final String encryptedGroupKey;
+  final String algorithm;
+  final DateTime createdAt;
+}
+
 class CiphertextMessage {
   const CiphertextMessage({
     required this.id,
@@ -127,6 +209,7 @@ class CiphertextMessage {
     required this.nonce,
     required this.headerJson,
     required this.createdAt,
+    this.keyVersion,
   });
 
   factory CiphertextMessage.fromJson(Map<String, dynamic> json) {
@@ -138,6 +221,7 @@ class CiphertextMessage {
       ciphertext: json['ciphertext'].toString(),
       nonce: json['nonce'].toString(),
       headerJson: json['headerJson'].toString(),
+      keyVersion: int.tryParse(json['keyVersion'].toString()),
       createdAt: DateTime.fromMillisecondsSinceEpoch(
         int.tryParse(json['createdAt'].toString()) ?? 0,
       ),
@@ -151,6 +235,7 @@ class CiphertextMessage {
   final String ciphertext;
   final String nonce;
   final String headerJson;
+  final int? keyVersion;
   final DateTime createdAt;
 
   Map<String, dynamic> toJson() => {
@@ -161,8 +246,43 @@ class CiphertextMessage {
         'ciphertext': ciphertext,
         'nonce': nonce,
         'headerJson': headerJson,
+        'keyVersion': keyVersion,
         'createdAt': createdAt.millisecondsSinceEpoch,
       };
+}
+
+class ConversationEvent {
+  const ConversationEvent({
+    required this.id,
+    required this.conversationId,
+    required this.eventType,
+    required this.createdAt,
+    this.actorUserId,
+    this.targetUserId,
+    this.keyVersion,
+  });
+
+  factory ConversationEvent.fromJson(Map<String, dynamic> json) {
+    return ConversationEvent(
+      id: json['id'].toString(),
+      conversationId: json['conversationId'].toString(),
+      actorUserId: json['actorUserId']?.toString(),
+      eventType: json['eventType'].toString(),
+      targetUserId: json['targetUserId']?.toString(),
+      keyVersion: int.tryParse(json['keyVersion'].toString()),
+      createdAt: DateTime.fromMillisecondsSinceEpoch(
+        int.tryParse(json['createdAt'].toString()) ?? 0,
+      ),
+    );
+  }
+
+  final String id;
+  final String conversationId;
+  final String? actorUserId;
+  final String eventType;
+  final String? targetUserId;
+  final int? keyVersion;
+  final DateTime createdAt;
 }
 
 class SyncPayload {
@@ -171,11 +291,13 @@ class SyncPayload {
     required this.conversations,
     required this.messages,
     required this.hasMore,
+    this.events = const [],
   });
 
   factory SyncPayload.fromJson(Map<String, dynamic> json) {
     final conversations = json['conversations'];
     final messages = json['messages'];
+    final events = json['events'];
     return SyncPayload(
       serverTime: int.tryParse(json['serverTime'].toString()) ?? 0,
       conversations: conversations is List
@@ -190,6 +312,12 @@ class SyncPayload {
               .map(CiphertextMessage.fromJson)
               .toList(growable: false)
           : const [],
+      events: events is List
+          ? events
+              .whereType<Map<String, dynamic>>()
+              .map(ConversationEvent.fromJson)
+              .toList(growable: false)
+          : const [],
       hasMore: json['hasMore'] == true,
     );
   }
@@ -197,5 +325,6 @@ class SyncPayload {
   final int serverTime;
   final List<ConversationSummary> conversations;
   final List<CiphertextMessage> messages;
+  final List<ConversationEvent> events;
   final bool hasMore;
 }
