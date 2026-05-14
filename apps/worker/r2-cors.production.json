@@ -1,0 +1,18 @@
+{
+  "rules": [
+    {
+      "allowed": {
+        "origins": [
+          "https://e2ee-chat-web-6nr.pages.dev",
+          "https://e1de7f72.e2ee-chat-web-6nr.pages.dev",
+          "https://e2ee-chat-web-6nr-3bl.pages.dev",
+          "https://133c28d1.e2ee-chat-web-6nr-3bl.pages.dev"
+        ],
+        "methods": ["GET", "PUT", "HEAD"],
+        "headers": ["*"]
+      },
+      "exposeHeaders": ["ETag"],
+      "maxAgeSeconds": 300
+    }
+  ]
+}

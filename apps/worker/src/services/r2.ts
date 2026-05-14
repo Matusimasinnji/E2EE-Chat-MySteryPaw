@@ -46,10 +46,10 @@ const presignR2Url = async (
     return `https://test-r2.invalid/${encodeURIComponent(objectKey)}?method=${method}`;
   }
 
-  const accountId = env.R2_ACCOUNT_ID;
-  const accessKeyId = env.R2_ACCESS_KEY_ID;
-  const secretAccessKey = env.R2_SECRET_ACCESS_KEY;
-  const bucketName = env.R2_BUCKET_NAME;
+  const accountId = cleanEnv(env.R2_ACCOUNT_ID);
+  const accessKeyId = cleanEnv(env.R2_ACCESS_KEY_ID);
+  const secretAccessKey = cleanEnv(env.R2_SECRET_ACCESS_KEY);
+  const bucketName = cleanEnv(env.R2_BUCKET_NAME);
   if (!accountId || !accessKeyId || !secretAccessKey || !bucketName) {
     throw new Error("R2 presign credentials are not configured.");
   }
@@ -122,6 +122,8 @@ const sha256Hex = async (value: string) =>
 
 const toAmzDate = (date: Date) =>
   date.toISOString().replace(/[:-]|\.\d{3}/g, "");
+
+const cleanEnv = (value?: string) => value?.replace(/^\uFEFF/, "").trim();
 
 const canonicalQuery = (params: Array<[string, string]>) =>
   params
