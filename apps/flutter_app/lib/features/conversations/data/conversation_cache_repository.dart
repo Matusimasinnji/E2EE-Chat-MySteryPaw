@@ -20,6 +20,8 @@ class ConversationCacheRepository {
   String _messagesKey(String userId, String conversationId) =>
       'chatCache.$userId.messages.$conversationId';
   String _hiddenKey(String userId) => 'chatCache.$userId.hiddenConversations';
+  String _plaintextKey(String userId, String conversationId) =>
+      'chatCache.$userId.plaintext.$conversationId';
 
   Future<List<ConversationSummary>> readConversations(String userId) async {
     final raw = await _storage.read(key: _conversationsKey(userId));
@@ -75,6 +77,56 @@ class ConversationCacheRepository {
     );
   }
 
+  Future<Map<String, String>> readPlaintextIndex(
+    String userId,
+    String conversationId,
+  ) async {
+    final raw = await _storage.read(key: _plaintextKey(userId, conversationId));
+    if (raw == null || raw.isEmpty) return const {};
+    final decoded = jsonDecode(raw);
+    if (decoded is! Map<String, dynamic>) return const {};
+    return decoded.map((key, value) => MapEntry(key, value.toString()));
+  }
+
+  Future<String?> readPlaintext(
+    String userId,
+    String conversationId,
+    String messageId,
+  ) async {
+    return (await readPlaintextIndex(userId, conversationId))[messageId];
+  }
+
+  Future<void> writePlaintext(
+    String userId,
+    String conversationId,
+    String messageId,
+    String plaintext,
+  ) async {
+    final index = Map<String, String>.of(
+      await readPlaintextIndex(userId, conversationId),
+    );
+    index[messageId] = plaintext;
+    await _storage.write(
+      key: _plaintextKey(userId, conversationId),
+      value: jsonEncode(index),
+    );
+  }
+
+  Future<void> removePlaintext(
+    String userId,
+    String conversationId,
+    String messageId,
+  ) async {
+    final index = Map<String, String>.of(
+      await readPlaintextIndex(userId, conversationId),
+    );
+    index.remove(messageId);
+    await _storage.write(
+      key: _plaintextKey(userId, conversationId),
+      value: jsonEncode(index),
+    );
+  }
+
   Future<Set<String>> hiddenConversationIds(String userId) async {
     final raw = await _storage.read(key: _hiddenKey(userId));
     if (raw == null || raw.isEmpty) return <String>{};
@@ -91,12 +143,14 @@ class ConversationCacheRepository {
       value: jsonEncode(hidden.toList()),
     );
     await _storage.delete(key: _messagesKey(userId, conversationId));
+    await _storage.delete(key: _plaintextKey(userId, conversationId));
   }
 
   Future<void> clearAll(String userId) async {
     final conversations = await readConversations(userId);
     for (final conversation in conversations) {
       await _storage.delete(key: _messagesKey(userId, conversation.id));
+      await _storage.delete(key: _plaintextKey(userId, conversation.id));
     }
     await _storage.delete(key: _conversationsKey(userId));
     await _storage.delete(key: _hiddenKey(userId));

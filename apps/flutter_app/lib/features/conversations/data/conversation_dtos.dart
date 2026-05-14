@@ -253,6 +253,7 @@ class CiphertextMessage {
     required this.headerJson,
     required this.createdAt,
     this.keyVersion,
+    this.deletedAt,
   });
 
   factory CiphertextMessage.fromJson(Map<String, dynamic> json) {
@@ -265,6 +266,11 @@ class CiphertextMessage {
       nonce: json['nonce'].toString(),
       headerJson: json['headerJson'].toString(),
       keyVersion: int.tryParse(json['keyVersion'].toString()),
+      deletedAt: json['deletedAt'] == null
+          ? null
+          : DateTime.fromMillisecondsSinceEpoch(
+              int.tryParse(json['deletedAt'].toString()) ?? 0,
+            ),
       createdAt: DateTime.fromMillisecondsSinceEpoch(
         int.tryParse(json['createdAt'].toString()) ?? 0,
       ),
@@ -280,6 +286,9 @@ class CiphertextMessage {
   final String headerJson;
   final int? keyVersion;
   final DateTime createdAt;
+  final DateTime? deletedAt;
+
+  bool get isRecalled => deletedAt != null;
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -291,6 +300,7 @@ class CiphertextMessage {
         'headerJson': headerJson,
         'keyVersion': keyVersion,
         'createdAt': createdAt.millisecondsSinceEpoch,
+        'deletedAt': deletedAt?.millisecondsSinceEpoch,
       };
 }
 

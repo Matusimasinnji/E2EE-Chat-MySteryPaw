@@ -22,6 +22,7 @@ import '../data/conversation_cache_repository.dart';
 import '../data/conversation_local_settings.dart';
 import '../data/conversation_dtos.dart';
 import '../data/conversation_repository.dart';
+import '../data/message_content.dart';
 import 'widgets/message_bubble.dart';
 
 final messagesProvider =
@@ -95,9 +96,11 @@ class ConversationDetailPage extends ConsumerStatefulWidget {
 class _ConversationDetailPageState
     extends ConsumerState<ConversationDetailPage> {
   final _messageController = TextEditingController();
+  final _scrollController = ScrollController();
   Timer? _detailRefreshTimer;
   bool _sending = false;
   final List<_PendingOutgoingMessage> _pendingOutgoing = [];
+  _ReplyDraft? _replyDraft;
 
   @override
   void initState() {
@@ -121,7 +124,57 @@ class _ConversationDetailPageState
   void dispose() {
     _detailRefreshTimer?.cancel();
     _messageController.dispose();
+    _scrollController.dispose();
     super.dispose();
+  }
+
+  void _scrollToLatest() {
+    if (!_scrollController.hasClients) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scrollController.hasClients) return;
+      _scrollController.animateTo(
+        _scrollController.position.maxScrollExtent,
+        duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOut,
+      );
+    });
+  }
+
+  String _composeOutgoingText(String text) {
+    final trimmed = text.trim();
+    final reply = _replyDraft;
+    if (reply == null) return trimmed;
+    return QuotedMessageContent(
+      text: trimmed,
+      replyToMessageId: reply.messageId,
+      replyPreview: reply.preview,
+    ).encode();
+  }
+
+  void _startReply(CiphertextMessage message, String preview) {
+    setState(() {
+      _replyDraft = _ReplyDraft(
+        messageId: message.id,
+        preview: preview.trim().isEmpty ? '[消息]' : preview.trim(),
+      );
+    });
+    _scrollToLatest();
+  }
+
+  Future<void> _recallMessage(CiphertextMessage message) async {
+    try {
+      await ref.read(conversationRepositoryProvider).recallMessage(message.id);
+      ref.invalidate(messagesProvider(widget.conversationId));
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('消息已撤回')),
+      );
+    } on AppError catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.message)));
+      }
+    }
   }
 
   Future<void> _sendEncrypted({
@@ -130,14 +183,21 @@ class _ConversationDetailPageState
     required String recipientUserId,
     required String senderDeviceId,
   }) async {
-    final plaintext = _messageController.text;
+    final plaintext = _composeOutgoingText(_messageController.text);
+    if (plaintext.isEmpty) return;
+    final displayContent = QuotedMessageContent.decode(plaintext);
     final pendingId = 'pending_${DateTime.now().microsecondsSinceEpoch}';
     setState(() {
       _sending = true;
       _messageController.clear();
-      _pendingOutgoing
-          .add(_PendingOutgoingMessage(id: pendingId, text: plaintext));
+      _replyDraft = null;
+      _pendingOutgoing.add(_PendingOutgoingMessage(
+        id: pendingId,
+        text: displayContent.text,
+        quotePreview: displayContent.replyPreview,
+      ));
     });
+    _scrollToLatest();
     try {
       final encryptedMessage =
           await ref.read(messageCryptoServiceProvider).encryptMessage(
@@ -153,13 +213,48 @@ class _ConversationDetailPageState
           );
       _pendingOutgoing.removeWhere((item) => item.id == pendingId);
       ref.invalidate(messagesProvider(widget.conversationId));
+      _scrollToLatest();
     } on AppError catch (error) {
       if (mounted) {
+        setState(() {
+          final index =
+              _pendingOutgoing.indexWhere((item) => item.id == pendingId);
+          if (index != -1) {
+            _pendingOutgoing[index] = _pendingOutgoing[index].copyWith(
+              failed: true,
+              onRetry: () => _retryFailedTextMessage(
+                pendingId: pendingId,
+                plaintext: plaintext,
+                senderUserId: senderUserId,
+                recipientUserId: recipientUserId,
+                recipientDevice: recipientDevice,
+                senderDeviceId: senderDeviceId,
+              ),
+            );
+          }
+        });
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text(error.message)));
       }
     } on StateError catch (error) {
       if (mounted) {
+        setState(() {
+          final index =
+              _pendingOutgoing.indexWhere((item) => item.id == pendingId);
+          if (index != -1) {
+            _pendingOutgoing[index] = _pendingOutgoing[index].copyWith(
+              failed: true,
+              onRetry: () => _retryFailedTextMessage(
+                pendingId: pendingId,
+                plaintext: plaintext,
+                senderUserId: senderUserId,
+                recipientUserId: recipientUserId,
+                recipientDevice: recipientDevice,
+                senderDeviceId: senderDeviceId,
+              ),
+            );
+          }
+        });
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text(error.message)));
       }
@@ -167,8 +262,71 @@ class _ConversationDetailPageState
       if (mounted) {
         setState(() {
           _sending = false;
-          _pendingOutgoing.removeWhere((item) => item.id == pendingId);
         });
+      }
+    }
+  }
+
+  Future<void> _retryFailedTextMessage({
+    required String pendingId,
+    required String plaintext,
+    required String senderUserId,
+    required DevicePublicKeys recipientDevice,
+    required String recipientUserId,
+    required String senderDeviceId,
+  }) async {
+    setState(() {
+      final index = _pendingOutgoing.indexWhere((item) => item.id == pendingId);
+      if (index != -1) {
+        _pendingOutgoing[index] = _pendingOutgoing[index].copyWith(
+          failed: false,
+          onRetry: null,
+        );
+      }
+      _sending = true;
+    });
+    try {
+      final encryptedMessage =
+          await ref.read(messageCryptoServiceProvider).encryptMessage(
+                plaintext: plaintext,
+                senderUserId: senderUserId,
+                recipientUserId: recipientUserId,
+                recipientDevice: recipientDevice,
+              );
+      await ref.read(conversationRepositoryProvider).sendEncryptedMessage(
+            conversationId: widget.conversationId,
+            senderDeviceId: senderDeviceId,
+            encryptedMessage: encryptedMessage,
+          );
+      if (!mounted) return;
+      setState(() {
+        _pendingOutgoing.removeWhere((item) => item.id == pendingId);
+      });
+      ref.invalidate(messagesProvider(widget.conversationId));
+    } on AppError catch (error) {
+      if (!mounted) return;
+      setState(() {
+        final index =
+            _pendingOutgoing.indexWhere((item) => item.id == pendingId);
+        if (index != -1) {
+          _pendingOutgoing[index] = _pendingOutgoing[index].copyWith(
+            failed: true,
+            onRetry: () => _retryFailedTextMessage(
+              pendingId: pendingId,
+              plaintext: plaintext,
+              senderUserId: senderUserId,
+              recipientUserId: recipientUserId,
+              recipientDevice: recipientDevice,
+              senderDeviceId: senderDeviceId,
+            ),
+          );
+        }
+      });
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(error.message)));
+    } finally {
+      if (mounted) {
+        setState(() => _sending = false);
       }
     }
   }
@@ -186,14 +344,21 @@ class _ConversationDetailPageState
       return;
     }
 
-    final plaintext = _messageController.text;
+    final plaintext = _composeOutgoingText(_messageController.text);
+    if (plaintext.isEmpty) return;
+    final displayContent = QuotedMessageContent.decode(plaintext);
     final pendingId = 'pending_${DateTime.now().microsecondsSinceEpoch}';
     setState(() {
       _sending = true;
       _messageController.clear();
-      _pendingOutgoing
-          .add(_PendingOutgoingMessage(id: pendingId, text: plaintext));
+      _replyDraft = null;
+      _pendingOutgoing.add(_PendingOutgoingMessage(
+        id: pendingId,
+        text: displayContent.text,
+        quotePreview: displayContent.replyPreview,
+      ));
     });
+    _scrollToLatest();
     try {
       final repository = ref.read(conversationRepositoryProvider);
       final crypto = ref.read(messageCryptoServiceProvider);
@@ -217,6 +382,7 @@ class _ConversationDetailPageState
       );
       _pendingOutgoing.removeWhere((item) => item.id == pendingId);
       ref.invalidate(messagesProvider(widget.conversationId));
+      _scrollToLatest();
     } on AppError catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context)
@@ -240,14 +406,21 @@ class _ConversationDetailPageState
   Future<void> _sendTemporaryPlaceholder({
     required String senderDeviceId,
   }) async {
-    final plaintext = _messageController.text;
+    final plaintext = _composeOutgoingText(_messageController.text);
+    if (plaintext.isEmpty) return;
+    final displayContent = QuotedMessageContent.decode(plaintext);
     final pendingId = 'pending_${DateTime.now().microsecondsSinceEpoch}';
     setState(() {
       _sending = true;
       _messageController.clear();
-      _pendingOutgoing
-          .add(_PendingOutgoingMessage(id: pendingId, text: plaintext));
+      _replyDraft = null;
+      _pendingOutgoing.add(_PendingOutgoingMessage(
+        id: pendingId,
+        text: displayContent.text,
+        quotePreview: displayContent.replyPreview,
+      ));
     });
+    _scrollToLatest();
     try {
       await ref
           .read(conversationRepositoryProvider)
@@ -302,6 +475,7 @@ class _ConversationDetailPageState
       _pendingOutgoing
           .add(_PendingOutgoingMessage(id: pendingId, text: pendingText));
     });
+    _scrollToLatest();
 
     try {
       final payload =
@@ -325,6 +499,7 @@ class _ConversationDetailPageState
       );
       _pendingOutgoing.removeWhere((item) => item.id == pendingId);
       ref.invalidate(messagesProvider(widget.conversationId));
+      _scrollToLatest();
     } on AppError catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context)
@@ -491,6 +666,12 @@ class _ConversationDetailPageState
     if (picked == null) return;
     final bytes = await picked.readAsBytes();
     final size = await _decodeImageSize(bytes);
+    final confirmed = await _confirmAttachmentSend(
+      title: '发送图片',
+      name: picked.name,
+      byteSize: bytes.length,
+    );
+    if (!confirmed) return;
     await _sendAttachment(
       kind: AttachmentKind.image,
       bytes: bytes,
@@ -522,6 +703,12 @@ class _ConversationDetailPageState
     final file = picked?.files.single;
     final bytes = file?.bytes;
     if (file == null || bytes == null) return;
+    final confirmed = await _confirmAttachmentSend(
+      title: '发送文件',
+      name: file.name,
+      byteSize: bytes.length,
+    );
+    if (!confirmed) return;
     await _sendAttachment(
       kind: AttachmentKind.file,
       bytes: bytes,
@@ -536,6 +723,31 @@ class _ConversationDetailPageState
       recipientDevice: recipientDevice,
       recipientUserId: recipientUserId,
     );
+  }
+
+  Future<bool> _confirmAttachmentSend({
+    required String title,
+    required String name,
+    required int byteSize,
+  }) async {
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(title),
+        content: Text('$name\n${_formatBytes(byteSize)}'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('发送'),
+          ),
+        ],
+      ),
+    );
+    return result == true;
   }
 
   Future<void> _showStickerSheet({
@@ -633,6 +845,12 @@ class _ConversationDetailPageState
     if (lower.endsWith('.webp')) return 'image/webp';
     if (lower.endsWith('.pdf')) return 'application/pdf';
     return fallback;
+  }
+
+  String _formatBytes(int bytes) {
+    if (bytes < 1024) return '$bytes B';
+    if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
+    return '${(bytes / 1024 / 1024).toStringAsFixed(1)} MB';
   }
 
   DevicePublicKeys? _recipientDevice(
@@ -952,6 +1170,11 @@ class _ConversationDetailPageState
     final settings = ref.read(conversationLocalSettingsProvider);
     final remark =
         await settings.readRemark(currentUserId, widget.conversationId) ?? '';
+    var alwaysDecrypt = await settings.alwaysDecryptOnOpen(
+        currentUserId, widget.conversationId);
+    var savePeerPlaintext =
+        await settings.savePeerPlaintext(currentUserId, widget.conversationId);
+    var autoDownloadBytes = await settings.autoDownloadBytes(currentUserId);
     if (!mounted) return;
     ConversationMemberKeys? peer;
     for (final member in members) {
@@ -965,263 +1188,338 @@ class _ConversationDetailPageState
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (context) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-          child: ListView(
-            shrinkWrap: true,
-            children: [
-              Text('聊天设置', style: Theme.of(context).textTheme.titleLarge),
-              const SizedBox(height: 12),
-              if (isGroup && conversation != null) ...[
-                Card(
-                  elevation: 0,
-                  child: ListTile(
-                    leading: const CircleAvatar(
-                      child: Icon(Icons.groups_outlined),
-                    ),
-                    title: Text(conversation.title ?? 'Group chat'),
-                    subtitle: Text(
-                      '${members.length} members · key v${conversation.currentKeyVersion ?? '-'}',
-                    ),
-                    trailing: senderDeviceId == null
-                        ? null
-                        : IconButton.filledTonal(
-                            tooltip: 'Refresh group keys',
-                            onPressed: () {
-                              Navigator.of(context).pop();
-                              unawaited(_refreshGroupKeys(
-                                conversation: conversation,
-                                senderDeviceId: senderDeviceId,
-                              ));
-                            },
-                            icon: const Icon(Icons.key_outlined),
-                          ),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'Messages use the current group key version. Old messages stay tied to the key version they were sent with.',
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    ActionChip(
-                      avatar: Icon(
-                        pinned ? Icons.push_pin : Icons.push_pin_outlined,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setSheetState) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            child: ListView(
+              shrinkWrap: true,
+              children: [
+                Text('聊天设置', style: Theme.of(context).textTheme.titleLarge),
+                const SizedBox(height: 12),
+                if (isGroup && conversation != null) ...[
+                  Card(
+                    elevation: 0,
+                    child: ListTile(
+                      leading: const CircleAvatar(
+                        child: Icon(Icons.groups_outlined),
                       ),
-                      label: Text(pinned ? '取消置顶' : '置顶聊天'),
-                      onPressed: () {
-                        Navigator.of(context).pop();
-                        unawaited(_setPinned(currentUserId, !pinned));
-                      },
+                      title: Text(conversation.title ?? 'Group chat'),
+                      subtitle: Text(
+                        '${members.length} members · key v${conversation.currentKeyVersion ?? '-'}',
+                      ),
+                      trailing: senderDeviceId == null
+                          ? null
+                          : IconButton.filledTonal(
+                              tooltip: 'Refresh group keys',
+                              onPressed: () {
+                                Navigator.of(context).pop();
+                                unawaited(_refreshGroupKeys(
+                                  conversation: conversation,
+                                  senderDeviceId: senderDeviceId,
+                                ));
+                              },
+                              icon: const Icon(Icons.key_outlined),
+                            ),
                     ),
-                    if (senderDeviceId != null)
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Messages use the current group key version. Old messages stay tied to the key version they were sent with.',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
                       ActionChip(
-                        avatar: const Icon(Icons.enhanced_encryption_outlined),
-                        label: const Text('手动轮换密钥'),
+                        avatar: Icon(
+                          pinned ? Icons.push_pin : Icons.push_pin_outlined,
+                        ),
+                        label: Text(pinned ? '取消置顶' : '置顶聊天'),
                         onPressed: () {
                           Navigator.of(context).pop();
-                          unawaited(_rotateGroupKey(
-                            conversation: conversation,
-                            currentUserId: currentUserId,
-                            senderDeviceId: senderDeviceId,
-                          ));
+                          unawaited(_setPinned(currentUserId, !pinned));
                         },
                       ),
-                    ActionChip(
-                      avatar: const Icon(Icons.edit_outlined),
-                      label: const Text('修改群名称'),
-                      onPressed: () {
-                        Navigator.of(context).pop();
-                        unawaited(_editGroupTitle(conversation));
-                      },
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-              ],
-              ListTile(
-                leading: const Icon(Icons.cleaning_services_outlined),
-                title: const Text('删除本地聊天记录'),
-                subtitle: const Text('只删除本机缓存，不删除服务端会话'),
-                onTap: () {
-                  Navigator.of(context).pop();
-                  unawaited(_deleteLocalChat(currentUserId));
-                },
-              ),
-              if (!isGroup)
-                ListTile(
-                  leading: Icon(
-                    pinned ? Icons.push_pin : Icons.push_pin_outlined,
-                  ),
-                  title: Text(pinned ? '取消置顶' : '置顶聊天'),
-                  onTap: () {
-                    Navigator.of(context).pop();
-                    unawaited(_setPinned(currentUserId, !pinned));
-                  },
-                ),
-              ListTile(
-                leading: const Icon(Icons.edit_note_outlined),
-                title: const Text('备注'),
-                subtitle: Text(remark.isEmpty ? '未设置' : remark),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () {
-                  Navigator.of(context).pop();
-                  _editRemark(
-                    userId: currentUserId,
-                    currentRemark: remark,
-                    peerUserId: peer?.userId,
-                  );
-                },
-              ),
-              if (!isGroup && peer != null)
-                Builder(builder: (context) {
-                  final peerMember = peer!;
-                  return ListTile(
-                    leading: const Icon(Icons.person_add_alt_1_outlined),
-                    title: const Text('添加到联系人'),
-                    subtitle: Text(peerMember.displayName),
-                    onTap: () async {
-                      await ref.read(contactRepositoryProvider).addEntry(
-                            currentUserId,
-                            ContactEntry(
-                              id: peerMember.userId,
-                              email: peerMember.userId,
-                              displayName: peerMember.displayName,
-                              remark: remark.isEmpty ? null : remark,
-                              conversationId: widget.conversationId,
-                            ),
-                          );
-                      if (context.mounted) Navigator.of(context).pop();
-                      if (mounted) {
-                        ScaffoldMessenger.of(this.context).showSnackBar(
-                          SnackBar(
-                            content: Text('已添加 ${peerMember.displayName}'),
-                          ),
-                        );
-                      }
-                    },
-                  );
-                }),
-              const Divider(),
-              Text(
-                isGroup ? 'Group members' : '成员设备',
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-              const SizedBox(height: 8),
-              for (final member in members)
-                Card(
-                  elevation: 0,
-                  child: ExpansionTile(
-                    leading: Icon(
-                      member.userId == currentUserId
-                          ? Icons.person_outline
-                          : Icons.person_pin_outlined,
-                    ),
-                    title: Text(member.displayName),
-                    subtitle: Text(
-                      _memberSubtitle(
-                        member,
-                        memberProfiles,
-                        currentUserId,
+                      if (senderDeviceId != null)
+                        ActionChip(
+                          avatar:
+                              const Icon(Icons.enhanced_encryption_outlined),
+                          label: const Text('手动轮换密钥'),
+                          onPressed: () {
+                            Navigator.of(context).pop();
+                            unawaited(_rotateGroupKey(
+                              conversation: conversation,
+                              currentUserId: currentUserId,
+                              senderDeviceId: senderDeviceId,
+                            ));
+                          },
+                        ),
+                      ActionChip(
+                        avatar: const Icon(Icons.edit_outlined),
+                        label: const Text('修改群名称'),
+                        onPressed: () {
+                          Navigator.of(context).pop();
+                          unawaited(_editGroupTitle(conversation));
+                        },
                       ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    children: [
-                      if (member.devices.isEmpty)
-                        const ListTile(title: Text('暂无设备密钥')),
-                      for (final device in member.devices)
-                        ListTile(
-                          title: SelectableText('设备 ID：${device.deviceId}'),
-                          subtitle: SelectableText(
-                            '指纹：${device.publicFingerprint}',
-                          ),
-                        ),
-                      if (isGroup && conversation != null)
-                        OverflowBar(
-                          alignment: MainAxisAlignment.start,
-                          children: [
-                            if (member.userId == currentUserId)
-                              TextButton.icon(
-                                onPressed: () {
-                                  Navigator.of(context).pop();
-                                  unawaited(_leaveOrRemoveMember(
-                                    conversation: conversation,
-                                    currentUserId: currentUserId,
-                                    memberUserId: member.userId,
-                                  ));
-                                },
-                                icon: const Icon(Icons.logout),
-                                label: const Text('退出群组'),
-                              )
-                            else ...[
-                              TextButton.icon(
-                                onPressed: () {
-                                  Navigator.of(context).pop();
-                                  unawaited(_leaveOrRemoveMember(
-                                    conversation: conversation,
-                                    currentUserId: currentUserId,
-                                    memberUserId: member.userId,
-                                  ));
-                                },
-                                icon: const Icon(Icons.person_remove_outlined),
-                                label: const Text('移除'),
-                              ),
-                              TextButton.icon(
-                                onPressed: () {
-                                  Navigator.of(context).pop();
-                                  unawaited(_transferOwner(
-                                    conversation: conversation,
-                                    currentUserId: currentUserId,
-                                    newOwnerUserId: member.userId,
-                                  ));
-                                },
-                                icon: const Icon(
-                                    Icons.workspace_premium_outlined),
-                                label: const Text('转让群主'),
-                              ),
-                            ],
-                          ],
-                        ),
                     ],
                   ),
-                ),
-              if (isGroup && conversation != null)
+                  const SizedBox(height: 12),
+                ],
                 ListTile(
-                  leading: const Icon(Icons.delete_forever_outlined),
-                  title: const Text('解散群聊'),
+                  leading: const Icon(Icons.cleaning_services_outlined),
+                  title: const Text('删除本地聊天记录'),
+                  subtitle: const Text('只删除本机缓存，不删除服务端会话'),
                   onTap: () {
                     Navigator.of(context).pop();
-                    unawaited(_dissolveGroup(conversation));
+                    unawaited(_deleteLocalChat(currentUserId));
                   },
                 ),
-              if (isGroup && events.isNotEmpty) ...[
-                const Divider(),
-                Text('群状态记录', style: Theme.of(context).textTheme.titleMedium),
-                const SizedBox(height: 8),
-                for (final event in events.take(12))
+                if (!isGroup)
                   ListTile(
-                    dense: true,
-                    leading: const Icon(Icons.history_outlined),
-                    title: Text(event.eventType),
-                    subtitle: Text(
-                      [
-                        if (event.actorUserId != null)
-                          'actor ${event.actorUserId}',
-                        if (event.targetUserId != null)
-                          'target ${event.targetUserId}',
-                        if (event.keyVersion != null)
-                          'key v${event.keyVersion}',
-                      ].join(' · '),
+                    leading: Icon(
+                      pinned ? Icons.push_pin : Icons.push_pin_outlined,
+                    ),
+                    title: Text(pinned ? '取消置顶' : '置顶聊天'),
+                    onTap: () {
+                      Navigator.of(context).pop();
+                      unawaited(_setPinned(currentUserId, !pinned));
+                    },
+                  ),
+                SwitchListTile(
+                  secondary: const Icon(Icons.lock_clock_outlined),
+                  title: const Text('每次进入都重新解密'),
+                  subtitle: const Text('关闭后优先使用本机已保存的自己发送内容'),
+                  value: alwaysDecrypt,
+                  onChanged: (value) {
+                    setSheetState(() => alwaysDecrypt = value);
+                    unawaited(settings.setAlwaysDecryptOnOpen(
+                      currentUserId,
+                      widget.conversationId,
+                      value,
+                    ));
+                  },
+                ),
+                SwitchListTile(
+                  secondary: const Icon(Icons.save_alt_outlined),
+                  title: const Text('明文保存对方消息到本机'),
+                  subtitle: const Text('仅保存在本机，用于搜索和减少重复解密'),
+                  value: savePeerPlaintext,
+                  onChanged: (value) {
+                    setSheetState(() => savePeerPlaintext = value);
+                    unawaited(settings.setSavePeerPlaintext(
+                      currentUserId,
+                      widget.conversationId,
+                      value,
+                    ));
+                  },
+                ),
+                ListTile(
+                  leading: const Icon(Icons.download_for_offline_outlined),
+                  title: const Text('附件自动下载阈值'),
+                  subtitle: Text(autoDownloadBytes <= 0
+                      ? '不自动下载'
+                      : '小于 ${_formatBytes(autoDownloadBytes)} 自动下载'),
+                  onTap: () async {
+                    final next = await showModalBottomSheet<int>(
+                      context: context,
+                      showDragHandle: true,
+                      builder: (context) => SafeArea(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            ListTile(
+                              title: const Text('不自动下载'),
+                              onTap: () => Navigator.of(context).pop(0),
+                            ),
+                            ListTile(
+                              title: const Text('小于 1 MB'),
+                              onTap: () =>
+                                  Navigator.of(context).pop(1024 * 1024),
+                            ),
+                            ListTile(
+                              title: const Text('小于 10 MB'),
+                              onTap: () =>
+                                  Navigator.of(context).pop(10 * 1024 * 1024),
+                            ),
+                            ListTile(
+                              title: const Text('小于 50 MB'),
+                              onTap: () =>
+                                  Navigator.of(context).pop(50 * 1024 * 1024),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                    if (next == null) return;
+                    setSheetState(() => autoDownloadBytes = next);
+                    unawaited(
+                        settings.setAutoDownloadBytes(currentUserId, next));
+                  },
+                ),
+                ListTile(
+                  leading: const Icon(Icons.edit_note_outlined),
+                  title: const Text('备注'),
+                  subtitle: Text(remark.isEmpty ? '未设置' : remark),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () {
+                    Navigator.of(context).pop();
+                    _editRemark(
+                      userId: currentUserId,
+                      currentRemark: remark,
+                      peerUserId: peer?.userId,
+                    );
+                  },
+                ),
+                if (!isGroup && peer != null)
+                  Builder(builder: (context) {
+                    final peerMember = peer!;
+                    return ListTile(
+                      leading: const Icon(Icons.person_add_alt_1_outlined),
+                      title: const Text('添加到联系人'),
+                      subtitle: Text(peerMember.displayName),
+                      onTap: () async {
+                        await ref.read(contactRepositoryProvider).addEntry(
+                              currentUserId,
+                              ContactEntry(
+                                id: peerMember.userId,
+                                email: peerMember.userId,
+                                displayName: peerMember.displayName,
+                                remark: remark.isEmpty ? null : remark,
+                                conversationId: widget.conversationId,
+                              ),
+                            );
+                        if (context.mounted) Navigator.of(context).pop();
+                        if (mounted) {
+                          ScaffoldMessenger.of(this.context).showSnackBar(
+                            SnackBar(
+                              content: Text('已添加 ${peerMember.displayName}'),
+                            ),
+                          );
+                        }
+                      },
+                    );
+                  }),
+                const Divider(),
+                Text(
+                  isGroup ? 'Group members' : '成员设备',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                const SizedBox(height: 8),
+                for (final member in members)
+                  Card(
+                    elevation: 0,
+                    child: ExpansionTile(
+                      leading: Icon(
+                        member.userId == currentUserId
+                            ? Icons.person_outline
+                            : Icons.person_pin_outlined,
+                      ),
+                      title: Text(member.displayName),
+                      subtitle: Text(
+                        _memberSubtitle(
+                          member,
+                          memberProfiles,
+                          currentUserId,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      children: [
+                        if (member.devices.isEmpty)
+                          const ListTile(title: Text('暂无设备密钥')),
+                        for (final device in member.devices)
+                          ListTile(
+                            title: SelectableText('设备 ID：${device.deviceId}'),
+                            subtitle: SelectableText(
+                              '指纹：${device.publicFingerprint}',
+                            ),
+                          ),
+                        if (isGroup && conversation != null)
+                          OverflowBar(
+                            alignment: MainAxisAlignment.start,
+                            children: [
+                              if (member.userId == currentUserId)
+                                TextButton.icon(
+                                  onPressed: () {
+                                    Navigator.of(context).pop();
+                                    unawaited(_leaveOrRemoveMember(
+                                      conversation: conversation,
+                                      currentUserId: currentUserId,
+                                      memberUserId: member.userId,
+                                    ));
+                                  },
+                                  icon: const Icon(Icons.logout),
+                                  label: const Text('退出群组'),
+                                )
+                              else ...[
+                                TextButton.icon(
+                                  onPressed: () {
+                                    Navigator.of(context).pop();
+                                    unawaited(_leaveOrRemoveMember(
+                                      conversation: conversation,
+                                      currentUserId: currentUserId,
+                                      memberUserId: member.userId,
+                                    ));
+                                  },
+                                  icon:
+                                      const Icon(Icons.person_remove_outlined),
+                                  label: const Text('移除'),
+                                ),
+                                TextButton.icon(
+                                  onPressed: () {
+                                    Navigator.of(context).pop();
+                                    unawaited(_transferOwner(
+                                      conversation: conversation,
+                                      currentUserId: currentUserId,
+                                      newOwnerUserId: member.userId,
+                                    ));
+                                  },
+                                  icon: const Icon(
+                                      Icons.workspace_premium_outlined),
+                                  label: const Text('转让群主'),
+                                ),
+                              ],
+                            ],
+                          ),
+                      ],
                     ),
                   ),
+                if (isGroup && conversation != null)
+                  ListTile(
+                    leading: const Icon(Icons.delete_forever_outlined),
+                    title: const Text('解散群聊'),
+                    onTap: () {
+                      Navigator.of(context).pop();
+                      unawaited(_dissolveGroup(conversation));
+                    },
+                  ),
+                if (isGroup && events.isNotEmpty) ...[
+                  const Divider(),
+                  Text('群状态记录', style: Theme.of(context).textTheme.titleMedium),
+                  const SizedBox(height: 8),
+                  for (final event in events.take(12))
+                    ListTile(
+                      dense: true,
+                      leading: const Icon(Icons.history_outlined),
+                      title: Text(event.eventType),
+                      subtitle: Text(
+                        [
+                          if (event.actorUserId != null)
+                            'actor ${event.actorUserId}',
+                          if (event.targetUserId != null)
+                            'target ${event.targetUserId}',
+                          if (event.keyVersion != null)
+                            'key v${event.keyVersion}',
+                        ].join(' · '),
+                      ),
+                    ),
+                ],
               ],
-            ],
+            ),
           ),
         ),
       ),
@@ -1403,6 +1701,7 @@ class _ConversationDetailPageState
               loading: () => const Center(child: CircularProgressIndicator()),
               error: (error, _) => Center(child: Text(error.toString())),
               data: (items) {
+                _scrollToLatest();
                 if (items.isEmpty && _pendingOutgoing.isEmpty) {
                   return RefreshIndicator(
                     onRefresh: () async {
@@ -1428,6 +1727,7 @@ class _ConversationDetailPageState
                         .syncNow();
                   },
                   child: ListView.builder(
+                    controller: _scrollController,
                     physics: const AlwaysScrollableScrollPhysics(),
                     padding: const EdgeInsets.all(16),
                     itemCount: items.length + _pendingOutgoing.length,
@@ -1446,6 +1746,10 @@ class _ConversationDetailPageState
                           currentUserId: currentUser?.id,
                           conversationId: widget.conversationId,
                           senderDeviceId: senderDeviceId,
+                          onReply: _startReply,
+                          onRecall: items[index].senderUserId == currentUser?.id
+                              ? () => _recallMessage(items[index])
+                              : null,
                         ),
                       );
                     },
@@ -1454,6 +1758,39 @@ class _ConversationDetailPageState
               },
             ),
           ),
+          if (_replyDraft != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.reply, size: 18),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        _replyDraft!.preview,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: '取消引用',
+                      onPressed: () => setState(() => _replyDraft = null),
+                      icon: const Icon(Icons.close),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           SafeArea(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
@@ -1481,6 +1818,8 @@ class _ConversationDetailPageState
                       controller: _messageController,
                       minLines: 1,
                       maxLines: 4,
+                      onTap: _scrollToLatest,
+                      onChanged: (_) => _scrollToLatest(),
                       decoration: const InputDecoration(
                         hintText: '输入后在本地加密再发送',
                         filled: true,
@@ -1537,14 +1876,44 @@ class _ConversationDetailPageState
   }
 }
 
+class _ReplyDraft {
+  const _ReplyDraft({
+    required this.messageId,
+    required this.preview,
+  });
+
+  final String messageId;
+  final String preview;
+}
+
 class _PendingOutgoingMessage {
   const _PendingOutgoingMessage({
     required this.id,
     required this.text,
+    this.quotePreview,
+    this.failed = false,
+    this.onRetry,
   });
 
   final String id;
   final String text;
+  final String? quotePreview;
+  final bool failed;
+  final VoidCallback? onRetry;
+
+  _PendingOutgoingMessage copyWith({
+    String? quotePreview,
+    bool? failed,
+    VoidCallback? onRetry,
+  }) {
+    return _PendingOutgoingMessage(
+      id: id,
+      text: text,
+      quotePreview: quotePreview ?? this.quotePreview,
+      failed: failed ?? this.failed,
+      onRetry: onRetry,
+    );
+  }
 }
 
 class _PendingMessageBubble extends StatelessWidget {
@@ -1555,13 +1924,19 @@ class _PendingMessageBubble extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final bubbleColor = message.failed
+        ? colorScheme.errorContainer
+        : colorScheme.primaryContainer;
+    final textColor = message.failed
+        ? colorScheme.onErrorContainer
+        : colorScheme.onPrimaryContainer;
     return Align(
       alignment: Alignment.centerRight,
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 320),
         child: DecoratedBox(
           decoration: BoxDecoration(
-            color: colorScheme.primaryContainer,
+            color: bubbleColor,
             borderRadius: const BorderRadius.only(
               topLeft: Radius.circular(18),
               topRight: Radius.circular(18),
@@ -1575,21 +1950,46 @@ class _PendingMessageBubble extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Flexible(
-                  child: Text(
-                    message.text,
-                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                          color: colorScheme.onPrimaryContainer,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (message.quotePreview != null &&
+                          message.quotePreview!.isNotEmpty) ...[
+                        Text(
+                          message.quotePreview!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style:
+                              Theme.of(context).textTheme.labelSmall?.copyWith(
+                                    color: textColor.withValues(alpha: 0.72),
+                                  ),
                         ),
+                        const SizedBox(height: 4),
+                      ],
+                      Text(
+                        message.text,
+                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                              color: textColor,
+                            ),
+                      ),
+                    ],
                   ),
                 ),
                 const SizedBox(width: 8),
-                SizedBox.square(
-                  dimension: 14,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: colorScheme.onPrimaryContainer,
+                if (message.failed)
+                  IconButton(
+                    tooltip: '重新发送',
+                    onPressed: message.onRetry,
+                    icon: Icon(Icons.refresh, color: textColor),
+                  )
+                else
+                  SizedBox.square(
+                    dimension: 14,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: textColor,
+                    ),
                   ),
-                ),
               ],
             ),
           ),
@@ -1605,12 +2005,16 @@ class _DecryptingMessageBubble extends ConsumerWidget {
     required this.currentUserId,
     required this.conversationId,
     required this.senderDeviceId,
+    required this.onReply,
+    this.onRecall,
   });
 
   final CiphertextMessage message;
   final String? currentUserId;
   final String conversationId;
   final String? senderDeviceId;
+  final void Function(CiphertextMessage message, String preview) onReply;
+  final VoidCallback? onRecall;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1623,9 +2027,17 @@ class _DecryptingMessageBubble extends ConsumerWidget {
         failed: true,
       );
     }
+    if (message.isRecalled) {
+      return MessageBubble(
+        message: message,
+        text: '',
+        isMine: message.senderUserId == userId,
+        recalled: true,
+      );
+    }
 
     return FutureBuilder<DecryptedMessage>(
-      future: _decrypt(ref, userId),
+      future: _decryptOrReadCache(ref, userId),
       builder: (context, snapshot) {
         final decrypted = snapshot.data;
         if (decrypted == null) {
@@ -1642,21 +2054,48 @@ class _DecryptingMessageBubble extends ConsumerWidget {
               message: message,
               payload: attachment,
               isMine: message.senderUserId == userId,
+              onReply: () => onReply(message, _attachmentPreview(attachment)),
+              onRecall: onRecall,
             );
           }
         }
+        final content = decrypted.failed
+            ? QuotedMessageContent(text: decrypted.text)
+            : QuotedMessageContent.decode(decrypted.text);
         return MessageBubble(
           message: message,
-          text: decrypted.text,
+          text: content.text,
           isMine: message.senderUserId == userId,
           failed: decrypted.failed,
           placeholder: decrypted.isPlaceholder,
+          quotePreview: content.replyPreview,
+          onReply:
+              decrypted.failed ? null : () => onReply(message, content.text),
+          onRecall: onRecall,
         );
       },
     );
   }
 
-  Future<DecryptedMessage> _decrypt(WidgetRef ref, String userId) async {
+  Future<DecryptedMessage> _decryptOrReadCache(
+    WidgetRef ref,
+    String userId,
+  ) async {
+    final settings = ref.read(conversationLocalSettingsProvider);
+    final cache = ref.read(conversationCacheRepositoryProvider);
+    final alwaysDecrypt =
+        await settings.alwaysDecryptOnOpen(userId, conversationId);
+    if (!alwaysDecrypt) {
+      final cached = await cache.readPlaintext(
+        userId,
+        conversationId,
+        message.id,
+      );
+      if (cached != null) {
+        return DecryptedMessage.plaintext(cached);
+      }
+    }
+
     final crypto = ref.read(messageCryptoServiceProvider);
     final deviceId = senderDeviceId;
     if (deviceId != null && deviceId.isNotEmpty) {
@@ -1667,10 +2106,34 @@ class _DecryptingMessageBubble extends ConsumerWidget {
               );
       await crypto.importGroupKeyEnvelopes(envelopes: envelopes);
     }
-    return crypto.decryptMessage(
+    final decrypted = await crypto.decryptMessage(
       message: message,
       currentUserId: userId,
     );
+    if (!decrypted.failed && !decrypted.isPlaceholder) {
+      final isMine = message.senderUserId == userId;
+      final savePeerPlaintext =
+          await settings.savePeerPlaintext(userId, conversationId);
+      if (isMine || savePeerPlaintext) {
+        await cache.writePlaintext(
+          userId,
+          conversationId,
+          message.id,
+          decrypted.text,
+        );
+      }
+    }
+    return decrypted;
+  }
+
+  String _attachmentPreview(AttachmentMessagePayload attachment) {
+    return switch (attachment.type) {
+      AttachmentKind.image => '[图片]',
+      AttachmentKind.sticker => '[表情]',
+      AttachmentKind.file => attachment.fileName?.trim().isNotEmpty == true
+          ? '[文件] ${attachment.fileName!.trim()}'
+          : '[文件]',
+    };
   }
 }
 

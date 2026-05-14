@@ -20,4 +20,11 @@ export const listMessagesQuerySchema = z
   })
   .strict();
 
+export const messageIdParamSchema = z
+  .object({
+    messageId: z.string().min(1).max(128)
+  })
+  .strict();
+
 export type CreateMessageRequest = z.infer<typeof createMessageRequestSchema>;
+export type MessageIdParam = z.infer<typeof messageIdParamSchema>;

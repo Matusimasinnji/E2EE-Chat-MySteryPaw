@@ -164,6 +164,86 @@ class ContactsPage extends ConsumerWidget {
     }
   }
 
+  Future<void> _showContactSearch(
+    BuildContext context,
+    List<ContactEntry> contacts,
+  ) async {
+    final controller = TextEditingController();
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setSheetState) {
+          final keyword = controller.text.trim().toLowerCase();
+          final results = keyword.isEmpty
+              ? const <ContactEntry>[]
+              : contacts
+                  .where((contact) =>
+                      contact.title.toLowerCase().contains(keyword) ||
+                      contact.email.toLowerCase().contains(keyword) ||
+                      (contact.contactCode ?? '')
+                          .toLowerCase()
+                          .contains(keyword))
+                  .toList(growable: false);
+          return SafeArea(
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(
+                16,
+                0,
+                16,
+                16 + MediaQuery.viewInsetsOf(context).bottom,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: controller,
+                    autofocus: true,
+                    textInputAction: TextInputAction.search,
+                    onChanged: (_) => setSheetState(() {}),
+                    decoration: const InputDecoration(
+                      prefixIcon: Icon(Icons.search),
+                      hintText: '搜索本地联系人',
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    height: 360,
+                    child: keyword.isEmpty
+                        ? const Center(child: Text('输入关键词开始搜索'))
+                        : results.isEmpty
+                            ? const Center(child: Text('没有匹配的联系人'))
+                            : ListView.separated(
+                                itemCount: results.length,
+                                separatorBuilder: (_, __) =>
+                                    const Divider(height: 1),
+                                itemBuilder: (context, index) {
+                                  final contact = results[index];
+                                  return ListTile(
+                                    leading: const Icon(Icons.person_outline),
+                                    title: Text(contact.title),
+                                    subtitle: Text(contact.email),
+                                    onTap: () {
+                                      Navigator.of(context).pop();
+                                      context.push(
+                                        '/contacts/${Uri.encodeComponent(contact.id)}',
+                                      );
+                                    },
+                                  );
+                                },
+                              ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+    controller.dispose();
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final contacts = ref.watch(contactsProvider);
@@ -173,6 +253,13 @@ class ContactsPage extends ConsumerWidget {
       appBar: AppBar(
         title: const Text('联系人'),
         actions: [
+          IconButton(
+            tooltip: '搜索联系人',
+            onPressed: contactItems.isEmpty
+                ? null
+                : () => _showContactSearch(context, contactItems),
+            icon: const Icon(Icons.search),
+          ),
           IconButton(
             tooltip: '创建群聊',
             onPressed: contactItems.length < 2

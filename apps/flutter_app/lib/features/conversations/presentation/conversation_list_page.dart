@@ -33,6 +33,13 @@ class ConversationListPage extends ConsumerStatefulWidget {
 class _ConversationListPageState extends ConsumerState<ConversationListPage> {
   bool _selecting = false;
   final Set<String> _selectedConversationIds = <String>{};
+  final _searchController = TextEditingController();
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
 
   Future<void> _openNewConversationSheet(
       BuildContext context, WidgetRef ref) async {
@@ -189,6 +196,120 @@ class _ConversationListPageState extends ConsumerState<ConversationListPage> {
     return entries;
   }
 
+  Future<List<({ConversationSummary item, bool pinned})>> _loadDisplayEntries(
+    WidgetRef ref,
+    String? currentUserId,
+    List<ConversationSummary> items,
+    String query,
+  ) async {
+    final entries = await _loadPinnedEntries(ref, currentUserId, items);
+    final keyword = query.trim().toLowerCase();
+    if (keyword.isEmpty || currentUserId == null) return entries;
+
+    final settings = ref.read(conversationLocalSettingsProvider);
+    final cache = ref.read(conversationCacheRepositoryProvider);
+    final filtered = <({ConversationSummary item, bool pinned})>[];
+    for (final entry in entries) {
+      final item = entry.item;
+      final remark = await settings.readRemark(currentUserId, item.id);
+      final title = [
+        item.title,
+        remark,
+        item.kind,
+        item.id,
+      ].whereType<String>().join(' ').toLowerCase();
+      final plaintext = await cache.readPlaintextIndex(currentUserId, item.id);
+      final plaintextMatch = plaintext.values.any(
+        (value) => value.toLowerCase().contains(keyword),
+      );
+      if (title.contains(keyword) || plaintextMatch) {
+        filtered.add(entry);
+      }
+    }
+    return filtered;
+  }
+
+  Future<void> _showLocalSearch(
+    BuildContext context,
+    WidgetRef ref,
+    String? currentUserId,
+    List<ConversationSummary> items,
+  ) async {
+    _searchController.clear();
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setSheetState) => SafeArea(
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(
+              16,
+              0,
+              16,
+              16 + MediaQuery.viewInsetsOf(context).bottom,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: _searchController,
+                  autofocus: true,
+                  textInputAction: TextInputAction.search,
+                  onChanged: (_) => setSheetState(() {}),
+                  decoration: const InputDecoration(
+                    prefixIcon: Icon(Icons.search),
+                    hintText: '搜索聊天或本机明文记录',
+                  ),
+                ),
+                const SizedBox(height: 12),
+                SizedBox(
+                  height: 360,
+                  child: FutureBuilder<
+                      List<({ConversationSummary item, bool pinned})>>(
+                    future: _loadDisplayEntries(
+                      ref,
+                      currentUserId,
+                      items,
+                      _searchController.text,
+                    ),
+                    builder: (context, snapshot) {
+                      final results = snapshot.data ?? const [];
+                      if (_searchController.text.trim().isEmpty) {
+                        return const Center(child: Text('输入关键词开始搜索'));
+                      }
+                      if (results.isEmpty) {
+                        return const Center(child: Text('没有匹配的聊天'));
+                      }
+                      return ListView.separated(
+                        itemCount: results.length,
+                        separatorBuilder: (_, __) => const Divider(height: 1),
+                        itemBuilder: (context, index) {
+                          final item = results[index].item;
+                          return ListTile(
+                            leading: Icon(item.kind == 'group'
+                                ? Icons.groups_outlined
+                                : Icons.lock_outline),
+                            title: Text(item.title ?? item.id),
+                            subtitle: Text(item.kind),
+                            onTap: () {
+                              Navigator.of(context).pop();
+                              context.push('/chats/${item.id}');
+                            },
+                          );
+                        },
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Future<void> _refresh(WidgetRef ref) async {
     ref.invalidate(conversationsProvider);
     await ref.read(messageSyncControllerProvider.notifier).syncNow();
@@ -232,6 +353,17 @@ class _ConversationListPageState extends ConsumerState<ConversationListPage> {
           ],
         ),
         actions: [
+          if (!_selecting)
+            IconButton(
+              tooltip: '搜索聊天',
+              onPressed: () => _showLocalSearch(
+                context,
+                ref,
+                currentUserId,
+                conversationItems,
+              ),
+              icon: const Icon(Icons.search),
+            ),
           IconButton(
             tooltip: '批量删除本地聊天记录',
             onPressed: conversationItems.isEmpty

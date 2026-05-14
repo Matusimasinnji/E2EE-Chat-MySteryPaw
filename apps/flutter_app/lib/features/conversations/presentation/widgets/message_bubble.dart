@@ -9,6 +9,10 @@ class MessageBubble extends StatelessWidget {
     required this.isMine,
     this.failed = false,
     this.placeholder = false,
+    this.quotePreview,
+    this.recalled = false,
+    this.onReply,
+    this.onRecall,
     super.key,
   });
 
@@ -17,6 +21,10 @@ class MessageBubble extends StatelessWidget {
   final bool isMine;
   final bool failed;
   final bool placeholder;
+  final String? quotePreview;
+  final bool recalled;
+  final VoidCallback? onReply;
+  final VoidCallback? onRecall;
 
   void _showDetails(BuildContext context) {
     showModalBottomSheet<void>(
@@ -34,6 +42,32 @@ class MessageBubble extends StatelessWidget {
               SelectableText('发送时间：${message.createdAt.toLocal()}'),
               const SizedBox(height: 8),
               SelectableText('发送设备 ID：${message.senderDeviceId}'),
+              if (!recalled) ...[
+                const SizedBox(height: 12),
+                OverflowBar(
+                  alignment: MainAxisAlignment.end,
+                  children: [
+                    if (onReply != null)
+                      TextButton.icon(
+                        onPressed: () {
+                          Navigator.of(context).pop();
+                          onReply?.call();
+                        },
+                        icon: const Icon(Icons.reply),
+                        label: const Text('引用'),
+                      ),
+                    if (onRecall != null)
+                      TextButton.icon(
+                        onPressed: () {
+                          Navigator.of(context).pop();
+                          onRecall?.call();
+                        },
+                        icon: const Icon(Icons.undo),
+                        label: const Text('撤回'),
+                      ),
+                  ],
+                ),
+              ],
             ],
           ),
         ),
@@ -44,18 +78,22 @@ class MessageBubble extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    final bubbleColor = failed
-        ? colorScheme.errorContainer
-        : placeholder
-            ? colorScheme.surfaceContainerHighest
+    final bubbleColor = recalled
+        ? colorScheme.surfaceContainerHighest
+        : failed
+            ? colorScheme.errorContainer
+            : placeholder
+                ? colorScheme.surfaceContainerHighest
+                : isMine
+                    ? colorScheme.primaryContainer
+                    : colorScheme.surfaceContainerHighest;
+    final textColor = recalled
+        ? colorScheme.onSurfaceVariant
+        : failed
+            ? colorScheme.onErrorContainer
             : isMine
-                ? colorScheme.primaryContainer
-                : colorScheme.surfaceContainerHighest;
-    final textColor = failed
-        ? colorScheme.onErrorContainer
-        : isMine
-            ? colorScheme.onPrimaryContainer
-            : colorScheme.onSurfaceVariant;
+                ? colorScheme.onPrimaryContainer
+                : colorScheme.onSurfaceVariant;
 
     return GestureDetector(
       onLongPress: () => _showDetails(context),
@@ -80,10 +118,38 @@ class MessageBubble extends StatelessWidget {
                     isMine ? CrossAxisAlignment.end : CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  if (quotePreview != null && quotePreview!.isNotEmpty) ...[
+                    Container(
+                      constraints: const BoxConstraints(maxWidth: 280),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: colorScheme.surface.withValues(alpha: 0.45),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border(
+                          left: BorderSide(
+                            width: 3,
+                            color: colorScheme.primary,
+                          ),
+                        ),
+                      ),
+                      child: Text(
+                        quotePreview!,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.labelMedium,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                  ],
                   Text(
-                    text,
+                    recalled ? '消息已撤回' : text,
                     style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                           color: textColor,
+                          fontStyle:
+                              recalled ? FontStyle.italic : FontStyle.normal,
                         ),
                   ),
                   const SizedBox(height: 4),

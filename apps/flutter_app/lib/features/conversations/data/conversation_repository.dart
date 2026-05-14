@@ -462,6 +462,33 @@ class ConversationRepository {
     return sent;
   }
 
+  Future<CiphertextMessage> recallMessage(String messageId) async {
+    final response = await _apiClient.deleteJson('/messages/$messageId');
+    if (!response.ok) {
+      throw response.error?.toAppError() ?? const AppError('无法撤回消息');
+    }
+    final message = response.data?['message'];
+    if (message is! Map<String, dynamic>) {
+      throw const AppError('服务端响应格式错误');
+    }
+    final recalled = CiphertextMessage.fromJson(message);
+    final userId = _userId;
+    if (userId != null) {
+      final cached = await _cache.readMessages(userId, recalled.conversationId);
+      await _cache.writeMessages(
+        userId,
+        recalled.conversationId,
+        [
+          for (final item in cached)
+            if (item.id == recalled.id) recalled else item,
+        ],
+      );
+      await _cache.removePlaintext(
+          userId, recalled.conversationId, recalled.id);
+    }
+    return recalled;
+  }
+
   Future<CiphertextMessage> sendDevelopmentPlaceholderMessage({
     required String conversationId,
     required String senderDeviceId,

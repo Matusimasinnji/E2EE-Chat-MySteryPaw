@@ -43,6 +43,7 @@ const toMessage = (message: {
   header_json: string;
   key_version: number | null;
   created_at: number;
+  deleted_at?: number | null;
 }) => ({
   id: message.id,
   conversationId: message.conversation_id,
@@ -52,7 +53,8 @@ const toMessage = (message: {
   nonce: message.nonce,
   headerJson: message.header_json,
   keyVersion: message.key_version,
-  createdAt: message.created_at
+  createdAt: message.created_at,
+  deletedAt: message.deleted_at ?? null
 });
 
 const toEvent = (event: {

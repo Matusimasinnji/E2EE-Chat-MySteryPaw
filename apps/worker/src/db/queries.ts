@@ -976,6 +976,43 @@ export const updateConversationTimestamp = (
     .bind(updatedAt, conversationId)
     .run();
 
+export const selectMessageForConversationMember = (
+  db: D1Database,
+  messageId: string,
+  userId: string
+) =>
+  db
+    .prepare(
+      `SELECT messages.*
+      FROM messages
+      INNER JOIN conversation_members ON conversation_members.conversation_id = messages.conversation_id
+      INNER JOIN conversations ON conversations.id = messages.conversation_id
+      WHERE messages.id = ?
+        AND conversation_members.user_id = ?
+        AND conversation_members.removed_at IS NULL
+        AND conversations.deleted_at IS NULL
+      LIMIT 1`
+    )
+    .bind(messageId, userId)
+    .first<MessageRow>();
+
+export const recallMessage = (
+  db: D1Database,
+  messageId: string,
+  recalledAt: number
+) =>
+  db
+    .prepare(
+      `UPDATE messages
+      SET ciphertext = 'recalled',
+          nonce = 'recalled',
+          header_json = '{"kind":"message_recalled"}',
+          deleted_at = ?
+      WHERE id = ? AND deleted_at IS NULL`
+    )
+    .bind(recalledAt, messageId)
+    .run();
+
 export const listMessagesForConversation = (
   db: D1Database,
   conversationId: string,
@@ -990,7 +1027,6 @@ export const listMessagesForConversation = (
       WHERE messages.conversation_id = ?
         AND conversation_members.user_id = ?
         AND messages.created_at >= conversation_members.created_at
-        AND messages.deleted_at IS NULL
       ORDER BY messages.created_at ASC
       LIMIT ?`
     )
@@ -1012,7 +1048,6 @@ export const listSyncMessagesForUser = (
       WHERE conversation_members.user_id = ?
         AND conversation_members.removed_at IS NULL
         AND conversations.deleted_at IS NULL
-        AND messages.deleted_at IS NULL
         AND messages.created_at >= conversation_members.created_at
         AND messages.created_at > ?
       ORDER BY messages.created_at ASC

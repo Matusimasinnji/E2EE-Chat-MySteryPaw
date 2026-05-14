@@ -150,6 +150,7 @@ class SecureIdentityKeyStore implements IdentityKeyStore {
   static const createdAtKey = 'e2ee.identity.createdAt';
   static const _fingerprintKey = 'e2ee.identity.fingerprint';
   static const _serverDeviceIdKey = 'e2ee.identity.serverDeviceId';
+  static const _legacyMigratedKey = 'e2ee.identity.legacyMigrated';
 
   static const keyringIndexKey = 'e2ee.keyring.index';
   static const activeKeyIdKey = 'e2ee.keyring.activeKeyId';
@@ -262,7 +263,22 @@ class SecureIdentityKeyStore implements IdentityKeyStore {
     }
 
     for (final material in materials) {
-      await _writeEntry(material);
+      final importedServerDeviceId =
+          material.record.keyId == activeKeyId ? serverDeviceId : null;
+      await _writeEntry(
+        IdentityKeyMaterial(
+          record: IdentityKeyRecord(
+            keyId: material.record.keyId,
+            identityPublicKey: material.record.identityPublicKey,
+            encryptionPublicKey: material.record.encryptionPublicKey,
+            fingerprint: material.record.fingerprint,
+            createdAt: material.record.createdAt,
+            serverDeviceId: importedServerDeviceId,
+          ),
+          ed25519PrivateKey: material.ed25519PrivateKey,
+          x25519PrivateKey: material.x25519PrivateKey,
+        ),
+      );
     }
     await _writeIndex(materials.map((material) => material.record.keyId));
     await _storage.write(key: _getActiveKeyIdKey(), value: activeKeyId);
@@ -434,6 +450,9 @@ class SecureIdentityKeyStore implements IdentityKeyStore {
     if (existingIndex.isNotEmpty) {
       return;
     }
+    if (await _storage.read(key: _legacyMigratedKey) == 'true') {
+      return;
+    }
 
     final identityPublicKey = await _storage.read(key: ed25519PublicKeyKey);
     final encryptionPublicKey = await _storage.read(key: x25519PublicKeyKey);
@@ -472,6 +491,7 @@ class SecureIdentityKeyStore implements IdentityKeyStore {
     );
     await _writeIndex([keyId]);
     await _storage.write(key: _getActiveKeyIdKey(), value: keyId);
+    await _deleteLegacy();
   }
 
   Future<void> _deleteLegacy() async {
@@ -481,6 +501,8 @@ class SecureIdentityKeyStore implements IdentityKeyStore {
     await _storage.delete(key: x25519PublicKeyKey);
     await _storage.delete(key: createdAtKey);
     await _storage.delete(key: _fingerprintKey);
+    await _storage.delete(key: _serverDeviceIdKey);
+    await _storage.write(key: _legacyMigratedKey, value: 'true');
   }
 
   String _entryKey(String keyId, String suffix) {
@@ -508,11 +530,20 @@ class SecureIdentityKeyStore implements IdentityKeyStore {
     final encoded = publicKey.startsWith('ed25519:')
         ? publicKey.substring('ed25519:'.length)
         : publicKey;
-    final digest = sha256.convert(_base64UrlDecode(encoded)).bytes.take(12);
+    final publicKeyBytes = _decodePublicKeyBytes(encoded);
+    final digest = sha256.convert(publicKeyBytes).bytes.take(12);
     return digest
         .map((byte) => byte.toRadixString(16).padLeft(2, '0'))
         .join(':')
         .toUpperCase();
+  }
+
+  List<int> _decodePublicKeyBytes(String encoded) {
+    try {
+      return _base64UrlDecode(encoded);
+    } on FormatException {
+      return utf8.encode(encoded);
+    }
   }
 
   /// Detects if there are legacy (non-user-isolated) keys in storage
@@ -740,8 +771,25 @@ class IdentityKeyManager {
     if (!materials.any((material) => material.record.keyId == activeKeyId)) {
       throw StateError('Key backup active key is missing.');
     }
+    final sanitizedMaterials = materials
+        .map(
+          (material) => IdentityKeyMaterial(
+            record: IdentityKeyRecord(
+              keyId: material.record.keyId,
+              identityPublicKey: material.record.identityPublicKey,
+              encryptionPublicKey: material.record.encryptionPublicKey,
+              fingerprint: material.record.fingerprint,
+              createdAt: material.record.createdAt,
+              serverDeviceId:
+                  material.record.keyId == activeKeyId ? serverDeviceId : null,
+            ),
+            ed25519PrivateKey: material.ed25519PrivateKey,
+            x25519PrivateKey: material.x25519PrivateKey,
+          ),
+        )
+        .toList(growable: false);
     await _store.writeAll(
-      materials: materials,
+      materials: sanitizedMaterials,
       activeKeyId: activeKeyId,
       serverDeviceId: serverDeviceId,
     );

@@ -2,15 +2,19 @@ import { Hono } from "hono";
 import {
   conversationIdParamSchema,
   createMessageRequestSchema,
-  listMessagesQuerySchema
+  listMessagesQuerySchema,
+  messageIdParamSchema
 } from "@e2ee-chat/shared";
 import { DEFAULT_PAGE_SIZE } from "@e2ee-chat/config";
 import type { AppEnv } from "../env";
 import {
   insertMessage,
   listMessagesForConversation,
+  recallMessage,
+  selectConversationMember,
   selectConversationForUser,
   selectDeviceForUser,
+  selectMessageForConversationMember,
   selectTemporaryRoomByConversation,
   updateConversationTimestamp
 } from "../db/queries";
@@ -32,6 +36,7 @@ const toMessage = (message: {
   header_json: string;
   key_version: number | null;
   created_at: number;
+  deleted_at?: number | null;
 }) => ({
   id: message.id,
   conversationId: message.conversation_id,
@@ -42,7 +47,8 @@ const toMessage = (message: {
   nonce: message.nonce,
   headerJson: message.header_json,
   keyVersion: message.key_version,
-  createdAt: message.created_at
+  createdAt: message.created_at,
+  deletedAt: message.deleted_at ?? null
 });
 
 messagesRoutes.post("/", async (c) => {
@@ -135,5 +141,37 @@ messagesRoutes.get("/:conversationId", async (c) => {
 
   return ok(c, {
     messages: result.results.map(toMessage)
+  });
+});
+
+messagesRoutes.delete("/:messageId", async (c) => {
+  const params = messageIdParamSchema.safeParse(c.req.param());
+  if (!params.success) {
+    return fail(c, 422, "VALIDATION_ERROR", "Invalid message id.");
+  }
+
+  const user = c.get("user");
+  const message = await selectMessageForConversationMember(c.env.DB, params.data.messageId, user.id);
+  if (!message) {
+    return fail(c, 404, "MESSAGE_NOT_FOUND", "Message was not found.");
+  }
+  const actor = await selectConversationMember(c.env.DB, message.conversation_id, user.id);
+  const canModerate = actor?.role === "owner" || actor?.role === "admin";
+  if (message.sender_user_id !== user.id && !canModerate) {
+    return fail(c, 403, "MESSAGE_RECALL_FORBIDDEN", "Cannot recall this message.");
+  }
+
+  const recalledAt = nowUnixMs();
+  await recallMessage(c.env.DB, params.data.messageId, recalledAt);
+  await updateConversationTimestamp(c.env.DB, message.conversation_id, recalledAt);
+
+  return ok(c, {
+    message: toMessage({
+      ...message,
+      ciphertext: "recalled",
+      nonce: "recalled",
+      header_json: '{"kind":"message_recalled"}',
+      deleted_at: recalledAt
+    })
   });
 });

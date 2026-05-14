@@ -16,6 +16,12 @@ class ConversationLocalSettings {
       'conversation.$userId.$conversationId.remark';
   String _pinnedKey(String userId, String conversationId) =>
       'conversation.$userId.$conversationId.pinned';
+  String _alwaysDecryptKey(String userId, String conversationId) =>
+      'conversation.$userId.$conversationId.alwaysDecrypt';
+  String _savePeerPlaintextKey(String userId, String conversationId) =>
+      'conversation.$userId.$conversationId.savePeerPlaintext';
+  String _autoDownloadBytesKey(String userId) =>
+      'conversation.$userId.autoDownloadBytes';
 
   Future<String?> readRemark(String userId, String conversationId) {
     return _storage.read(key: _remarkKey(userId, conversationId));
@@ -46,5 +52,52 @@ class ConversationLocalSettings {
       return _storage.delete(key: key);
     }
     return _storage.write(key: key, value: '1');
+  }
+
+  Future<bool> alwaysDecryptOnOpen(String userId, String conversationId) async {
+    return await _storage.read(
+            key: _alwaysDecryptKey(userId, conversationId)) ==
+        '1';
+  }
+
+  Future<void> setAlwaysDecryptOnOpen(
+    String userId,
+    String conversationId,
+    bool enabled,
+  ) {
+    final key = _alwaysDecryptKey(userId, conversationId);
+    return enabled
+        ? _storage.write(key: key, value: '1')
+        : _storage.delete(key: key);
+  }
+
+  Future<bool> savePeerPlaintext(String userId, String conversationId) async {
+    return await _storage.read(
+            key: _savePeerPlaintextKey(userId, conversationId)) ==
+        '1';
+  }
+
+  Future<void> setSavePeerPlaintext(
+    String userId,
+    String conversationId,
+    bool enabled,
+  ) {
+    final key = _savePeerPlaintextKey(userId, conversationId);
+    return enabled
+        ? _storage.write(key: key, value: '1')
+        : _storage.delete(key: key);
+  }
+
+  Future<int> autoDownloadBytes(String userId) async {
+    return int.tryParse(
+            await _storage.read(key: _autoDownloadBytesKey(userId)) ?? '') ??
+        0;
+  }
+
+  Future<void> setAutoDownloadBytes(String userId, int bytes) {
+    return _storage.write(
+      key: _autoDownloadBytesKey(userId),
+      value: bytes.clamp(0, 50 * 1024 * 1024).toString(),
+    );
   }
 }
