@@ -16,7 +16,7 @@ final routerProvider = Provider<GoRouter>((ref) {
   final session = ref.watch(sessionControllerProvider);
 
   return GoRouter(
-    initialLocation: '/login',
+    initialLocation: session.isAuthenticated ? '/chats' : '/login',
     redirect: (context, state) {
       final location = state.uri.path;
       final isAuthRoute = location == '/login' || location == '/register';
@@ -72,6 +72,7 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/chats/:conversationId',
         builder: (context, state) => ConversationDetailPage(
           conversationId: state.pathParameters['conversationId']!,
+          focusMessageId: state.uri.queryParameters['messageId'],
         ),
       ),
       GoRoute(

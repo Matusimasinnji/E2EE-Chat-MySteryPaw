@@ -22,6 +22,8 @@ class ConversationCacheRepository {
   String _hiddenKey(String userId) => 'chatCache.$userId.hiddenConversations';
   String _plaintextKey(String userId, String conversationId) =>
       'chatCache.$userId.plaintext.$conversationId';
+  String _attachmentKey(String userId, String attachmentId) =>
+      'chatCache.$userId.attachment.$attachmentId';
 
   Future<List<ConversationSummary>> readConversations(String userId) async {
     final raw = await _storage.read(key: _conversationsKey(userId));
@@ -124,6 +126,30 @@ class ConversationCacheRepository {
     await _storage.write(
       key: _plaintextKey(userId, conversationId),
       value: jsonEncode(index),
+    );
+  }
+
+  Future<List<int>?> readAttachmentBytes(
+    String userId,
+    String attachmentId,
+  ) async {
+    final raw = await _storage.read(key: _attachmentKey(userId, attachmentId));
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      return base64Decode(raw);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> writeAttachmentBytes(
+    String userId,
+    String attachmentId,
+    List<int> bytes,
+  ) {
+    return _storage.write(
+      key: _attachmentKey(userId, attachmentId),
+      value: base64Encode(bytes),
     );
   }
 

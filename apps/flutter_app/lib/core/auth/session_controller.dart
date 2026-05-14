@@ -18,8 +18,15 @@ class SessionController extends StateNotifier<SessionState> {
   final Ref _ref;
 
   Future<void> setAuthenticated(SessionUser user) async {
-    await _ref.read(sessionStoreProvider).writeSessionMarker(user.id);
+    await _ref.read(sessionStoreProvider).writeCachedUser(user);
     state = SessionState(isAuthenticated: true, user: user);
+  }
+
+  Future<bool> restoreCachedUser() async {
+    final user = await _ref.read(sessionStoreProvider).readCachedUser();
+    if (user == null) return false;
+    state = SessionState(isAuthenticated: true, user: user);
+    return true;
   }
 
   Future<void> clear() async {

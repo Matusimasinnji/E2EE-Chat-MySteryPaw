@@ -11,7 +11,8 @@ class InMemoryLocalMessageStore implements LocalMessageStore {
   }
 
   @override
-  Future<List<LocalMessageRecord>> listByConversation(String conversationId) async {
+  Future<List<LocalMessageRecord>> listByConversation(
+      String conversationId) async {
     return _records
         .where((item) => item.conversationId == conversationId)
         .toList(growable: false);

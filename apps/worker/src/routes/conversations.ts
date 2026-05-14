@@ -216,6 +216,49 @@ conversationsRoutes.post("/", async (c) => {
   const kind = parsed.data.kind ?? (memberUserIds.length > 2 ? "group" : "direct");
   const initialKeyVersion = kind === "group" ? (parsed.data.initialKeyVersion ?? 1) : null;
 
+  if (kind === "direct" && memberUserIds.length === 2) {
+    const peerUserId = memberUserIds.find((memberUserId) => memberUserId !== user.id);
+    if (peerUserId) {
+      const existingDirect = await c.env.DB.prepare(
+        `SELECT conversations.*
+           FROM conversations
+           JOIN conversation_members AS self_member
+             ON self_member.conversation_id = conversations.id
+            AND self_member.user_id = ?
+            AND self_member.removed_at IS NULL
+           JOIN conversation_members AS peer_member
+             ON peer_member.conversation_id = conversations.id
+            AND peer_member.user_id = ?
+            AND peer_member.removed_at IS NULL
+          WHERE conversations.kind = 'direct'
+            AND conversations.deleted_at IS NULL
+            AND (
+              SELECT COUNT(*)
+                FROM conversation_members AS count_member
+               WHERE count_member.conversation_id = conversations.id
+                 AND count_member.removed_at IS NULL
+            ) = 2
+          ORDER BY conversations.updated_at DESC
+          LIMIT 1`
+      )
+        .bind(user.id, peerUserId)
+        .first<{
+          id: string;
+          title: string | null;
+          avatar_url: string | null;
+          kind: string;
+          current_key_version: number | null;
+          created_by_user_id: string;
+          created_at: number;
+          updated_at: number;
+        }>();
+
+      if (existingDirect) {
+        return ok(c, { conversation: toConversation(existingDirect) });
+      }
+    }
+  }
+
   await insertConversation(c.env.DB, {
     id: conversationId,
     title: parsed.data.title ?? null,
@@ -602,12 +645,18 @@ conversationsRoutes.delete("/:conversationId", async (c) => {
 
   const user = c.get("user");
   const actor = await selectConversationMember(c.env.DB, params.data.conversationId, user.id);
-  if (actor?.role !== "owner") {
+  const conversation = await selectConversationForUser(
+    c.env.DB,
+    params.data.conversationId,
+    user.id
+  );
+  const canDelete = conversation?.kind === "direct" || actor?.role === "owner";
+  if (!canDelete) {
     return fail(
       c,
       403,
       "CONVERSATION_ACCESS_DENIED",
-      "Only the owner can dissolve a conversation."
+      "Only direct chat members or the group owner can delete a conversation."
     );
   }
 

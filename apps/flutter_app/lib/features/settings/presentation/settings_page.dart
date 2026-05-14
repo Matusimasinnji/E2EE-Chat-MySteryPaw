@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:dio/dio.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart';
@@ -21,6 +23,7 @@ class SettingsPage extends ConsumerWidget {
   Future<void> _checkForUpdates(BuildContext context, WidgetRef ref) async {
     var latestVersion = appVersion;
     var downloadUrl = UpdateConfig.apkDownloadUrl;
+    var fileName = _fileNameFromUrl(downloadUrl);
     var notes = '';
     try {
       if (UpdateConfig.manifestUrl.isNotEmpty) {
@@ -34,6 +37,8 @@ class SettingsPage extends ConsumerWidget {
           downloadUrl = data['apkUrl']?.toString() ??
               data['downloadUrl']?.toString() ??
               downloadUrl;
+          fileName =
+              data['fileName']?.toString() ?? _fileNameFromUrl(downloadUrl);
           notes = data['notes']?.toString() ?? '';
         }
       }
@@ -47,34 +52,117 @@ class SettingsPage extends ConsumerWidget {
     }
 
     if (!context.mounted) return;
-    await showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('检查更新'),
-        content: SelectableText(
-          [
-            '当前版本：$appVersion',
-            '最新版本：$latestVersion',
-            if (notes.isNotEmpty) '更新说明：$notes',
-            'APK 下载地址：$downloadUrl',
-          ].join('\n'),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('关闭'),
+    final comparisonSource =
+        _versionParts(fileName).isNotEmpty ? fileName : latestVersion;
+    if (_compareVersionLike(comparisonSource, appVersion) <= 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('当前已经是最新版本')),
+      );
+      return;
+    }
+
+    final shouldDownload = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('发现新版本'),
+            content: SelectableText(
+              [
+                '当前版本：$appVersion',
+                '最新版本：$latestVersion',
+                if (fileName.isNotEmpty) 'APK 文件：$fileName',
+                if (notes.isNotEmpty) '更新说明：$notes',
+                'APK 下载地址：$downloadUrl',
+              ].join('\n'),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(false),
+                child: const Text('暂不下载'),
+              ),
+              FilledButton.icon(
+                onPressed: () => Navigator.of(context).pop(true),
+                icon: const Icon(Icons.download),
+                label: const Text('下载更新'),
+              ),
+            ],
           ),
-          FilledButton.icon(
-            onPressed: () async {
-              await Clipboard.setData(ClipboardData(text: downloadUrl));
-              if (context.mounted) Navigator.of(context).pop();
-            },
-            icon: const Icon(Icons.copy),
-            label: const Text('复制地址'),
-          ),
-        ],
-      ),
-    );
+        ) ??
+        false;
+
+    if (shouldDownload && context.mounted) {
+      await _downloadUpdateApk(context, ref, downloadUrl, fileName);
+    }
+  }
+
+  Future<void> _downloadUpdateApk(
+    BuildContext context,
+    WidgetRef ref,
+    String downloadUrl,
+    String fileName,
+  ) async {
+    final apkName = fileName.trim().isEmpty ? 'nikua-update.apk' : fileName;
+    try {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('正在下载更新 APK')),
+      );
+      final response = await ref.read(dioProvider).get<List<int>>(
+            downloadUrl,
+            options: Options(responseType: ResponseType.bytes),
+          );
+      final data = response.data;
+      if (data == null || data.isEmpty) {
+        throw const FormatException('Empty APK response.');
+      }
+      final savedPath = await FilePicker.platform.saveFile(
+        dialogTitle: '保存更新 APK',
+        fileName: apkName,
+        bytes: Uint8List.fromList(data),
+      );
+      if (!context.mounted) return;
+      if (savedPath == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('已取消保存更新 APK')),
+        );
+        return;
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('更新 APK 已保存，请从系统文件管理器安装')),
+      );
+    } catch (_) {
+      if (!context.mounted) return;
+      await Clipboard.setData(ClipboardData(text: downloadUrl));
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('下载失败，已复制 APK 地址')),
+      );
+    }
+  }
+
+  String _fileNameFromUrl(String url) {
+    final parsed = Uri.tryParse(url);
+    if (parsed == null || parsed.pathSegments.isEmpty) return '';
+    return Uri.decodeComponent(parsed.pathSegments.last);
+  }
+
+  int _compareVersionLike(String latest, String current) {
+    final latestParts = _versionParts(latest);
+    final currentParts = _versionParts(current);
+    final maxLength = latestParts.length > currentParts.length
+        ? latestParts.length
+        : currentParts.length;
+    for (var index = 0; index < maxLength; index++) {
+      final left = index < latestParts.length ? latestParts[index] : 0;
+      final right = index < currentParts.length ? currentParts[index] : 0;
+      if (left != right) return left.compareTo(right);
+    }
+    return 0;
+  }
+
+  List<int> _versionParts(String value) {
+    return RegExp(r'\d+')
+        .allMatches(value)
+        .map((match) => int.tryParse(match.group(0) ?? '') ?? 0)
+        .toList(growable: false);
   }
 
   Future<void> _logout(BuildContext context, WidgetRef ref) async {

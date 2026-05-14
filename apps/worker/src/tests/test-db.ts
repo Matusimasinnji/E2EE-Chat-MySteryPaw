@@ -146,6 +146,27 @@ class TestStatement {
       ) ?? null) as T | null;
     }
 
+    if (sql.includes("JOIN conversation_members AS self_member")) {
+      const userId = asString(this.values[0]);
+      const peerUserId = asString(this.values[1]);
+      const row = this.db.conversations
+        .filter(
+          (conversation) => conversation.kind === "direct" && conversation.deleted_at === null
+        )
+        .filter((conversation) => {
+          const activeMembers = this.db.conversationMembers.filter(
+            (member) => member.conversation_id === conversation.id && member.removed_at === null
+          );
+          return (
+            activeMembers.length === 2 &&
+            activeMembers.some((member) => member.user_id === userId) &&
+            activeMembers.some((member) => member.user_id === peerUserId)
+          );
+        })
+        .sort((a, b) => b.updated_at - a.updated_at)[0];
+      return (row ?? null) as T | null;
+    }
+
     if (sql.includes("SELECT conversations.*")) {
       const conversationId = asString(this.values[0]);
       const userId = asString(this.values[1]);
@@ -274,8 +295,12 @@ class TestStatement {
 
     if (sql.includes("SELECT conversations.*") && sql.includes("conversations.updated_at >")) {
       const userId = asString(this.values[0]);
-      const since = asNumber(this.values[1]);
-      const limit = asNumber(this.values[2]);
+      const since = sql.includes("messages.deleted_at")
+        ? asNumber(this.values[2])
+        : asNumber(this.values[1]);
+      const limit = sql.includes("messages.deleted_at")
+        ? asNumber(this.values[3])
+        : asNumber(this.values[2]);
       const rows = this.db.conversationMembers
         .filter((member) => member.user_id === userId && member.removed_at === null)
         .flatMap((member) => {
@@ -283,7 +308,12 @@ class TestStatement {
             (item) =>
               item.id === member.conversation_id &&
               item.deleted_at === null &&
-              item.updated_at > since
+              item.updated_at > since &&
+              (item.kind !== "direct" ||
+                item.created_by_user_id === userId ||
+                this.db.messages.some(
+                  (message) => message.conversation_id === item.id && message.deleted_at === null
+                ))
           );
           return conversation ? [conversation] : [];
         })

@@ -29,13 +29,15 @@ class CryptoAdapter {
     required Uint8List plaintext,
     required String conversationId,
   }) {
-    throw UnimplementedError('E2EE attachment encryption is not implemented yet.');
+    throw UnimplementedError(
+        'E2EE attachment encryption is not implemented yet.');
   }
 
   Future<Uint8List> decryptAttachment({
     required EncryptedAttachment encryptedAttachment,
     required String conversationId,
   }) {
-    throw UnimplementedError('E2EE attachment decryption is not implemented yet.');
+    throw UnimplementedError(
+        'E2EE attachment decryption is not implemented yet.');
   }
 }

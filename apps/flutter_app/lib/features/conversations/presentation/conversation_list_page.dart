@@ -286,15 +286,31 @@ class _ConversationListPageState extends ConsumerState<ConversationListPage> {
                         separatorBuilder: (_, __) => const Divider(height: 1),
                         itemBuilder: (context, index) {
                           final item = results[index].item;
-                          return ListTile(
-                            leading: Icon(item.kind == 'group'
-                                ? Icons.groups_outlined
-                                : Icons.lock_outline),
-                            title: Text(item.title ?? item.id),
-                            subtitle: Text(item.kind),
-                            onTap: () {
-                              Navigator.of(context).pop();
-                              context.push('/chats/${item.id}');
+                          return FutureBuilder<String?>(
+                            future: _firstMatchingPlaintextMessageId(
+                              ref,
+                              currentUserId,
+                              item.id,
+                              _searchController.text,
+                            ),
+                            builder: (context, messageSnapshot) {
+                              final matchedMessageId = messageSnapshot.data;
+                              return ListTile(
+                                leading: Icon(item.kind == 'group'
+                                    ? Icons.groups_outlined
+                                    : Icons.lock_outline),
+                                title: Text(item.title ?? item.id),
+                                subtitle: Text(matchedMessageId == null
+                                    ? item.kind
+                                    : '匹配到本地聊天记录'),
+                                onTap: () {
+                                  Navigator.of(context).pop();
+                                  final query = matchedMessageId == null
+                                      ? ''
+                                      : '?messageId=${Uri.encodeComponent(matchedMessageId)}';
+                                  context.push('/chats/${item.id}$query');
+                                },
+                              );
                             },
                           );
                         },
@@ -308,6 +324,26 @@ class _ConversationListPageState extends ConsumerState<ConversationListPage> {
         ),
       ),
     );
+  }
+
+  Future<String?> _firstMatchingPlaintextMessageId(
+    WidgetRef ref,
+    String? currentUserId,
+    String conversationId,
+    String query,
+  ) async {
+    final userId = currentUserId;
+    final keyword = query.trim().toLowerCase();
+    if (userId == null || keyword.isEmpty) return null;
+    final plaintext = await ref
+        .read(conversationCacheRepositoryProvider)
+        .readPlaintextIndex(userId, conversationId);
+    for (final entry in plaintext.entries) {
+      if (entry.value.toLowerCase().contains(keyword)) {
+        return entry.key;
+      }
+    }
+    return null;
   }
 
   Future<void> _refresh(WidgetRef ref) async {
@@ -512,24 +548,53 @@ class _ConversationTile extends ConsumerWidget {
   final bool selected;
   final ValueChanged<bool?> onSelected;
 
+  Future<String> _resolveTitle(WidgetRef ref) async {
+    final userId = currentUserId;
+    if (userId != null) {
+      final remark = await ref
+          .read(conversationLocalSettingsProvider)
+          .readRemark(userId, item.id);
+      final trimmedRemark = remark?.trim();
+      if (trimmedRemark != null && trimmedRemark.isNotEmpty) {
+        return trimmedRemark;
+      }
+    }
+
+    if (item.kind == 'direct' && userId != null) {
+      try {
+        final members =
+            await ref.read(conversationRepositoryProvider).listMemberKeys(
+                  item.id,
+                );
+        for (final member in members) {
+          final displayName = member.displayName.trim();
+          if (member.userId != userId && displayName.isNotEmpty) {
+            return displayName;
+          }
+        }
+      } catch (_) {
+        // Offline mode falls back to the cached server title.
+      }
+    }
+
+    return switch (item.kind) {
+      'group' => item.title ?? 'Group chat',
+      'temporary' => item.title ?? 'Temporary room',
+      _ => item.title ?? 'Encrypted chat',
+    };
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final remarkFuture = currentUserId == null
-        ? Future<String?>.value()
-        : ref
-            .read(conversationLocalSettingsProvider)
-            .readRemark(currentUserId!, item.id);
-
-    return FutureBuilder<String?>(
-      future: remarkFuture,
+    return FutureBuilder<String>(
+      future: _resolveTitle(ref),
       builder: (context, snapshot) {
-        final remark = snapshot.data?.trim();
-        final fallbackTitle = switch (item.kind) {
-          'group' => item.title ?? 'Group chat',
-          'temporary' => item.title ?? 'Temporary room',
-          _ => item.title ?? 'Encrypted chat',
-        };
-        final title = remark == null || remark.isEmpty ? fallbackTitle : remark;
+        final title = snapshot.data ??
+            switch (item.kind) {
+              'group' => item.title ?? 'Group chat',
+              'temporary' => item.title ?? 'Temporary room',
+              _ => item.title ?? 'Encrypted chat',
+            };
         final icon = switch (item.kind) {
           'group' => Icons.groups_outlined,
           'temporary' => Icons.timer_outlined,
@@ -792,6 +857,12 @@ class _NewConversationSheetState extends ConsumerState<_NewConversationSheet> {
       final conversation = await ref
           .read(conversationRepositoryProvider)
           .createOneToOneConversation(user);
+      final currentUserId = ref.read(sessionControllerProvider).user?.id;
+      if (currentUserId != null) {
+        await ref
+            .read(conversationLocalSettingsProvider)
+            .writeRemark(currentUserId, conversation.id, user.displayName);
+      }
       if (mounted) {
         Navigator.of(context).pop(conversation);
       }

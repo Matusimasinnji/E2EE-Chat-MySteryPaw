@@ -11,6 +11,7 @@ import '../../../core/auth/session_controller.dart';
 import '../../../core/errors/app_error.dart';
 import '../../../security/message_crypto.dart';
 import '../../conversations/data/conversation_dtos.dart';
+import '../../conversations/data/conversation_local_settings.dart';
 import '../../conversations/data/conversation_repository.dart';
 import '../../keys/data/device_key_repository.dart';
 import '../../keys/presentation/key_backup_helpers.dart';
@@ -141,6 +142,9 @@ class ContactsPage extends ConsumerWidget {
       await ref
           .read(contactRepositoryProvider)
           .attachConversation(currentUserId, contact.id, conversation.id);
+      await ref
+          .read(conversationLocalSettingsProvider)
+          .writeRemark(currentUserId, conversation.id, contact.title);
       ref.invalidate(contactsProvider);
     }
     if (context.mounted) {

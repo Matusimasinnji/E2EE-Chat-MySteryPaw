@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../features/conversations/data/conversation_dtos.dart';
 import '../../features/conversations/data/conversation_repository.dart';
 import '../auth/session_controller.dart';
+import '../notifications/local_notification_service.dart';
 import 'sync_settings.dart';
 import 'sync_state.dart';
 
@@ -33,6 +34,8 @@ final messageSyncControllerProvider =
     saveSettings: (settings) =>
         ref.read(syncSettingsRepositoryProvider).save(settings),
     isAuthenticated: () => ref.read(sessionControllerProvider).isAuthenticated,
+    notifyNewMessages: (count) =>
+        ref.read(localNotificationServiceProvider).showNewMessages(count),
   );
   return controller;
 });
@@ -44,11 +47,13 @@ class MessageSyncController extends StateNotifier<SyncState>
     required Future<SyncSettings> Function() loadSettings,
     required Future<void> Function(SyncSettings settings) saveSettings,
     required AuthenticatedReader isAuthenticated,
+    Future<void> Function(int count)? notifyNewMessages,
     bool observeLifecycle = true,
   })  : _syncRequest = syncRequest,
         _loadSettings = loadSettings,
         _saveSettings = saveSettings,
         _isAuthenticated = isAuthenticated,
+        _notifyNewMessages = notifyNewMessages,
         _observesLifecycle = observeLifecycle,
         super(const SyncState.initial()) {
     if (observeLifecycle) {
@@ -60,6 +65,7 @@ class MessageSyncController extends StateNotifier<SyncState>
   final Future<SyncSettings> Function() _loadSettings;
   final Future<void> Function(SyncSettings settings) _saveSettings;
   final AuthenticatedReader _isAuthenticated;
+  final Future<void> Function(int count)? _notifyNewMessages;
   final bool _observesLifecycle;
 
   Timer? _timer;
@@ -147,6 +153,9 @@ class MessageSyncController extends StateNotifier<SyncState>
       if (!_isAuthenticated() || _disposed) {
         return;
       }
+      if (!_foreground && payload.messages.isNotEmpty) {
+        unawaited(_notifyNewMessages?.call(payload.messages.length));
+      }
       state = state.copyWith(
         isSyncing: false,
         lastSyncedAt: DateTime.now(),
@@ -169,11 +178,13 @@ class MessageSyncController extends StateNotifier<SyncState>
     _timer?.cancel();
     _timer = null;
     final interval = state.interval;
-    if (!state.isRunning || !_foreground || interval == null) {
+    if (!state.isRunning || interval == null) {
       return;
     }
 
-    _timer = Timer.periodic(interval, (_) {
+    final effectiveInterval =
+        _foreground ? interval : const Duration(seconds: 3);
+    _timer = Timer.periodic(effectiveInterval, (_) {
       if (!_isAuthenticated()) {
         stop();
         return;

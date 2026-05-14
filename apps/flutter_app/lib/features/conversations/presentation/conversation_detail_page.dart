@@ -1,9 +1,9 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 
@@ -84,9 +84,14 @@ bool canSendEncryptedMessage({
 }
 
 class ConversationDetailPage extends ConsumerStatefulWidget {
-  const ConversationDetailPage({required this.conversationId, super.key});
+  const ConversationDetailPage({
+    required this.conversationId,
+    this.focusMessageId,
+    super.key,
+  });
 
   final String conversationId;
+  final String? focusMessageId;
 
   @override
   ConsumerState<ConversationDetailPage> createState() =>
@@ -99,6 +104,7 @@ class _ConversationDetailPageState
   final _scrollController = ScrollController();
   Timer? _detailRefreshTimer;
   bool _sending = false;
+  bool _didScrollToInitialMessage = false;
   final List<_PendingOutgoingMessage> _pendingOutgoing = [];
   _ReplyDraft? _replyDraft;
 
@@ -135,6 +141,25 @@ class _ConversationDetailPageState
       _scrollController.animateTo(
         _scrollController.position.maxScrollExtent,
         duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOut,
+      );
+    });
+  }
+
+  void _scrollToMessage(List<CiphertextMessage> messages) {
+    final messageId = widget.focusMessageId;
+    if (messageId == null || _didScrollToInitialMessage) return;
+    final index = messages.indexWhere((message) => message.id == messageId);
+    if (index < 0 || !_scrollController.hasClients) return;
+    _didScrollToInitialMessage = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scrollController.hasClients) return;
+      _scrollController.animateTo(
+        (index * 96.0).clamp(
+          0,
+          _scrollController.position.maxScrollExtent,
+        ),
+        duration: const Duration(milliseconds: 220),
         curve: Curves.easeOut,
       );
     });
@@ -763,44 +788,33 @@ class _ConversationDetailPageState
       context: context,
       showDragHandle: true,
       builder: (context) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Wrap(
-            spacing: 12,
-            runSpacing: 12,
-            children: List.generate(
-              6,
-              (index) => InkWell(
-                borderRadius: BorderRadius.circular(12),
-                onTap: () {
-                  Navigator.of(context).pop();
-                  unawaited(_sendBuiltInSticker(
-                    senderUserId: senderUserId,
-                    senderDeviceId: senderDeviceId,
-                    conversation: conversation,
-                    isGroup: isGroup,
-                    isTemporary: isTemporary,
-                    recipientDevice: recipientDevice,
-                    recipientUserId: recipientUserId,
-                  ));
-                },
-                child: Padding(
-                  padding: const EdgeInsets.all(8),
-                  child: Image.asset(
-                    'assets/stickers/sticker_paw.png',
-                    width: 72,
-                    height: 72,
-                  ),
-                ),
-              ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.add_photo_alternate_outlined),
+              title: const Text('选择本地表情包图片'),
+              subtitle: const Text('发送前只保存在本机，点击后才作为加密附件上传'),
+              onTap: () {
+                Navigator.of(context).pop();
+                unawaited(_pickAndSendSticker(
+                  senderUserId: senderUserId,
+                  senderDeviceId: senderDeviceId,
+                  conversation: conversation,
+                  isGroup: isGroup,
+                  isTemporary: isTemporary,
+                  recipientDevice: recipientDevice,
+                  recipientUserId: recipientUserId,
+                ));
+              },
             ),
-          ),
+          ],
         ),
       ),
     );
   }
 
-  Future<void> _sendBuiltInSticker({
+  Future<void> _pickAndSendSticker({
     required String senderUserId,
     required String senderDeviceId,
     required ConversationSummary? conversation,
@@ -809,13 +823,21 @@ class _ConversationDetailPageState
     DevicePublicKeys? recipientDevice,
     String? recipientUserId,
   }) async {
-    final data = await rootBundle.load('assets/stickers/sticker_paw.png');
+    final picked = await FilePicker.platform.pickFiles(
+      type: FileType.image,
+      withData: true,
+    );
+    final file = picked?.files.single;
+    final bytes = file?.bytes;
+    if (file == null || bytes == null) return;
+    final size = await _decodeImageSize(bytes);
     await _sendAttachment(
       kind: AttachmentKind.sticker,
-      bytes: data.buffer.asUint8List(),
-      mimeType: 'image/png',
-      width: 256,
-      height: 256,
+      bytes: bytes,
+      mimeType: _mimeFromName(file.name, fallback: 'image/png'),
+      fileName: file.name,
+      width: size?.width,
+      height: size?.height,
       pendingText: '表情包发送中...',
       senderUserId: senderUserId,
       senderDeviceId: senderDeviceId,
@@ -1099,6 +1121,45 @@ class _ConversationDetailPageState
     }
   }
 
+  Future<void> _deleteServerConversation(
+    ConversationSummary conversation,
+    String currentUserId,
+  ) async {
+    final confirmed = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('删除服务器聊天记录'),
+            content: const Text('将删除服务端保存的加密聊天记录，并同步为该聊天已删除。此操作不能恢复。'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(false),
+                child: const Text('取消'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.of(context).pop(true),
+                child: const Text('删除'),
+              ),
+            ],
+          ),
+        ) ??
+        false;
+    if (!confirmed) return;
+    try {
+      await ref
+          .read(conversationRepositoryProvider)
+          .dissolveConversation(conversation.id);
+      await ref
+          .read(conversationCacheRepositoryProvider)
+          .hideConversation(currentUserId, conversation.id);
+      if (mounted) context.go('/chats');
+    } on AppError catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.message)));
+      }
+    }
+  }
+
   Future<void> _deleteLocalChat(String currentUserId) async {
     await ref
         .read(conversationCacheRepositoryProvider)
@@ -1278,6 +1339,18 @@ class _ConversationDetailPageState
                     unawaited(_deleteLocalChat(currentUserId));
                   },
                 ),
+                if (conversation != null)
+                  ListTile(
+                    leading: const Icon(Icons.cloud_off_outlined),
+                    title: const Text('删除服务器加密聊天记录'),
+                    subtitle: const Text('一对一聊天成员或群主可删除服务端会话'),
+                    onTap: () {
+                      Navigator.of(context).pop();
+                      unawaited(
+                        _deleteServerConversation(conversation, currentUserId),
+                      );
+                    },
+                  ),
                 if (!isGroup)
                   ListTile(
                     leading: Icon(
@@ -1701,7 +1774,12 @@ class _ConversationDetailPageState
               loading: () => const Center(child: CircularProgressIndicator()),
               error: (error, _) => Center(child: Text(error.toString())),
               data: (items) {
-                _scrollToLatest();
+                if (widget.focusMessageId == null ||
+                    _didScrollToInitialMessage) {
+                  _scrollToLatest();
+                } else {
+                  _scrollToMessage(items);
+                }
                 if (items.isEmpty && _pendingOutgoing.isEmpty) {
                   return RefreshIndicator(
                     onRefresh: () async {

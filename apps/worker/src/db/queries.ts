@@ -912,10 +912,21 @@ export const listConversationsForUser = (db: D1Database, userId: string, limit: 
       WHERE conversation_members.user_id = ?
         AND conversation_members.removed_at IS NULL
         AND conversations.deleted_at IS NULL
+        AND (
+          conversations.kind != 'direct'
+          OR conversations.created_by_user_id = ?
+          OR EXISTS (
+            SELECT 1
+            FROM messages
+            WHERE messages.conversation_id = conversations.id
+              AND messages.deleted_at IS NULL
+            LIMIT 1
+          )
+        )
       ORDER BY conversations.updated_at DESC
       LIMIT ?`
     )
-    .bind(userId, limit)
+    .bind(userId, userId, limit)
     .all<ConversationRow>();
 
 export const listSyncConversationsForUser = (
@@ -932,11 +943,22 @@ export const listSyncConversationsForUser = (
       WHERE conversation_members.user_id = ?
         AND conversation_members.removed_at IS NULL
         AND conversations.deleted_at IS NULL
+        AND (
+          conversations.kind != 'direct'
+          OR conversations.created_by_user_id = ?
+          OR EXISTS (
+            SELECT 1
+            FROM messages
+            WHERE messages.conversation_id = conversations.id
+              AND messages.deleted_at IS NULL
+            LIMIT 1
+          )
+        )
         AND conversations.updated_at > ?
       ORDER BY conversations.updated_at DESC
       LIMIT ?`
     )
-    .bind(userId, since, limit)
+    .bind(userId, userId, since, limit)
     .all<ConversationRow>();
 
 export const insertMessage = (db: D1Database, message: MessageRow) =>
@@ -996,11 +1018,7 @@ export const selectMessageForConversationMember = (
     .bind(messageId, userId)
     .first<MessageRow>();
 
-export const recallMessage = (
-  db: D1Database,
-  messageId: string,
-  recalledAt: number
-) =>
+export const recallMessage = (db: D1Database, messageId: string, recalledAt: number) =>
   db
     .prepare(
       `UPDATE messages

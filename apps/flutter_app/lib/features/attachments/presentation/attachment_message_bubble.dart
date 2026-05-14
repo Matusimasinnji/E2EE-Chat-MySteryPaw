@@ -8,6 +8,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../../../core/auth/session_controller.dart';
 import '../../conversations/data/conversation_dtos.dart';
+import '../../conversations/data/conversation_cache_repository.dart';
 import '../../conversations/data/conversation_local_settings.dart';
 import '../data/attachment_crypto.dart';
 import '../data/attachment_dtos.dart';
@@ -66,6 +67,16 @@ class _AttachmentMessageBubbleState
   }
 
   Future<Uint8List> _loadBytes() async {
+    final userId = ref.read(sessionControllerProvider).user?.id;
+    if (userId != null) {
+      final cached = await ref
+          .read(conversationCacheRepositoryProvider)
+          .readAttachmentBytes(userId, widget.payload.attachmentId);
+      if (cached != null) {
+        return Uint8List.fromList(cached);
+      }
+    }
+
     final repository = ref.read(attachmentRepositoryProvider);
     final downloadUrl = await repository.getDownloadUrl(
       attachmentId: widget.payload.attachmentId,
@@ -73,7 +84,7 @@ class _AttachmentMessageBubbleState
     final encryptedBytes = await repository.downloadEncryptedBytes(
       downloadUrl: downloadUrl,
     );
-    return decryptAttachment(
+    final bytes = await decryptAttachment(
       EncryptedAttachmentPayload(
         ciphertext: encryptedBytes,
         fileKey: widget.payload.fileKey,
@@ -82,6 +93,12 @@ class _AttachmentMessageBubbleState
         originalSize: widget.payload.originalSize,
       ),
     );
+    if (userId != null) {
+      await ref
+          .read(conversationCacheRepositoryProvider)
+          .writeAttachmentBytes(userId, widget.payload.attachmentId, bytes);
+    }
+    return bytes;
   }
 
   @override
