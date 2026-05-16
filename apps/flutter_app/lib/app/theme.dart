@@ -1,25 +1,82 @@
 import 'package:flutter/material.dart';
+// google_fonts removed for compatibility with current build environment.
 
 ThemeData buildAppTheme() {
-  final colorScheme = ColorScheme.fromSeed(
-    seedColor: const Color(0xFF1F6FEB),
-    brightness: Brightness.light,
+  // Design tokens derived from provided HTML CSS variables
+  const primary = Color(0xFF545F72);
+  const primaryContainer = Color(0xFFD8E3FA);
+  const onPrimary = Color(0xFFF6F7FF);
+  const surface = Color(0xFFF5FAFF);
+  const surfaceLow = Color(0xFFECF5FC);
+  const surfaceCard = Color(0xFFFFFFFF);
+  const onSurface = Color(0xFF23353F);
+  // keep tokens minimal to avoid unused warnings
+  const secondary = Color(0xFF516075);
+  const outline = Color(0xFFA2B4C1);
+  const error = Color(0xFFBA1A1A);
+
+  final colorScheme = ColorScheme.fromSeed(seedColor: primary, brightness: Brightness.light).copyWith(
+    primary: primary,
+    onPrimary: onPrimary,
+    secondary: secondary,
+    surface: surface,
+    background: surface,
+    onSurface: onSurface,
+    error: error,
+    primaryContainer: primaryContainer,
   );
+
+  final baseTextTheme = ThemeData.light().textTheme;
+  final textTheme = baseTextTheme.apply(
+    bodyColor: onSurface,
+    displayColor: onSurface,
+  );
+  final bodyTextStyle = textTheme.bodyMedium ?? const TextStyle();
 
   return ThemeData(
     useMaterial3: true,
     colorScheme: colorScheme,
-    scaffoldBackgroundColor: const Color(0xFFFBFBFD),
-    inputDecorationTheme: const InputDecorationTheme(
-      border: OutlineInputBorder(),
-    ),
-    cardTheme: const CardThemeData(
+    scaffoldBackgroundColor: surface,
+    textTheme: textTheme.copyWith(bodyMedium: bodyTextStyle, bodyLarge: bodyTextStyle),
+    appBarTheme: AppBarTheme(backgroundColor: Colors.transparent, elevation: 0, iconTheme: IconThemeData(color: onSurface)),
+    cardTheme: CardThemeData(
+      color: surfaceCard,
       elevation: 0,
-      margin: EdgeInsets.zero,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.all(Radius.circular(8)),
-        side: BorderSide(color: Color(0xFFE5E7EB)),
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: outline.withOpacity(0.18)),
+      ),
+      margin: EdgeInsets.zero,
+    ),
+    elevatedButtonTheme: ElevatedButtonThemeData(
+      style: ElevatedButton.styleFrom(
+        backgroundColor: primary,
+        foregroundColor: onPrimary,
+        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 20),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        textStyle: const TextStyle(fontWeight: FontWeight.w700, fontFamily: 'Manrope'),
       ),
     ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: OutlinedButton.styleFrom(
+        foregroundColor: secondary,
+        side: BorderSide(color: outline.withOpacity(0.8)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
+        textStyle: const TextStyle(fontWeight: FontWeight.w600, fontFamily: 'Manrope'),
+      ),
+    ),
+    textButtonTheme: TextButtonThemeData(
+      style: TextButton.styleFrom(foregroundColor: primary, textStyle: const TextStyle(fontWeight: FontWeight.w700, fontFamily: 'Manrope')),
+    ),
+    inputDecorationTheme: InputDecorationTheme(
+      filled: true,
+      fillColor: surfaceLow,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: outline.withOpacity(0.6))),
+      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: outline.withOpacity(0.6))),
+      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: primary, width: 1.5)),
+    ),
+    dialogTheme: DialogThemeData(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
   );
 }

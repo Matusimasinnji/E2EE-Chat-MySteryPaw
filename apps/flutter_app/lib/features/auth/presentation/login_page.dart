@@ -4,6 +4,9 @@ import 'package:go_router/go_router.dart';
 
 import '../../../config/api_settings_dialog.dart';
 import '../../../core/auth/session_controller.dart';
+import '../../../shared/widgets/primary_button.dart';
+import '../../../shared/widgets/page_header.dart';
+import '../../../shared/widgets/app_card.dart';
 import '../../../core/errors/app_error.dart';
 import '../data/auth_dtos.dart';
 import '../data/auth_repository.dart';
@@ -105,65 +108,71 @@ class _LoginPageState extends ConsumerState<LoginPage> {
           ),
         ],
       ),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 420),
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Form(
-              key: _formKey,
+      body: SingleChildScrollView(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 720),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 36),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(
-                    '匿爪',
-                    style: Theme.of(context).textTheme.headlineMedium,
+                  const PageHeader(
+                    sectionLabel: null,
+                    title: '匿爪',
+                    // subtitle intentionally omitted to match compact login header
                   ),
                   const SizedBox(height: 24),
-                  TextFormField(
-                    controller: _emailController,
-                    keyboardType: TextInputType.emailAddress,
-                    decoration: const InputDecoration(labelText: 'Email'),
-                    validator: (value) => value == null || value.trim().isEmpty
-                        ? '请输入 email'
-                        : null,
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: _passwordController,
-                    obscureText: true,
-                    decoration: const InputDecoration(labelText: 'Password'),
-                    validator: (value) =>
-                        value == null || value.length < 8 ? '密码至少 8 位' : null,
-                  ),
-                  if (_error != null) ...[
-                    const SizedBox(height: 12),
-                    Text(
-                      _error!,
-                      style:
-                          TextStyle(color: Theme.of(context).colorScheme.error),
+
+                  AppCard(
+                    padding: const EdgeInsets.all(20),
+                    child: Form(
+                      key: _formKey,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          TextFormField(
+                            controller: _emailController,
+                            keyboardType: TextInputType.emailAddress,
+                            decoration: const InputDecoration(labelText: 'Email'),
+                            validator: (value) => value == null || value.trim().isEmpty ? '请输入 email' : null,
+                          ),
+                          const SizedBox(height: 12),
+                          TextFormField(
+                            controller: _passwordController,
+                            obscureText: true,
+                            decoration: const InputDecoration(labelText: 'Password'),
+                            validator: (value) => value == null || value.length < 8 ? '密码至少 8 位' : null,
+                          ),
+                          if (_error != null) ...[
+                            const SizedBox(height: 12),
+                            Text(
+                              _error!,
+                              style: TextStyle(color: Theme.of(context).colorScheme.error),
+                            ),
+                          ],
+                          const SizedBox(height: 18),
+                          PrimaryButton(
+                            onPressed: _loading ? null : _login,
+                            loading: _loading,
+                            child: const Text('登录'),
+                          ),
+                          const SizedBox(height: 10),
+                          OutlinedButton.icon(
+                            onPressed: _loading ? null : _continueAsGuest,
+                            icon: const Icon(Icons.bolt_outlined),
+                            label: const Text('免登录使用'),
+                          ),
+                          const SizedBox(height: 8),
+                          TextButton(
+                            onPressed: () => context.go('/register'),
+                            child: const Text('创建新账号'),
+                          ),
+                        ],
+                      ),
                     ),
-                  ],
-                  const SizedBox(height: 20),
-                  FilledButton(
-                    onPressed: _loading ? null : _login,
-                    child: _loading
-                        ? const SizedBox.square(
-                            dimension: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Text('登录'),
-                  ),
-                  const SizedBox(height: 8),
-                  OutlinedButton.icon(
-                    onPressed: _loading ? null : _continueAsGuest,
-                    icon: const Icon(Icons.bolt_outlined),
-                    label: const Text('免登录使用'),
-                  ),
-                  TextButton(
-                    onPressed: () => context.go('/register'),
-                    child: const Text('创建新账号'),
                   ),
                 ],
               ),
