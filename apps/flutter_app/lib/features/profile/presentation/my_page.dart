@@ -1,8 +1,11 @@
 import 'dart:async';
+import 'dart:io';
 
+import 'package:android_intent_plus/android_intent.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../app/app_bottom_nav.dart';
 import '../../../app/app_version.dart';
@@ -14,6 +17,8 @@ import '../../../core/sync/message_sync_controller.dart';
 import '../../auth/data/auth_repository.dart';
 import '../../conversations/data/conversation_cache_repository.dart';
 import '../../keys/data/device_key_repository.dart';
+import '../data/version_check_provider.dart';
+import '../data/version_check_service.dart';
 
 class MyPage extends ConsumerWidget {
   const MyPage({super.key});
@@ -237,6 +242,116 @@ class MyPage extends ConsumerWidget {
     }
   }
 
+  void _installApk(String apkPath) {
+    if (!Platform.isAndroid) return;
+    try {
+      final intent = AndroidIntent(
+        action: 'android.intent.action.VIEW',
+        data: 'file://$apkPath',
+        type: 'application/vnd.android.package-archive',
+        flags: <int>[268435456], // FLAG_ACTIVITY_NEW_TASK
+      );
+      intent.launch();
+    } catch (e) {
+      print('Failed to launch install intent: $e');
+    }
+  }
+
+  Future<void> _checkUpdate(BuildContext context, WidgetRef ref) async {
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('正在检查更新...')),
+    );
+
+    try {
+      final versionCheckService = ref.read(versionCheckServiceProvider);
+      final latestInfo = await versionCheckService.checkLatestVersion();
+
+      if (!context.mounted) return;
+
+      if (latestInfo == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('无法获取版本信息')),
+        );
+        return;
+      }
+
+      final hasNew = VersionCheckService.hasNewVersion(
+        currentVersion: appVersion,
+        latestInfo: latestInfo,
+      );
+
+      if (!hasNew) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('已是最新版本')),
+        );
+        return;
+      }
+
+      // 有新版本，显示对话框
+      if (!context.mounted) return;
+      final shouldDownload = await showDialog<bool>(
+            context: context,
+            builder: (context) => AlertDialog(
+              title: const Text('发现新版本'),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('新版本: ${latestInfo.versionName}'),
+                  const SizedBox(height: 12),
+                  Text('更新说明:'),
+                  const SizedBox(height: 8),
+                  Text(latestInfo.releaseNotes),
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop(false),
+                  child: const Text('取消'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.of(context).pop(true),
+                  child: const Text('下载安装'),
+                ),
+              ],
+            ),
+          ) ??
+          false;
+
+      if (shouldDownload && context.mounted) {
+        // 开始下载APK
+        showDialog(
+          context: context,
+          barrierDismissible: false,
+          builder: (context) => _DownloadProgressDialog(
+            apkUrl: latestInfo.apkUrl,
+            versionName: latestInfo.versionName,
+            versionCheckService: ref.read(versionCheckServiceProvider),
+            onDownloadComplete: (apkPath) {
+              Navigator.of(context).pop();
+              _installApk(apkPath);
+            },
+            onError: (error) {
+              Navigator.of(context).pop();
+              if (context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text('下载失败: $error')),
+                );
+              }
+            },
+          ),
+        );
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('检查更新失败: $e')),
+        );
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final user = ref.watch(sessionControllerProvider).user;
@@ -339,6 +454,14 @@ class MyPage extends ConsumerWidget {
                 title: Text('软件版本'),
                 subtitle: Text(appVersion),
               ),
+              if (Platform.isAndroid)
+                ListTile(
+                  leading: const Icon(Icons.system_update),
+                  title: const Text('检查更新'),
+                  subtitle: const Text('检查是否有新版本可用'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => _checkUpdate(context, ref),
+                ),
             ],
           ),
           const SizedBox(height: 12),
@@ -350,6 +473,95 @@ class MyPage extends ConsumerWidget {
         ],
       ),
       bottomNavigationBar: const AppBottomNav(currentIndex: 2),
+    );
+  }
+}
+
+class _DownloadProgressDialog extends StatefulWidget {
+  const _DownloadProgressDialog({
+    required this.apkUrl,
+    required this.versionName,
+    required this.versionCheckService,
+    required this.onDownloadComplete,
+    required this.onError,
+  });
+
+  final String apkUrl;
+  final String versionName;
+  final VersionCheckService versionCheckService;
+  final Function(String apkPath) onDownloadComplete;
+  final Function(String error) onError;
+
+  @override
+  State<_DownloadProgressDialog> createState() =>
+      _DownloadProgressDialogState();
+}
+
+class _DownloadProgressDialogState extends State<_DownloadProgressDialog> {
+  late Future<void> _downloadFuture;
+  int _progress = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _downloadFuture = _startDownload();
+  }
+
+  Future<void> _startDownload() async {
+    try {
+      final apkPath = await widget.versionCheckService.downloadApk(
+        apkUrl: widget.apkUrl,
+        onProgress: (received, total) {
+          final progress = ((received / total) * 100).toInt();
+          if (progress != _progress && mounted) {
+            setState(() {
+              _progress = progress;
+            });
+          }
+        },
+      );
+
+      if (apkPath != null && mounted) {
+        widget.onDownloadComplete(apkPath);
+      } else if (mounted) {
+        widget.onError('下载失败');
+      }
+    } catch (e) {
+      if (mounted) {
+        widget.onError(e.toString());
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('下载更新'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text('正在下载 ${widget.versionName}...'),
+          const SizedBox(height: 16),
+          FutureBuilder<void>(
+            future: _downloadFuture,
+            builder: (context, snapshot) {
+              if (snapshot.connectionState == ConnectionState.done) {
+                if (snapshot.hasError) {
+                  return const Text('下载失败');
+                }
+                return const Text('下载完成');
+              }
+              return Column(
+                children: [
+                  LinearProgressIndicator(value: _progress / 100),
+                  const SizedBox(height: 8),
+                  Text('$_progress%'),
+                ],
+              );
+            },
+          ),
+        ],
+      ),
     );
   }
 }

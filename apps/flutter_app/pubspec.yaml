@@ -1,7 +1,7 @@
 name: flutter_app
 description: E2EE Chat MVP Flutter client.
 publish_to: "none"
-version: 0.1.0+1
+version: 0.8.1
 
 environment:
   sdk: ">=3.5.0 <4.0.0"
@@ -30,6 +30,8 @@ dependencies:
   share_plus: ^11.0.0
   gal: ^2.3.2
   flutter_local_notifications: ^19.4.2
+  url_launcher: ^6.2.0
+  android_intent_plus: ^6.0.0
 
 dev_dependencies:
   flutter_test:

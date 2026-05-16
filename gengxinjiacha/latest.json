@@ -1,0 +1,7 @@
+{
+  "versionName": "0.8.12",
+  "versionCode": 3,
+  "apkUrl": "https://downloads.mysterypaw.dpdns.org/0.8.12.apk",
+  "sha256": "",
+  "releaseNotes": "修复同步问题，优化设置页体验"
+}
