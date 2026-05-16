@@ -9,6 +9,7 @@ import '../core/sync/message_sync_controller.dart';
 import '../config/api_base_url_controller.dart';
 import '../features/auth/data/auth_repository.dart';
 import '../features/keys/data/device_key_repository.dart';
+import '../features/onboarding/data/onboarding_repository.dart';
 import 'router.dart';
 import 'theme.dart';
 
@@ -42,12 +43,26 @@ class _E2EEChatAppState extends ConsumerState<E2EEChatApp> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       unawaited(ref.read(localNotificationServiceProvider).initialize());
       unawaited(_loadConfigAndRestoreSession());
+      unawaited(_showOnboardingIfNeeded());
     });
   }
 
   Future<void> _loadConfigAndRestoreSession() async {
     await ref.read(apiBaseUrlControllerProvider.notifier).load();
     await _restoreSession();
+  }
+
+  Future<void> _showOnboardingIfNeeded() async {
+    final seen = await ref.read(onboardingRepositoryProvider).hasSeenOnboarding();
+    if (!mounted || seen) {
+      return;
+    }
+
+    final router = ref.read(routerProvider);
+    final currentPath = router.routerDelegate.currentConfiguration.uri.path;
+    if (currentPath != '/onboarding') {
+      router.go('/onboarding');
+    }
   }
 
   Future<void> _ensureDeviceKey() async {

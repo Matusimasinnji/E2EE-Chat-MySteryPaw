@@ -9,6 +9,7 @@ import '../features/contacts/presentation/contacts_page.dart';
 import '../features/conversations/presentation/conversation_detail_page.dart';
 import '../features/conversations/presentation/conversation_list_page.dart';
 import '../features/keys/presentation/device_keys_page.dart';
+import '../features/onboarding/presentation/onboarding_page.dart';
 import '../features/profile/presentation/my_page.dart';
 import '../features/settings/presentation/settings_page.dart';
 
@@ -43,6 +44,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/register',
         builder: (context, state) => const RegisterPage(),
+      ),
+      GoRoute(
+        path: '/onboarding',
+        builder: (context, state) => const OnboardingDrawerPage(),
       ),
       GoRoute(
         path: '/chats',
