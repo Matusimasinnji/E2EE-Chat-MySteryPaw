@@ -5,7 +5,6 @@ import 'package:android_intent_plus/android_intent.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../../app/app_bottom_nav.dart';
 import '../../../app/app_version.dart';
@@ -253,7 +252,7 @@ class MyPage extends ConsumerWidget {
       );
       intent.launch();
     } catch (e) {
-      print('Failed to launch install intent: $e');
+      debugPrint('Failed to launch install intent: $e');
     }
   }
 
@@ -465,10 +464,14 @@ class MyPage extends ConsumerWidget {
             ],
           ),
           const SizedBox(height: 12),
-          FilledButton.icon(
+          ElevatedButton.icon(
             onPressed: () => _logout(context, ref),
             icon: const Icon(Icons.logout),
             label: const Text('退出登录'),
+            style: ElevatedButton.styleFrom(
+              shape: const StadiumBorder(),
+              padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 18),
+            ),
           ),
         ],
       ),

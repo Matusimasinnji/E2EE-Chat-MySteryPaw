@@ -5,7 +5,8 @@ class PageHeader extends StatelessWidget {
   final String title;
   final String? subtitle;
 
-  const PageHeader({super.key, this.sectionLabel, required this.title, this.subtitle});
+  const PageHeader(
+      {super.key, this.sectionLabel, required this.title, this.subtitle});
 
   @override
   Widget build(BuildContext context) {
@@ -16,21 +17,27 @@ class PageHeader extends StatelessWidget {
         if (sectionLabel != null) ...[
           Text(
             sectionLabel!.toUpperCase(),
-            style: theme.textTheme.labelSmall?.copyWith(letterSpacing: 1.4, fontWeight: FontWeight.w700, color: theme.colorScheme.secondary),
+            style: theme.textTheme.labelSmall?.copyWith(
+                letterSpacing: 1.4,
+                fontWeight: FontWeight.w700,
+                color: theme.colorScheme.secondary),
           ),
           const SizedBox(height: 8),
         ],
         Text(
           title,
           textAlign: TextAlign.center,
-          style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
+          style: theme.textTheme.headlineSmall
+              ?.copyWith(fontWeight: FontWeight.w800),
         ),
         if (subtitle != null) ...[
           const SizedBox(height: 8),
           Text(
             subtitle!,
             textAlign: TextAlign.center,
-            style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w300, color: theme.colorScheme.onSurfaceVariant),
+            style: theme.textTheme.bodyMedium?.copyWith(
+                fontWeight: FontWeight.w300,
+                color: theme.colorScheme.onSurfaceVariant),
           ),
         ],
       ],

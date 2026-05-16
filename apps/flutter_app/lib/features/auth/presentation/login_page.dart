@@ -18,6 +18,50 @@ class LoginPage extends ConsumerStatefulWidget {
   ConsumerState<LoginPage> createState() => _LoginPageState();
 }
 
+class LoginBackground extends StatelessWidget {
+  final bool disableInteractions;
+
+  const LoginBackground({super.key, this.disableInteractions = false});
+
+  @override
+  Widget build(BuildContext context) {
+    final widget = SingleChildScrollView(
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 720),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 36),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const PageHeader(
+                  sectionLabel: null,
+                  title: '匿爪',
+                ),
+                const SizedBox(height: 24),
+                AppCard(
+                  padding: const EdgeInsets.all(20),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: const [
+                      SizedBox(height: 12),
+                      SizedBox(height: 12),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    return disableInteractions ? IgnorePointer(child: widget) : widget;
+  }
+}
+
 class _LoginPageState extends ConsumerState<LoginPage> {
   final _formKey = GlobalKey<FormState>();
   final _emailController = TextEditingController();
@@ -124,7 +168,6 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                     // subtitle intentionally omitted to match compact login header
                   ),
                   const SizedBox(height: 24),
-
                   AppCard(
                     padding: const EdgeInsets.all(20),
                     child: Form(
@@ -136,21 +179,30 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                           TextFormField(
                             controller: _emailController,
                             keyboardType: TextInputType.emailAddress,
-                            decoration: const InputDecoration(labelText: 'Email'),
-                            validator: (value) => value == null || value.trim().isEmpty ? '请输入 email' : null,
+                            decoration:
+                                const InputDecoration(labelText: 'Email'),
+                            validator: (value) =>
+                                value == null || value.trim().isEmpty
+                                    ? '请输入 email'
+                                    : null,
                           ),
                           const SizedBox(height: 12),
                           TextFormField(
                             controller: _passwordController,
                             obscureText: true,
-                            decoration: const InputDecoration(labelText: 'Password'),
-                            validator: (value) => value == null || value.length < 8 ? '密码至少 8 位' : null,
+                            decoration:
+                                const InputDecoration(labelText: 'Password'),
+                            validator: (value) =>
+                                value == null || value.length < 8
+                                    ? '密码至少 8 位'
+                                    : null,
                           ),
                           if (_error != null) ...[
                             const SizedBox(height: 12),
                             Text(
                               _error!,
-                              style: TextStyle(color: Theme.of(context).colorScheme.error),
+                              style: TextStyle(
+                                  color: Theme.of(context).colorScheme.error),
                             ),
                           ],
                           const SizedBox(height: 18),

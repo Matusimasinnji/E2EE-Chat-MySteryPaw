@@ -339,10 +339,14 @@ class SettingsPage extends ConsumerWidget {
             ),
           ),
           const SizedBox(height: 20),
-          FilledButton.icon(
+          ElevatedButton.icon(
             onPressed: () => _logout(context, ref),
             icon: const Icon(Icons.logout),
             label: const Text('退出登录'),
+            style: ElevatedButton.styleFrom(
+              shape: const StadiumBorder(),
+              padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 18),
+            ),
           ),
         ],
       ),

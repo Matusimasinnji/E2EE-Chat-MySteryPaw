@@ -3,14 +3,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../data/onboarding_repository.dart';
-import '../../../shared/widgets/app_card.dart';
+import '../../auth/presentation/login_page.dart';
 import '../../../shared/widgets/primary_button.dart';
 
 class OnboardingDrawerPage extends ConsumerStatefulWidget {
   const OnboardingDrawerPage({super.key});
 
   @override
-  ConsumerState<OnboardingDrawerPage> createState() => _OnboardingDrawerPageState();
+  ConsumerState<OnboardingDrawerPage> createState() =>
+      _OnboardingDrawerPageState();
 }
 
 class _OnboardingDrawerPageState extends ConsumerState<OnboardingDrawerPage> {
@@ -31,18 +32,15 @@ class _OnboardingDrawerPageState extends ConsumerState<OnboardingDrawerPage> {
     _OnboardingStep(
       emoji: '📱',
       title: '如果设备已经不安全，\n加密也帮不了你。',
-      description1:
-          '如果你的手机被恶意软件、远程控制、\n录屏工具或系统监控影响，\n消息可能在加密前或解密后被看到。',
-      description2:
-          '端到端加密保护传输过程，\n不能修复一台已经被控制的设备。',
+      description1: '如果你的手机被恶意软件、远程控制、\n录屏工具或系统监控影响，\n消息可能在加密前或解密后被看到。',
+      description2: '端到端加密保护传输过程，\n不能修复一台已经被控制的设备。',
       primaryLabel: '继续',
       secondaryLabel: '返回',
     ),
     _OnboardingStep(
       emoji: '👀',
       title: '对方看到的内容，\n对方就可能保存。',
-      description1:
-          '即使消息是加密发送的，\n接收方仍然可以截图、录屏、\n复制、拍照或再次转发。',
+      description1: '即使消息是加密发送的，\n接收方仍然可以截图、录屏、\n复制、拍照或再次转发。',
       description2: '加密能限制旁观者，\n不能限制你正在发送给的人。',
       primaryLabel: '继续',
       secondaryLabel: '返回',
@@ -50,20 +48,16 @@ class _OnboardingDrawerPageState extends ConsumerState<OnboardingDrawerPage> {
     _OnboardingStep(
       emoji: '🌐',
       title: '内容可以加密，\n痕迹不一定会消失。',
-      description1:
-          '账号、设备、公钥、登录状态、\n消息时间或网络请求，\n仍可能留下使用线索。',
-      description2:
-          '这个应用致力于减少暴露，\n但它不是匿名网络，\n也不能隐藏一切信息。',
+      description1: '账号、设备、公钥、登录状态、\n消息时间或网络请求，\n仍可能留下使用线索。',
+      description2: '这个应用致力于减少暴露，\n但它不是匿名网络，\n也不能隐藏一切信息。',
       primaryLabel: '继续',
       secondaryLabel: '返回',
     ),
     _OnboardingStep(
       emoji: '🧭',
       title: '请把它当作\n正在成长中的安全工具。',
-      description1:
-          '当前版本仍处于早期阶段，\n不应被视为适合高风险场景的完整方案。',
-      description2:
-          '如果你理解这些限制，\n你就能更清楚地判断：\n什么时候适合使用它。',
+      description1: '当前版本仍处于早期阶段，\n不应被视为适合高风险场景的完整方案。',
+      description2: '如果你理解这些限制，\n你就能更清楚地判断：\n什么时候适合使用它。',
       primaryLabel: '我已了解，继续使用',
       secondaryLabel: '返回',
     ),
@@ -112,18 +106,25 @@ class _OnboardingDrawerPageState extends ConsumerState<OnboardingDrawerPage> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final pageHeight = MediaQuery.of(context).size.height * 0.92;
+    final pageHeight = MediaQuery.of(context).size.height * 0.86;
     final safeBottom = MediaQuery.of(context).viewPadding.bottom;
 
     return Scaffold(
-      backgroundColor: theme.scaffoldBackgroundColor,
+      backgroundColor: Colors.transparent,
       body: SafeArea(
         top: false,
         bottom: false,
         child: Stack(
           children: [
+            const Positioned.fill(child: LoginBackground(disableInteractions: true)),
             AnimatedSlide(
-              offset: Offset(0, _isClosing ? 1.2 : _isVisible ? 0 : 1),
+              offset: Offset(
+                  0,
+                  _isClosing
+                      ? 1.2
+                      : _isVisible
+                          ? 0
+                          : 1),
               duration: const Duration(milliseconds: 520),
               curve: _isClosing ? Curves.easeInBack : Curves.easeOutCubic,
               child: Align(
@@ -133,9 +134,21 @@ class _OnboardingDrawerPageState extends ConsumerState<OnboardingDrawerPage> {
                   child: SizedBox(
                     height: pageHeight,
                     width: double.infinity,
-                    child: AppCard(
-                      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
-                      radius: 32,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: theme.colorScheme.surface,
+                        borderRadius: const BorderRadius.only(
+                          topLeft: Radius.circular(28),
+                          topRight: Radius.circular(28),
+                        ),
+                        boxShadow: [
+                          const BoxShadow(
+                            color: Color.fromRGBO(0, 0, 0, 0.08),
+                            blurRadius: 20,
+                            offset: Offset(0, -6),
+                          ),
+                        ],
+                      ),
                       child: Column(
                         children: [
                           const SizedBox(height: 6),
@@ -144,8 +157,10 @@ class _OnboardingDrawerPageState extends ConsumerState<OnboardingDrawerPage> {
                               controller: _pageController,
                               itemCount: _steps.length,
                               physics: const NeverScrollableScrollPhysics(),
-                              onPageChanged: (index) => setState(() => _pageIndex = index),
-                              itemBuilder: (context, index) => _OnboardingCardContent(
+                              onPageChanged: (index) =>
+                                  setState(() => _pageIndex = index),
+                              itemBuilder: (context, index) =>
+                                  _OnboardingCardContent(
                                 step: _steps[index],
                                 pageIndex: index,
                                 totalPages: _steps.length,
@@ -154,7 +169,8 @@ class _OnboardingDrawerPageState extends ConsumerState<OnboardingDrawerPage> {
                           ),
                           const SizedBox(height: 8),
                           Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 16),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 16),
                             child: Column(
                               mainAxisSize: MainAxisSize.min,
                               children: [
@@ -175,7 +191,8 @@ class _OnboardingDrawerPageState extends ConsumerState<OnboardingDrawerPage> {
                                   child: Text(
                                     _steps[_pageIndex].secondaryLabel,
                                     style: theme.textTheme.bodyLarge?.copyWith(
-                                      color: Theme.of(context).colorScheme.primary,
+                                      color:
+                                          Theme.of(context).colorScheme.primary,
                                       fontWeight: FontWeight.w700,
                                     ),
                                   ),
@@ -229,8 +246,6 @@ class _OnboardingCardContent extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
-    final isFirst = pageIndex == 0;
-
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 24),
       child: Column(
@@ -239,7 +254,7 @@ class _OnboardingCardContent extends StatelessWidget {
           const SizedBox(height: 18),
           Text(
             step.emoji,
-            style: TextStyle(fontSize: isFirst ? 60 : 50),
+            style: const TextStyle(fontSize: 64),
           ),
           const SizedBox(height: 22),
           Text(
@@ -248,8 +263,8 @@ class _OnboardingCardContent extends StatelessWidget {
             style: textTheme.headlineSmall?.copyWith(
               fontWeight: FontWeight.w800,
               color: const Color(0xFF1F2937),
-              height: 1.2,
-              fontSize: isFirst ? null : 20,
+              height: 1.18,
+              fontSize: 28,
             ),
           ),
           const SizedBox(height: 20),
@@ -259,7 +274,7 @@ class _OnboardingCardContent extends StatelessWidget {
             style: textTheme.bodyLarge?.copyWith(
               height: 1.7,
               color: const Color(0xFF52606D),
-              fontSize: isFirst ? null : 14,
+              fontSize: 16,
             ),
           ),
           const SizedBox(height: 16),
@@ -269,7 +284,7 @@ class _OnboardingCardContent extends StatelessWidget {
             style: textTheme.bodyLarge?.copyWith(
               height: 1.7,
               color: const Color(0xFF52606D),
-              fontSize: isFirst ? null : 14,
+              fontSize: 16,
             ),
           ),
           const Spacer(),

@@ -1,5 +1,61 @@
 package com.e2eechat.mobile
 
 import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
+import android.content.Intent
+import android.net.Uri
+import androidx.core.content.FileProvider
+import android.os.Build
+import android.provider.Settings
+import java.io.File
 
-class MainActivity : FlutterActivity()
+class MainActivity : FlutterActivity() {
+	private val CHANNEL = "e2ee/update"
+
+	override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+		super.configureFlutterEngine(flutterEngine)
+
+		MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL).setMethodCallHandler { call, result ->
+			when (call.method) {
+				"installApk" -> {
+					val filePath = call.argument<String>("filePath")
+					if (filePath == null) {
+						result.error("no_file", "filePath is null", null)
+						return@setMethodCallHandler
+					}
+					try {
+						installApk(filePath)
+						result.success(true)
+					} catch (e: Exception) {
+						result.error("install_error", e.message, null)
+					}
+				}
+				else -> result.notImplemented()
+			}
+		}
+	}
+
+	private fun installApk(path: String) {
+		val file = File(path)
+		if (!file.exists()) throw Exception("APK not found: $path")
+
+		// For Android O and above, check if the app can request package installs
+		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+			val packageManager = this.packageManager
+			if (!packageManager.canRequestPackageInstalls()) {
+				val intent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))
+				intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+				startActivity(intent)
+				throw Exception("需要允许安装未知来源，请在设置中允许后重试")
+			}
+		}
+
+		val apkUri: Uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+		val intent = Intent(Intent.ACTION_VIEW)
+		intent.setDataAndType(apkUri, "application/vnd.android.package-archive")
+		intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+		intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+		startActivity(intent)
+	}
+}

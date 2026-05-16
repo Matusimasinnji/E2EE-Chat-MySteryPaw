@@ -12,15 +12,15 @@ ThemeData buildAppTheme() {
   const onSurface = Color(0xFF23353F);
   // keep tokens minimal to avoid unused warnings
   const secondary = Color(0xFF516075);
-  const outline = Color(0xFFA2B4C1);
   const error = Color(0xFFBA1A1A);
 
-  final colorScheme = ColorScheme.fromSeed(seedColor: primary, brightness: Brightness.light).copyWith(
+  final colorScheme =
+      ColorScheme.fromSeed(seedColor: primary, brightness: Brightness.light)
+          .copyWith(
     primary: primary,
     onPrimary: onPrimary,
     secondary: secondary,
     surface: surface,
-    background: surface,
     onSurface: onSurface,
     error: error,
     primaryContainer: primaryContainer,
@@ -37,14 +37,18 @@ ThemeData buildAppTheme() {
     useMaterial3: true,
     colorScheme: colorScheme,
     scaffoldBackgroundColor: surface,
-    textTheme: textTheme.copyWith(bodyMedium: bodyTextStyle, bodyLarge: bodyTextStyle),
-    appBarTheme: AppBarTheme(backgroundColor: Colors.transparent, elevation: 0, iconTheme: IconThemeData(color: onSurface)),
+    textTheme:
+        textTheme.copyWith(bodyMedium: bodyTextStyle, bodyLarge: bodyTextStyle),
+    appBarTheme: AppBarTheme(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        iconTheme: IconThemeData(color: onSurface)),
     cardTheme: CardThemeData(
       color: surfaceCard,
       elevation: 0,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: outline.withOpacity(0.18)),
+        side: const BorderSide(color: Color.fromRGBO(162, 180, 193, 0.18)),
       ),
       margin: EdgeInsets.zero,
     ),
@@ -54,29 +58,41 @@ ThemeData buildAppTheme() {
         foregroundColor: onPrimary,
         padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 20),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-        textStyle: const TextStyle(fontWeight: FontWeight.w700, fontFamily: 'Manrope'),
+        textStyle:
+            const TextStyle(fontWeight: FontWeight.w700, fontFamily: 'Manrope'),
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
         foregroundColor: secondary,
-        side: BorderSide(color: outline.withOpacity(0.8)),
+        side: const BorderSide(color: Color.fromRGBO(162, 180, 193, 0.8)),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
         padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
-        textStyle: const TextStyle(fontWeight: FontWeight.w600, fontFamily: 'Manrope'),
+        textStyle:
+            const TextStyle(fontWeight: FontWeight.w600, fontFamily: 'Manrope'),
       ),
     ),
     textButtonTheme: TextButtonThemeData(
-      style: TextButton.styleFrom(foregroundColor: primary, textStyle: const TextStyle(fontWeight: FontWeight.w700, fontFamily: 'Manrope')),
+      style: TextButton.styleFrom(
+          foregroundColor: primary,
+          textStyle: const TextStyle(
+              fontWeight: FontWeight.w700, fontFamily: 'Manrope')),
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
       fillColor: surfaceLow,
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: outline.withOpacity(0.6))),
-      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: outline.withOpacity(0.6))),
-      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: primary, width: 1.5)),
+      border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(10),
+            borderSide: const BorderSide(color: Color.fromRGBO(162, 180, 193, 0.6))),
+      enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(10),
+            borderSide: const BorderSide(color: Color.fromRGBO(162, 180, 193, 0.6))),
+      focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(10),
+          borderSide: BorderSide(color: primary, width: 1.5)),
     ),
-    dialogTheme: DialogThemeData(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
+    dialogTheme: DialogThemeData(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
   );
 }

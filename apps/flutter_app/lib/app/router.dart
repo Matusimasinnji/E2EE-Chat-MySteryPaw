@@ -12,6 +12,7 @@ import '../features/keys/presentation/device_keys_page.dart';
 import '../features/onboarding/presentation/onboarding_page.dart';
 import '../features/profile/presentation/my_page.dart';
 import '../features/settings/presentation/settings_page.dart';
+import '../features/update/update_page.dart';
 
 final routerProvider = Provider<GoRouter>((ref) {
   final session = ref.watch(sessionControllerProvider);
@@ -83,6 +84,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/settings',
         builder: (context, state) => const SettingsPage(),
+      ),
+      GoRoute(
+        path: '/update',
+        builder: (context, state) => const UpdatePage(),
       ),
       GoRoute(
         path: '/device-keys',
