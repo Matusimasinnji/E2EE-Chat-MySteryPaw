@@ -53,7 +53,8 @@ class _E2EEChatAppState extends ConsumerState<E2EEChatApp> {
   }
 
   Future<void> _showOnboardingIfNeeded() async {
-    final seen = await ref.read(onboardingRepositoryProvider).hasSeenOnboarding();
+    final seen =
+        await ref.read(onboardingRepositoryProvider).hasSeenOnboarding();
     if (!mounted || seen) {
       return;
     }

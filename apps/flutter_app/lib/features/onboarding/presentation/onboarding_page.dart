@@ -9,7 +9,8 @@ class OnboardingDrawerPage extends ConsumerStatefulWidget {
   const OnboardingDrawerPage({super.key});
 
   @override
-  ConsumerState<OnboardingDrawerPage> createState() => _OnboardingDrawerPageState();
+  ConsumerState<OnboardingDrawerPage> createState() =>
+      _OnboardingDrawerPageState();
 }
 
 class _OnboardingDrawerPageState extends ConsumerState<OnboardingDrawerPage> {
@@ -30,18 +31,15 @@ class _OnboardingDrawerPageState extends ConsumerState<OnboardingDrawerPage> {
     _OnboardingStep(
       emoji: '📱',
       title: '如果设备已经不安全，\n加密也帮不了你。',
-      description1:
-          '如果你的手机被恶意软件、远程控制、\n录屏工具或系统监控影响，\n消息可能在加密前或解密后被看到。',
-      description2:
-          '端到端加密保护传输过程，\n不能修复一台已经被控制的设备。',
+      description1: '如果你的手机被恶意软件、远程控制、\n录屏工具或系统监控影响，\n消息可能在加密前或解密后被看到。',
+      description2: '端到端加密保护传输过程，\n不能修复一台已经被控制的设备。',
       primaryLabel: '继续',
       secondaryLabel: '返回',
     ),
     _OnboardingStep(
       emoji: '👀',
       title: '对方看到的内容，\n对方就可能保存。',
-      description1:
-          '即使消息是加密发送的，\n接收方仍然可以截图、录屏、\n复制、拍照或再次转发。',
+      description1: '即使消息是加密发送的，\n接收方仍然可以截图、录屏、\n复制、拍照或再次转发。',
       description2: '加密能限制旁观者，\n不能限制你正在发送给的人。',
       primaryLabel: '继续',
       secondaryLabel: '返回',
@@ -49,20 +47,16 @@ class _OnboardingDrawerPageState extends ConsumerState<OnboardingDrawerPage> {
     _OnboardingStep(
       emoji: '🌐',
       title: '内容可以加密，\n痕迹不一定会消失。',
-      description1:
-          '账号、设备、公钥、登录状态、\n消息时间或网络请求，\n仍可能留下使用线索。',
-      description2:
-          '这个应用致力于减少暴露，\n但它不是匿名网络，\n也不能隐藏一切信息。',
+      description1: '账号、设备、公钥、登录状态、\n消息时间或网络请求，\n仍可能留下使用线索。',
+      description2: '这个应用致力于减少暴露，\n但它不是匿名网络，\n也不能隐藏一切信息。',
       primaryLabel: '继续',
       secondaryLabel: '返回',
     ),
     _OnboardingStep(
       emoji: '🧭',
       title: '请把它当作\n正在成长中的安全工具。',
-      description1:
-          '当前版本仍处于早期阶段，\n不应被视为适合高风险场景的完整方案。',
-      description2:
-          '如果你理解这些限制，\n你就能更清楚地判断：\n什么时候适合使用它。',
+      description1: '当前版本仍处于早期阶段，\n不应被视为适合高风险场景的完整方案。',
+      description2: '如果你理解这些限制，\n你就能更清楚地判断：\n什么时候适合使用它。',
       primaryLabel: '我已了解，继续使用',
       secondaryLabel: '返回',
     ),
@@ -125,7 +119,13 @@ class _OnboardingDrawerPageState extends ConsumerState<OnboardingDrawerPage> {
         child: Stack(
           children: [
             AnimatedSlide(
-              offset: Offset(0, _isClosing ? 1.2 : _isVisible ? 0 : 1),
+              offset: Offset(
+                  0,
+                  _isClosing
+                      ? 1.2
+                      : _isVisible
+                          ? 0
+                          : 1),
               duration: const Duration(milliseconds: 520),
               curve: _isClosing ? Curves.easeInBack : Curves.easeOutCubic,
               child: Align(
@@ -156,8 +156,10 @@ class _OnboardingDrawerPageState extends ConsumerState<OnboardingDrawerPage> {
                           controller: _pageController,
                           itemCount: _steps.length,
                           physics: const NeverScrollableScrollPhysics(),
-                          onPageChanged: (index) => setState(() => _pageIndex = index),
-                          itemBuilder: (context, index) => _OnboardingCardContent(
+                          onPageChanged: (index) =>
+                              setState(() => _pageIndex = index),
+                          itemBuilder: (context, index) =>
+                              _OnboardingCardContent(
                             step: _steps[index],
                             pageIndex: index,
                             totalPages: _steps.length,
@@ -166,7 +168,8 @@ class _OnboardingDrawerPageState extends ConsumerState<OnboardingDrawerPage> {
                       ),
                       const SizedBox(height: 8),
                       Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 16),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 22, vertical: 16),
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
@@ -177,7 +180,8 @@ class _OnboardingDrawerPageState extends ConsumerState<OnboardingDrawerPage> {
                                 style: ElevatedButton.styleFrom(
                                   backgroundColor: const Color(0xFF4F6CF7),
                                   foregroundColor: Colors.white,
-                                  padding: const EdgeInsets.symmetric(vertical: 15),
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 15),
                                   shape: RoundedRectangleBorder(
                                     borderRadius: BorderRadius.circular(14),
                                   ),
