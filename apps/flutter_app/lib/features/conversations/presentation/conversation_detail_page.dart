@@ -819,8 +819,8 @@ class _ConversationDetailPageState
                                         onTap: () {
                                           Navigator.of(context).pop();
                                           unawaited(() async {
-                                            final bytes =
-                                                await repo.readStickerBytes(name);
+                                            final bytes = await repo
+                                                .readStickerBytes(name);
                                             if (bytes == null) return;
                                             final size =
                                                 await _decodeImageSize(bytes);
