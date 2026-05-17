@@ -68,7 +68,8 @@ ThemeData buildAppTheme() {
         foregroundColor: onPrimary,
         padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 20),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        textStyle: const TextStyle(fontWeight: FontWeight.w700, fontFamily: 'Manrope'),
+        textStyle:
+            const TextStyle(fontWeight: FontWeight.w700, fontFamily: 'Manrope'),
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
@@ -93,10 +94,12 @@ ThemeData buildAppTheme() {
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(10),
-            borderSide: const BorderSide(color: Color.fromRGBO(162, 180, 193, 0.6))),
+          borderSide:
+              const BorderSide(color: Color.fromRGBO(162, 180, 193, 0.6))),
       enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(10),
-            borderSide: const BorderSide(color: Color.fromRGBO(162, 180, 193, 0.6))),
+          borderSide:
+              const BorderSide(color: Color.fromRGBO(162, 180, 193, 0.6))),
       focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(10),
           borderSide: BorderSide(color: primary, width: 1.5)),

@@ -22,8 +22,12 @@ class UpdateService {
     try {
       final resp = await _dio.getUri(manifestUrl);
       if (resp.statusCode == 200) {
-        if (resp.data is Map) return Map<String, dynamic>.from(resp.data as Map);
-        if (resp.data is String) return jsonDecode(resp.data as String) as Map<String, dynamic>;
+        if (resp.data is Map) {
+          return Map<String, dynamic>.from(resp.data as Map);
+        }
+        if (resp.data is String) {
+          return jsonDecode(resp.data as String) as Map<String, dynamic>;
+        }
       }
     } catch (_) {}
     return null;
@@ -72,7 +76,11 @@ class UpdateService {
   Future<List<Map<String, dynamic>>> listCachedApks() async {
     final dir = await _updatesDir();
     if (!await dir.exists()) return [];
-    final files = dir.listSync().whereType<File>().where((f) => f.path.endsWith('.apk')).toList();
+    final files = dir
+        .listSync()
+        .whereType<File>()
+        .where((f) => f.path.endsWith('.apk'))
+        .toList();
     return files
         .map((f) => {
               'path': f.path,

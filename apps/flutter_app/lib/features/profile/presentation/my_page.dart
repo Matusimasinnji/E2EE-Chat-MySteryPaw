@@ -239,7 +239,9 @@ class MyPage extends ConsumerWidget {
     final freedBytes = await updateService.clearCache();
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('缓存已清理，释放 ${ (freedBytes / (1024 * 1024)).toStringAsFixed(2) } MB')),
+        SnackBar(
+            content: Text(
+                '缓存已清理，释放 ${(freedBytes / (1024 * 1024)).toStringAsFixed(2)} MB')),
       );
     }
   }
@@ -466,7 +468,8 @@ class MyPage extends ConsumerWidget {
             icon: const Icon(Icons.logout),
             label: const Text('退出登录'),
             style: ElevatedButton.styleFrom(
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12)),
               padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 18),
             ),
           ),

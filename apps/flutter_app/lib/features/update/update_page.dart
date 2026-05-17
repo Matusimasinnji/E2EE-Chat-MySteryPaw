@@ -12,7 +12,8 @@ class UpdatePage extends StatefulWidget {
 
 class _UpdatePageState extends State<UpdatePage> {
   final _service = UpdateService();
-  final _manifestController = TextEditingController(text: 'https://example.com/app/latest.json');
+  final _manifestController =
+      TextEditingController(text: 'https://example.com/app/latest.json');
 
   Map<String, dynamic>? _remoteInfo;
   String? _status;
@@ -54,7 +55,8 @@ class _UpdatePageState extends State<UpdatePage> {
   Future<void> _downloadAndInstall() async {
     if (_remoteInfo == null) return;
     final url = _remoteInfo!['url'] as String?;
-    final ver = _remoteInfo!['version']?.toString() ?? DateTime.now().millisecondsSinceEpoch.toString();
+    final ver = _remoteInfo!['version']?.toString() ??
+        DateTime.now().millisecondsSinceEpoch.toString();
     if (url == null) return;
     setState(() {
       _status = '下载中...';
@@ -83,7 +85,8 @@ class _UpdatePageState extends State<UpdatePage> {
       setState(() => _status = '本地没有该版本安装包');
       return;
     }
-    final dir = (await _service.listCachedApks()).firstWhere((e) => e['name'].toString().contains(ver.toString()));
+    final dir = (await _service.listCachedApks())
+        .firstWhere((e) => e['name'].toString().contains(ver.toString()));
     final path = dir['path'] as String;
     await _service.installApk(path);
   }
@@ -91,7 +94,8 @@ class _UpdatePageState extends State<UpdatePage> {
   Future<void> _clearCache() async {
     setState(() => _status = '清理中...');
     final freed = await _service.clearCache();
-    setState(() => _status = '已清理 ${ (freed / (1024 * 1024)).toStringAsFixed(2)} MB');
+    setState(
+        () => _status = '已清理 ${(freed / (1024 * 1024)).toStringAsFixed(2)} MB');
     await _reloadCache();
   }
 
@@ -113,15 +117,19 @@ class _UpdatePageState extends State<UpdatePage> {
               children: [
                 ElevatedButton(onPressed: _check, child: const Text('检查更新')),
                 const SizedBox(width: 8),
-                ElevatedButton(onPressed: _downloadAndInstall, child: const Text('下载并安装')),
+                ElevatedButton(
+                    onPressed: _downloadAndInstall, child: const Text('下载并安装')),
                 const SizedBox(width: 8),
-                ElevatedButton(onPressed: _installIfExists, child: const Text('直接安装(若已下载)')),
+                ElevatedButton(
+                    onPressed: _installIfExists,
+                    child: const Text('直接安装(若已下载)')),
               ],
             ),
             const SizedBox(height: 12),
             if (_remoteInfo != null) ...[
               Text('版本: ${_remoteInfo!['version']}'),
-              if (_remoteInfo!['size'] != null) Text('大小: ${_remoteInfo!['size']}'),
+              if (_remoteInfo!['size'] != null)
+                Text('大小: ${_remoteInfo!['size']}'),
               const SizedBox(height: 8),
             ],
             if (_progress > 0 && _progress < 1)

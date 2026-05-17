@@ -5,6 +5,8 @@ import 'package:go_router/go_router.dart';
 import '../data/onboarding_repository.dart';
 import '../../auth/presentation/login_page.dart';
 import '../../../shared/widgets/primary_button.dart';
+import '../../../shared/widgets/app_card.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 
 class OnboardingDrawerPage extends ConsumerStatefulWidget {
   const OnboardingDrawerPage({super.key});
@@ -22,7 +24,7 @@ class _OnboardingDrawerPageState extends ConsumerState<OnboardingDrawerPage> {
 
   static const _steps = <_OnboardingStep>[
     _OnboardingStep(
-      emoji: '🛡️',
+      iconAsset: 'assets/onboarding/user_shield.svg',
       title: '安全，从知道边界开始。',
       description1: '我们会尽力保护消息内容，\n但没有任何聊天软件能替你解决所有风险。',
       description2: '继续之前，请先了解\n这个应用能保护什么，不能保护什么。',
@@ -30,15 +32,15 @@ class _OnboardingDrawerPageState extends ConsumerState<OnboardingDrawerPage> {
       secondaryLabel: '稍后阅读',
     ),
     _OnboardingStep(
-      emoji: '📱',
-      title: '如果设备已经不安全，\n加密也帮不了你。',
+      iconAsset: 'assets/onboarding/device_mobile_question.svg',
+      title: '如果设备已经不安全，\n匿爪也帮不了你。',
       description1: '如果你的手机被恶意软件、远程控制、\n录屏工具或系统监控影响，\n消息可能在加密前或解密后被看到。',
       description2: '端到端加密保护传输过程，\n不能修复一台已经被控制的设备。',
       primaryLabel: '继续',
       secondaryLabel: '返回',
     ),
     _OnboardingStep(
-      emoji: '👀',
+      iconAsset: 'assets/onboarding/screen_share.svg',
       title: '对方看到的内容，\n对方就可能保存。',
       description1: '即使消息是加密发送的，\n接收方仍然可以截图、录屏、\n复制、拍照或再次转发。',
       description2: '加密能限制旁观者，\n不能限制你正在发送给的人。',
@@ -46,18 +48,18 @@ class _OnboardingDrawerPageState extends ConsumerState<OnboardingDrawerPage> {
       secondaryLabel: '返回',
     ),
     _OnboardingStep(
-      emoji: '🌐',
+      iconAsset: 'assets/onboarding/world_x.svg',
       title: '内容可以加密，\n痕迹不一定会消失。',
       description1: '账号、设备、公钥、登录状态、\n消息时间或网络请求，\n仍可能留下使用线索。',
-      description2: '这个应用致力于减少暴露，\n但它不是匿名网络，\n也不能隐藏一切信息。',
+      description2: '匿爪致力于减少暴露，\n但它不是匿名网络，\n也不能隐藏一切信息。',
       primaryLabel: '继续',
       secondaryLabel: '返回',
     ),
     _OnboardingStep(
-      emoji: '🧭',
-      title: '请把它当作\n正在成长中的安全工具。',
-      description1: '当前版本仍处于早期阶段，\n不应被视为适合高风险场景的完整方案。',
-      description2: '如果你理解这些限制，\n你就能更清楚地判断：\n什么时候适合使用它。',
+      iconAsset: 'assets/onboarding/brand_safari.svg',
+      title: '这不是完整的安全解决方案。',
+      description1: '匿爪还在早期阶段，\n有些功能和安全设计仍在完善。\n它可以帮助减少风险，\n但不能覆盖所有情况。',
+      description2: '在更敏感的场景中，\n请不要只依赖一个工具来保障安全。',
       primaryLabel: '我已了解，继续使用',
       secondaryLabel: '返回',
     ),
@@ -106,7 +108,7 @@ class _OnboardingDrawerPageState extends ConsumerState<OnboardingDrawerPage> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final pageHeight = MediaQuery.of(context).size.height * 0.86;
+    final pageHeight = MediaQuery.of(context).size.height * 0.95;
     final safeBottom = MediaQuery.of(context).viewPadding.bottom;
 
     return Scaffold(
@@ -116,7 +118,8 @@ class _OnboardingDrawerPageState extends ConsumerState<OnboardingDrawerPage> {
         bottom: false,
         child: Stack(
           children: [
-            const Positioned.fill(child: LoginBackground(disableInteractions: true)),
+            const Positioned.fill(
+                child: LoginBackground(disableInteractions: true)),
             AnimatedSlide(
               offset: Offset(
                   0,
@@ -134,20 +137,12 @@ class _OnboardingDrawerPageState extends ConsumerState<OnboardingDrawerPage> {
                   child: SizedBox(
                     height: pageHeight,
                     width: double.infinity,
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: theme.colorScheme.surface,
-                        borderRadius: const BorderRadius.only(
-                          topLeft: Radius.circular(28),
-                          topRight: Radius.circular(28),
-                        ),
-                        boxShadow: [
-                          const BoxShadow(
-                            color: Color.fromRGBO(0, 0, 0, 0.08),
-                            blurRadius: 20,
-                            offset: Offset(0, -6),
-                          ),
-                        ],
+                    child: AppCard(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 18, vertical: 12),
+                      borderRadius: const BorderRadius.only(
+                        topLeft: Radius.circular(28),
+                        topRight: Radius.circular(28),
                       ),
                       child: Column(
                         children: [
@@ -215,7 +210,7 @@ class _OnboardingDrawerPageState extends ConsumerState<OnboardingDrawerPage> {
 }
 
 class _OnboardingStep {
-  final String emoji;
+  final String iconAsset;
   final String title;
   final String description1;
   final String description2;
@@ -223,7 +218,7 @@ class _OnboardingStep {
   final String secondaryLabel;
 
   const _OnboardingStep({
-    required this.emoji,
+    required this.iconAsset,
     required this.title,
     required this.description1,
     required this.description2,
@@ -252,9 +247,20 @@ class _OnboardingCardContent extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           const SizedBox(height: 18),
-          Text(
-            step.emoji,
-            style: const TextStyle(fontSize: 64),
+          TweenAnimationBuilder<double>(
+            tween: Tween(begin: 0.9, end: 1.0),
+            duration: const Duration(milliseconds: 420),
+            curve: Curves.easeOutBack,
+            builder: (context, scale, child) => Transform.scale(
+              scale: scale,
+              child: child,
+            ),
+            child: SvgPicture.asset(
+              step.iconAsset,
+              width: 64,
+              height: 64,
+              color: const Color(0xFF1F2937),
+            ),
           ),
           const SizedBox(height: 22),
           Text(

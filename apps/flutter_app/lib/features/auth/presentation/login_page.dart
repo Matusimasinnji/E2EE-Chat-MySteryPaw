@@ -35,11 +35,6 @@ class LoginBackground extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const PageHeader(
-                  sectionLabel: null,
-                  title: '匿爪',
-                ),
-                const SizedBox(height: 24),
                 AppCard(
                   padding: const EdgeInsets.all(20),
                   child: Column(

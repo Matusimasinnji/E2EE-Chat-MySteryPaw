@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'dart:typed_data';
+import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
+import '../../attachments/data/sticker_repository.dart';
 
 import '../../../core/auth/session_controller.dart';
 import '../../../core/errors/app_error.dart';
@@ -84,14 +86,14 @@ bool canSendEncryptedMessage({
 }
 
 class ConversationDetailPage extends ConsumerStatefulWidget {
-  const ConversationDetailPage({
-    required this.conversationId,
-    this.focusMessageId,
-    super.key,
-  });
-
   final String conversationId;
   final String? focusMessageId;
+
+  const ConversationDetailPage({
+    super.key,
+    required this.conversationId,
+    this.focusMessageId,
+  });
 
   @override
   ConsumerState<ConversationDetailPage> createState() =>
@@ -100,31 +102,13 @@ class ConversationDetailPage extends ConsumerStatefulWidget {
 
 class _ConversationDetailPageState
     extends ConsumerState<ConversationDetailPage> {
-  final _messageController = TextEditingController();
-  final _scrollController = ScrollController();
+  final ScrollController _scrollController = ScrollController();
+  final TextEditingController _messageController = TextEditingController();
   Timer? _detailRefreshTimer;
-  bool _sending = false;
   bool _didScrollToInitialMessage = false;
-  final List<_PendingOutgoingMessage> _pendingOutgoing = [];
+  bool _sending = false;
   _ReplyDraft? _replyDraft;
-
-  @override
-  void initState() {
-    super.initState();
-    _detailRefreshTimer = Timer.periodic(const Duration(seconds: 5), (_) {
-      final lifecycleState = WidgetsBinding.instance.lifecycleState;
-      if (lifecycleState != null &&
-          lifecycleState != AppLifecycleState.resumed) {
-        return;
-      }
-      unawaited(ref.read(messageSyncControllerProvider.notifier).syncNow());
-    });
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        unawaited(ref.read(messageSyncControllerProvider.notifier).syncNow());
-      }
-    });
-  }
+  final List<_PendingOutgoingMessage> _pendingOutgoing = [];
 
   @override
   void dispose() {
@@ -535,29 +519,30 @@ class _ConversationDetailPageState
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text(error.message)));
       }
-    } catch (_) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('附件发送失败')));
-      }
-    } finally {
-      if (mounted) {
-        setState(() {
-          _sending = false;
-          _pendingOutgoing.removeWhere((item) => item.id == pendingId);
-        });
-      }
-    }
-  }
-
-  Future<void> _sendPlaintextPayload({
-    required String plaintext,
-    required String senderUserId,
-    required String senderDeviceId,
-    required ConversationSummary? conversation,
-    required bool isGroup,
-    DevicePublicKeys? recipientDevice,
-    String? recipientUserId,
+                                        onTap: () {
+                                          Navigator.of(context).pop();
+                                          unawaited(() async {
+                                            final bytes = await repo.readStickerBytes(name);
+                                            if (bytes == null) return;
+                                            final size = await _decodeImageSize(bytes);
+                                            await _sendAttachment(
+                                              kind: AttachmentKind.sticker,
+                                              bytes: bytes,
+                                              mimeType: _mimeFromName(name, fallback: 'image/png'),
+                                              fileName: name,
+                                              width: size?.width,
+                                              height: size?.height,
+                                              pendingText: '表情包发送中...',
+                                              senderUserId: senderUserId,
+                                              senderDeviceId: senderDeviceId,
+                                              conversation: conversation,
+                                              isGroup: isGroup,
+                                              isTemporary: isTemporary,
+                                              recipientDevice: recipientDevice,
+                                              recipientUserId: recipientUserId,
+                                            );
+                                          }());
+                                        },
   }) async {
     if (isGroup) {
       final group = conversation;
@@ -784,68 +769,163 @@ class _ConversationDetailPageState
     DevicePublicKeys? recipientDevice,
     String? recipientUserId,
   }) async {
+    final repo = ref.read(stickerRepositoryProvider);
     await showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
       builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: const Icon(Icons.add_photo_alternate_outlined),
-              title: const Text('选择本地表情包图片'),
-              subtitle: const Text('发送前只保存在本机，点击后才作为加密附件上传'),
-              onTap: () {
-                Navigator.of(context).pop();
-                unawaited(_pickAndSendSticker(
-                  senderUserId: senderUserId,
-                  senderDeviceId: senderDeviceId,
-                  conversation: conversation,
-                  isGroup: isGroup,
-                  isTemporary: isTemporary,
-                  recipientDevice: recipientDevice,
-                  recipientUserId: recipientUserId,
-                ));
+        child: SizedBox(
+          height: 420,
+          child: StatefulBuilder(
+            builder: (context, setModalState) =>
+                FutureBuilder<List<Map<String, dynamic>>>(
+              future: repo.listStickers(),
+              builder: (context, snapshot) {
+                final stickers = snapshot.data ?? [];
+                return Column(
+                  children: [
+                    ListTile(
+                      leading: const Icon(Icons.add_photo_alternate_outlined),
+                      title: const Text('导入本地表情包图片'),
+                      subtitle: const Text('导入后可在会话中复用；长按可删除'),
+                      onTap: () async {
+                        final picked = await FilePicker.platform.pickFiles(
+                          type: FileType.image,
+                          withData: true,
+                        );
+                        final file = picked?.files.single;
+                        final bytes = file?.bytes;
+                        if (file == null || bytes == null) return;
+                        await repo.importSticker(bytes, file.name);
+                        setModalState(() {});
+                      },
+                    ),
+                    Expanded(
+                      child: stickers.isEmpty
+                          ? const Center(child: Text('暂无已导入的表情包'))
+                          : GridView.builder(
+                              padding: const EdgeInsets.all(12),
+                              gridDelegate:
+                                  const SliverGridDelegateWithFixedCrossAxisCount(
+                                crossAxisCount: 4,
+                                crossAxisSpacing: 8,
+                                mainAxisSpacing: 8,
+                                childAspectRatio: 1,
+                              ),
+                              itemCount: stickers.length,
+                              itemBuilder: (context, index) {
+                                final s = stickers[index];
+                                final path = s['path'] as String;
+                                final name = s['name'] as String;
+                                return Stack(
+                                  children: [
+                                    Material(
+                                      color: Colors.transparent,
+                                      child: InkWell(
+                                        onTap: () {
+                                          Navigator.of(context).pop();
+                                          unawaited(() async {
+                                            final bytes =
+                                                await repo.readStickerBytes(name);
+                                            if (bytes == null) return;
+                                            final size =
+                                                await _decodeImageSize(bytes);
+                                            await _sendAttachment(
+                                              kind: AttachmentKind.sticker,
+                                              bytes: bytes,
+                                              mimeType: _mimeFromName(name,
+                                                  fallback: 'image/png'),
+                                              fileName: name,
+                                              width: size?.width,
+                                              height: size?.height,
+                                              pendingText: '表情包发送中...',
+                                              senderUserId: senderUserId,
+                                              senderDeviceId: senderDeviceId,
+                                              conversation: conversation,
+                                              isGroup: isGroup,
+                                              isTemporary: isTemporary,
+                                              recipientDevice: recipientDevice,
+                                              recipientUserId: recipientUserId,
+                                            );
+                                          }());
+                                        },
+                                        child: ClipRRect(
+                                          borderRadius:
+                                              BorderRadius.circular(8),
+                                          child: Image.file(
+                                            File(path),
+                                            fit: BoxFit.cover,
+                                            width: double.infinity,
+                                            height: double.infinity,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    Positioned(
+                                      top: 2,
+                                      right: 2,
+                                      child: GestureDetector(
+                                        onTap: () async {
+                                          final scaffoldMessenger =
+                                              ScaffoldMessenger.of(context);
+                                          final sure = await showDialog<bool>(
+                                            context: context,
+                                            builder: (context) => AlertDialog(
+                                              title: const Text('删除表情包'),
+                                              content: Text('确定删除 "$name" 吗？'),
+                                              actions: [
+                                                TextButton(
+                                                  onPressed: () =>
+                                                      Navigator.of(context)
+                                                          .pop(false),
+                                                  child: const Text('取消'),
+                                                ),
+                                                FilledButton(
+                                                  onPressed: () =>
+                                                      Navigator.of(context)
+                                                          .pop(true),
+                                                  child: const Text('删除'),
+                                                ),
+                                              ],
+                                            ),
+                                          );
+                                          if (sure == true) {
+                                            await repo.deleteSticker(name);
+                                            setModalState(() {});
+                                            scaffoldMessenger.showSnackBar(
+                                              const SnackBar(
+                                                  content: Text('已删除表情包')),
+                                            );
+                                          }
+                                        },
+                                        child: Container(
+                                          decoration: BoxDecoration(
+                                            color: Color.fromRGBO(0, 0, 0, 0.4),
+                                            borderRadius:
+                                                BorderRadius.circular(20),
+                                          ),
+                                          padding: const EdgeInsets.all(4),
+                                          child: const Icon(
+                                            Icons.delete_outline,
+                                            size: 16,
+                                            color: Colors.white,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                );
+                              },
+                            ),
+                    ),
+                    const SizedBox(height: 8),
+                  ],
+                );
               },
             ),
-          ],
+          ),
         ),
       ),
-    );
-  }
-
-  Future<void> _pickAndSendSticker({
-    required String senderUserId,
-    required String senderDeviceId,
-    required ConversationSummary? conversation,
-    required bool isGroup,
-    required bool isTemporary,
-    DevicePublicKeys? recipientDevice,
-    String? recipientUserId,
-  }) async {
-    final picked = await FilePicker.platform.pickFiles(
-      type: FileType.image,
-      withData: true,
-    );
-    final file = picked?.files.single;
-    final bytes = file?.bytes;
-    if (file == null || bytes == null) return;
-    final size = await _decodeImageSize(bytes);
-    await _sendAttachment(
-      kind: AttachmentKind.sticker,
-      bytes: bytes,
-      mimeType: _mimeFromName(file.name, fallback: 'image/png'),
-      fileName: file.name,
-      width: size?.width,
-      height: size?.height,
-      pendingText: '表情包发送中...',
-      senderUserId: senderUserId,
-      senderDeviceId: senderDeviceId,
-      conversation: conversation,
-      isGroup: isGroup,
-      isTemporary: isTemporary,
-      recipientDevice: recipientDevice,
-      recipientUserId: recipientUserId,
     );
   }
 
