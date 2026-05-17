@@ -519,30 +519,24 @@ class _ConversationDetailPageState
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text(error.message)));
       }
-                                        onTap: () {
-                                          Navigator.of(context).pop();
-                                          unawaited(() async {
-                                            final bytes = await repo.readStickerBytes(name);
-                                            if (bytes == null) return;
-                                            final size = await _decodeImageSize(bytes);
-                                            await _sendAttachment(
-                                              kind: AttachmentKind.sticker,
-                                              bytes: bytes,
-                                              mimeType: _mimeFromName(name, fallback: 'image/png'),
-                                              fileName: name,
-                                              width: size?.width,
-                                              height: size?.height,
-                                              pendingText: '表情包发送中...',
-                                              senderUserId: senderUserId,
-                                              senderDeviceId: senderDeviceId,
-                                              conversation: conversation,
-                                              isGroup: isGroup,
-                                              isTemporary: isTemporary,
-                                              recipientDevice: recipientDevice,
-                                              recipientUserId: recipientUserId,
-                                            );
-                                          }());
-                                        },
+    } finally {
+      if (mounted) {
+        setState(() {
+          _sending = false;
+          _pendingOutgoing.removeWhere((item) => item.id == pendingId);
+        });
+      }
+    }
+  }
+
+  Future<void> _sendPlaintextPayload({
+    required String plaintext,
+    required String senderUserId,
+    required String senderDeviceId,
+    required ConversationSummary? conversation,
+    required bool isGroup,
+    DevicePublicKeys? recipientDevice,
+    String? recipientUserId,
   }) async {
     if (isGroup) {
       final group = conversation;
