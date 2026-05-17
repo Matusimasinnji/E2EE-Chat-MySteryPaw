@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:flutter/foundation.dart';
 
 import '../data/onboarding_repository.dart';
 import '../../auth/presentation/login_page.dart';
@@ -34,8 +35,8 @@ class _OnboardingDrawerPageState extends ConsumerState<OnboardingDrawerPage> {
     _OnboardingStep(
       iconAsset: 'assets/onboarding/device_mobile_question.svg',
       title: '如果设备已经不安全，\n匿爪也帮不了你。',
-      description1: '如果你的手机被恶意软件、远程控制、\n录屏工具或系统监控影响，\n消息可能在加密前或解密后被看到。',
-      description2: '端到端加密保护传输过程，\n不能修复一台已经被控制的设备。',
+      description1: '如果你的设备被恶意软件、远程控制、\n录屏工具或系统监控影响，\n消息可能在加密前或解密后被看到。',
+      description2: '端到端加密保护传输过程，\n无法保护一台已经被污染的设备。',
       primaryLabel: '继续',
       secondaryLabel: '返回',
     ),
@@ -108,7 +109,11 @@ class _OnboardingDrawerPageState extends ConsumerState<OnboardingDrawerPage> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final pageHeight = MediaQuery.of(context).size.height * 0.95;
+    // 仅在 iOS 上调整：顶部下移（卡片更低）并去掉底部 safe area 额外内边距
+    final isIOS = !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+    final pageHeight = isIOS
+      ? MediaQuery.of(context).size.height * 0.92
+      : MediaQuery.of(context).size.height * 0.95;
     final safeBottom = MediaQuery.of(context).viewPadding.bottom;
 
     return Scaffold(
@@ -132,9 +137,10 @@ class _OnboardingDrawerPageState extends ConsumerState<OnboardingDrawerPage> {
               curve: _isClosing ? Curves.easeInBack : Curves.easeOutCubic,
               child: Align(
                 alignment: Alignment.bottomCenter,
-                child: Padding(
-                  padding: EdgeInsets.fromLTRB(0, 0, 0, safeBottom),
-                  child: SizedBox(
+                  child: Padding(
+                    // iOS 去掉底部 safe area 的额外内边距，让卡片可以覆盖到底部；其他平台保留 safeBottom
+                    padding: isIOS ? EdgeInsets.zero : EdgeInsets.fromLTRB(0, 0, 0, safeBottom),
+                    child: SizedBox(
                     height: pageHeight,
                     width: double.infinity,
                     child: AppCard(
@@ -241,12 +247,13 @@ class _OnboardingCardContent extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
+    final isIOS = !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          const SizedBox(height: 18),
+          SizedBox(height: isIOS ? 32 : 18),
           TweenAnimationBuilder<double>(
             tween: Tween(begin: 0.9, end: 1.0),
             duration: const Duration(milliseconds: 420),
