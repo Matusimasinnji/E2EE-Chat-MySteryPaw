@@ -112,8 +112,8 @@ class _OnboardingDrawerPageState extends ConsumerState<OnboardingDrawerPage> {
     // 仅在 iOS 上调整：顶部下移（卡片更低）并去掉底部 safe area 额外内边距
     final isIOS = !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
     final pageHeight = isIOS
-      ? MediaQuery.of(context).size.height * 0.92
-      : MediaQuery.of(context).size.height * 0.95;
+        ? MediaQuery.of(context).size.height * 0.92
+        : MediaQuery.of(context).size.height * 0.94;
     final safeBottom = MediaQuery.of(context).viewPadding.bottom;
 
     return Scaffold(
@@ -137,10 +137,12 @@ class _OnboardingDrawerPageState extends ConsumerState<OnboardingDrawerPage> {
               curve: _isClosing ? Curves.easeInBack : Curves.easeOutCubic,
               child: Align(
                 alignment: Alignment.bottomCenter,
-                  child: Padding(
-                    // iOS 去掉底部 safe area 的额外内边距，让卡片可以覆盖到底部；其他平台保留 safeBottom
-                    padding: isIOS ? EdgeInsets.zero : EdgeInsets.fromLTRB(0, 0, 0, safeBottom),
-                    child: SizedBox(
+                child: Padding(
+                  // iOS 去掉底部 safe area 的额外内边距，让卡片可以覆盖到底部；其他平台保留 safeBottom
+                  padding: isIOS
+                      ? EdgeInsets.zero
+                      : EdgeInsets.fromLTRB(0, 0, 0, safeBottom),
+                  child: SizedBox(
                     height: pageHeight,
                     width: double.infinity,
                     child: AppCard(
