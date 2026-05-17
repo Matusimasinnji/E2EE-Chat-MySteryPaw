@@ -344,7 +344,7 @@ class SettingsPage extends ConsumerWidget {
             icon: const Icon(Icons.logout),
             label: const Text('退出登录'),
             style: ElevatedButton.styleFrom(
-              shape: const StadiumBorder(),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
               padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 18),
             ),
           ),

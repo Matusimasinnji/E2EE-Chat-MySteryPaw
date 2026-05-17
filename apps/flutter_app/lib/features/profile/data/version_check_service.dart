@@ -1,7 +1,5 @@
-import 'dart:io';
-
 import 'package:dio/dio.dart';
-import 'package:path_provider/path_provider.dart';
+import '../../update/update_service.dart';
 
 class VersionInfo {
   final String versionName;
@@ -86,19 +84,12 @@ class VersionCheckService {
     required void Function(int received, int total)? onProgress,
   }) async {
     try {
-      final tempDir = await getTemporaryDirectory();
-      final fileName = 'update_${DateTime.now().millisecondsSinceEpoch}.apk';
-      final filePath = File('${tempDir.path}/$fileName');
-
-      await _dio.download(
-        apkUrl,
-        filePath.path,
-        onReceiveProgress: (received, total) {
-          onProgress?.call(received, total);
-        },
-      );
-
-      return filePath.path;
+      final versionTag = DateTime.now().millisecondsSinceEpoch.toString();
+      final file = await UpdateService().downloadApk(apkUrl, versionTag,
+          onProgress: (received, total) {
+        onProgress?.call(received, total);
+      });
+      return file.path;
     } catch (e) {
       return null;
     }

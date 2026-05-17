@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:android_intent_plus/android_intent.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -18,6 +17,7 @@ import '../../conversations/data/conversation_cache_repository.dart';
 import '../../keys/data/device_key_repository.dart';
 import '../data/version_check_provider.dart';
 import '../data/version_check_service.dart';
+import '../../update/update_service.dart';
 
 class MyPage extends ConsumerWidget {
   const MyPage({super.key});
@@ -234,9 +234,12 @@ class MyPage extends ConsumerWidget {
         false;
     if (!confirmed) return;
     await ref.read(conversationCacheRepositoryProvider).clearAll(userId);
+    // Also clear downloaded update APKs and report freed space
+    final updateService = UpdateService();
+    final freedBytes = await updateService.clearCache();
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('缓存已清理')),
+        SnackBar(content: Text('缓存已清理，释放 ${ (freedBytes / (1024 * 1024)).toStringAsFixed(2) } MB')),
       );
     }
   }
@@ -244,15 +247,9 @@ class MyPage extends ConsumerWidget {
   void _installApk(String apkPath) {
     if (!Platform.isAndroid) return;
     try {
-      final intent = AndroidIntent(
-        action: 'android.intent.action.VIEW',
-        data: 'file://$apkPath',
-        type: 'application/vnd.android.package-archive',
-        flags: <int>[268435456], // FLAG_ACTIVITY_NEW_TASK
-      );
-      intent.launch();
+      UpdateService().installApk(apkPath);
     } catch (e) {
-      debugPrint('Failed to launch install intent: $e');
+      debugPrint('Failed to invoke native installApk: $e');
     }
   }
 
@@ -469,7 +466,7 @@ class MyPage extends ConsumerWidget {
             icon: const Icon(Icons.logout),
             label: const Text('退出登录'),
             style: ElevatedButton.styleFrom(
-              shape: const StadiumBorder(),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
               padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 18),
             ),
           ),
