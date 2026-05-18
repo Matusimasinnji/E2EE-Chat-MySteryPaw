@@ -221,9 +221,19 @@ class ConversationRepository {
     }
   }
 
-  Future<List<CiphertextMessage>> listMessages(String conversationId) async {
+  Future<({List<CiphertextMessage> messages, bool hasMore})> listMessages(
+    String conversationId, {
+    int? before,
+  }) async {
     try {
-      final response = await _apiClient.getJson('/messages/$conversationId');
+      final queryParams = <String, String>{
+        if (before != null) 'cursor': before.toString(),
+      };
+      final query = Uri(queryParameters: queryParams).query;
+      final path = query.isEmpty
+          ? '/messages/$conversationId'
+          : '/messages/$conversationId?$query';
+      final response = await _apiClient.getJson(path);
       if (!response.ok) {
         throw response.error?.toAppError() ?? const AppError('无法加载消息');
       }
@@ -231,7 +241,7 @@ class ConversationRepository {
       final messages = response.data?['messages'];
       if (messages is! List) {
         _connectivity.markOnline();
-        return const [];
+        return (messages: const <CiphertextMessage>[], hasMore: false);
       }
 
       final byId = <String, CiphertextMessage>{};
@@ -241,19 +251,21 @@ class ConversationRepository {
         byId[message.id] = message;
       }
 
-      final items = byId.values.toList(growable: false);
+      final items = byId.values.toList(growable: false)
+        ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
       final userId = _userId;
-      if (userId != null) {
+      if (userId != null && before == null) {
         await _cache.writeMessages(userId, conversationId, items);
       }
       _connectivity.markOnline();
-      return items;
+      final hasMore = response.data?['hasMore'] == true;
+      return (messages: items, hasMore: hasMore);
     } on AppError catch (error) {
       _connectivity.markOffline(error.message);
       final userId = _userId;
       if (userId != null) {
         final cached = await _cache.readMessages(userId, conversationId);
-        if (cached.isNotEmpty) return cached;
+        if (cached.isNotEmpty) return (messages: cached, hasMore: false);
       }
       rethrow;
     }
@@ -346,11 +358,33 @@ class ConversationRepository {
     }
   }
 
+  Future<void> addGroupMember({
+    required String conversationId,
+    required String memberUserId,
+    required int keyVersion,
+    required List<GroupKeyEnvelopeRequest> keyEnvelopes,
+  }) async {
+    final response = await _apiClient.postJson(
+      '/conversations/$conversationId/members',
+      body: {
+        'memberUserId': memberUserId,
+        'keyVersion': keyVersion,
+        'keyEnvelopes':
+            keyEnvelopes.map((envelope) => envelope.toJson()).toList(),
+      },
+    );
+    if (!response.ok) {
+      throw response.error?.toAppError() ??
+          const AppError('Unable to add group member.');
+    }
+  }
+
   Future<void> removeGroupMember({
     required String conversationId,
     required String memberUserId,
     required int keyVersion,
     required List<GroupKeyEnvelopeRequest> keyEnvelopes,
+    bool keepHistory = false,
   }) async {
     final response = await _apiClient.deleteJson(
       '/conversations/$conversationId/members/$memberUserId',
@@ -358,6 +392,7 @@ class ConversationRepository {
         'keyVersion': keyVersion,
         'keyEnvelopes':
             keyEnvelopes.map((envelope) => envelope.toJson()).toList(),
+        if (keepHistory) 'keepHistory': true,
       },
     );
     if (!response.ok) {
@@ -406,10 +441,12 @@ class ConversationRepository {
     }
     final events = response.data?['events'];
     if (events is! List) return const [];
-    return events
+    final items = events
         .whereType<Map<String, dynamic>>()
         .map(ConversationEvent.fromJson)
-        .toList(growable: false);
+        .toList(growable: false)
+      ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    return items;
   }
 
   Future<SyncPayload> sync({int? since}) async {
@@ -531,5 +568,29 @@ class ConversationRepository {
     final random = Random.secure();
     final bytes = List<int>.generate(byteLength, (_) => random.nextInt(256));
     return base64Url.encode(bytes).replaceAll('=', '');
+  }
+
+  Future<bool> getAllowRetainHistoryOnLeave(String conversationId) async {
+    final response = await _apiClient.getJson(
+      '/conversations/$conversationId/settings',
+    );
+    if (!response.ok) {
+      return false;
+    }
+    return response.data?['allowRetainHistoryOnLeave'] == true;
+  }
+
+  Future<void> setAllowRetainHistoryOnLeave(
+    String conversationId,
+    bool allow,
+  ) async {
+    final response = await _apiClient.patchJson(
+      '/conversations/$conversationId/settings',
+      body: {'allowRetainHistoryOnLeave': allow},
+    );
+    if (!response.ok) {
+      throw response.error?.toAppError() ??
+          const AppError('Unable to update conversation settings.');
+    }
   }
 }

@@ -11,6 +11,8 @@ class MessageBubble extends StatelessWidget {
     this.placeholder = false,
     this.quotePreview,
     this.recalled = false,
+    this.loading = false,
+    this.senderName,
     this.onReply,
     this.onRecall,
     super.key,
@@ -23,6 +25,8 @@ class MessageBubble extends StatelessWidget {
   final bool placeholder;
   final String? quotePreview;
   final bool recalled;
+  final bool loading;
+  final String? senderName;
   final VoidCallback? onReply;
   final VoidCallback? onRecall;
 
@@ -78,7 +82,9 @@ class MessageBubble extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    final bubbleColor = recalled
+    final bubbleColor = loading
+        ? colorScheme.surfaceContainerHighest
+        : recalled
         ? colorScheme.surfaceContainerHighest
         : failed
             ? colorScheme.errorContainer
@@ -87,7 +93,9 @@ class MessageBubble extends StatelessWidget {
                 : isMine
                     ? colorScheme.primaryContainer
                     : colorScheme.surfaceContainerHighest;
-    final textColor = recalled
+    final textColor = loading
+        ? colorScheme.onSurfaceVariant
+        : recalled
         ? colorScheme.onSurfaceVariant
         : failed
             ? colorScheme.onErrorContainer
@@ -144,21 +152,36 @@ class MessageBubble extends StatelessWidget {
                     ),
                     const SizedBox(height: 6),
                   ],
-                  Text(
-                    recalled ? '消息已撤回' : text,
-                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                          color: textColor,
-                          fontStyle:
-                              recalled ? FontStyle.italic : FontStyle.normal,
-                        ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    message.createdAt.toLocal().toString().substring(11, 16),
-                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                          color: textColor.withValues(alpha: 0.72),
-                        ),
-                  ),
+                  if (senderName != null && !isMine)
+                    Text(
+                      senderName!,
+                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                            color: colorScheme.primary,
+                            fontWeight: FontWeight.w600,
+                          ),
+                    ),
+                  if (loading)
+                    const SizedBox.square(
+                      dimension: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  else ...[
+                    Text(
+                      recalled ? '消息已撤回' : text,
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                            color: textColor,
+                            fontStyle:
+                                recalled ? FontStyle.italic : FontStyle.normal,
+                          ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      message.createdAt.toLocal().toString().substring(11, 16),
+                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                            color: textColor.withValues(alpha: 0.72),
+                          ),
+                    ),
+                  ],
                 ],
               ),
             ),

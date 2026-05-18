@@ -51,7 +51,14 @@ export const addConversationMemberRequestSchema = z
 export const removeConversationMemberRequestSchema = z
   .object({
     keyVersion: z.number().int().min(1).max(1_000_000),
-    keyEnvelopes: z.array(keyEnvelopeSchema).min(1).max(512)
+    keyEnvelopes: z.array(keyEnvelopeSchema).min(1).max(512),
+    keepHistory: z.boolean().optional()
+  })
+  .strict();
+
+export const updateConversationSettingRequestSchema = z
+  .object({
+    allowRetainHistoryOnLeave: z.boolean().optional()
   })
   .strict();
 

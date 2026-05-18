@@ -10,7 +10,8 @@ import {
   listConversationKeyEnvelopesQuerySchema,
   removeConversationMemberRequestSchema,
   transferConversationOwnerRequestSchema,
-  updateConversationRequestSchema
+  updateConversationRequestSchema,
+  updateConversationSettingRequestSchema
 } from "@e2ee-chat/shared";
 import { DEFAULT_PAGE_SIZE } from "@e2ee-chat/config";
 import type { AppEnv } from "../env";
@@ -28,13 +29,18 @@ import {
   listMemberDeviceKeysForConversation,
   listConversationsForUser,
   selectConversationForUser,
+  selectActiveConversationForUser,
   selectConversationMember,
+  selectConversationMemberIncludingRetained,
+  listConversationMembersIncludingRetained,
   selectDeviceForUser,
   selectOpenTemporaryRoomByCodeHash,
   updateConversationCurrentKeyVersion,
   updateConversationDeletedAt,
   updateConversationMemberRemovedAt,
+  updateConversationMemberRetainHistory,
   updateConversationMemberRole,
+  updateConversationAllowRetainHistory,
   updateConversationTitle
 } from "../db/queries";
 import { hmacSha256Base64Url } from "../services/crypto-safe";
@@ -365,11 +371,10 @@ conversationsRoutes.patch("/:conversationId", async (c) => {
   const params = conversationIdParamSchema.safeParse(c.req.param());
   const parsed = updateConversationRequestSchema.safeParse(await readJson(c));
   if (!params.success || !parsed.success) {
-    return fail(c, 422, "VALIDATION_ERROR", "Invalid conversation update request.");
+    return fail(c, 422, "VALIDATION_ERROR", "Invalid update conversation request.");
   }
-
   const user = c.get("user");
-  const conversation = await selectConversationForUser(
+  const conversation = await selectActiveConversationForUser(
     c.env.DB,
     params.data.conversationId,
     user.id
@@ -422,14 +427,16 @@ conversationsRoutes.get("/:conversationId/members", async (c) => {
     return fail(c, 404, "CONVERSATION_NOT_FOUND", "Conversation was not found.");
   }
 
-  const members = await listConversationMembers(c.env.DB, parsed.data.conversationId);
+  const members = await listConversationMembersIncludingRetained(c.env.DB, parsed.data.conversationId);
   return ok(c, {
     members: members.results.map((member) => ({
       userId: member.user_id,
       displayName: member.display_name ?? "",
       role: member.role,
       tempAlias: member.temp_alias,
-      joinedAt: member.created_at
+      joinedAt: member.created_at,
+      removedAt: member.removed_at,
+      retainHistory: member.retain_history === 1
     }))
   });
 });
@@ -442,7 +449,7 @@ conversationsRoutes.post("/:conversationId/members", async (c) => {
   }
 
   const user = c.get("user");
-  const conversation = await selectConversationForUser(
+  const conversation = await selectActiveConversationForUser(
     c.env.DB,
     params.data.conversationId,
     user.id
@@ -530,12 +537,26 @@ conversationsRoutes.delete("/:conversationId/members/:memberUserId", async (c) =
   }
 
   const now = nowUnixMs();
-  await updateConversationMemberRemovedAt(
-    c.env.DB,
-    params.data.conversationId,
-    params.data.memberUserId,
-    now
-  );
+  const keepHistory = parsed.data.keepHistory === true && isSelfRemoval;
+  const allowRetain = conversation.allow_retain_history_on_leave !== 0;
+
+  if (keepHistory && allowRetain) {
+    await updateConversationMemberRetainHistory(
+      c.env.DB,
+      params.data.conversationId,
+      params.data.memberUserId,
+      now,
+      1
+    );
+  } else {
+    await updateConversationMemberRemovedAt(
+      c.env.DB,
+      params.data.conversationId,
+      params.data.memberUserId,
+      now
+    );
+  }
+
   const saved = await persistKeyVersion(c.env.DB, {
     conversationId: params.data.conversationId,
     keyVersion: parsed.data.keyVersion,
@@ -559,7 +580,7 @@ conversationsRoutes.delete("/:conversationId/members/:memberUserId", async (c) =
     createdAt: now
   });
 
-  return ok(c, { keyVersion: parsed.data.keyVersion });
+  return ok(c, { keyVersion: parsed.data.keyVersion, keepHistory: keepHistory && allowRetain });
 });
 
 conversationsRoutes.post("/:conversationId/owner", async (c) => {
@@ -837,6 +858,53 @@ conversationsRoutes.get("/:conversationId/member-keys", async (c) => {
 
   return ok(c, {
     members: Array.from(members.values())
+  });
+});
+
+conversationsRoutes.get("/:conversationId/settings", async (c) => {
+  const params = conversationIdParamSchema.safeParse(c.req.param());
+  if (!params.success) {
+    return fail(c, 422, "VALIDATION_ERROR", "Invalid conversation id.");
+  }
+  const user = c.get("user");
+  const conversation = await selectConversationForUser(
+    c.env.DB,
+    params.data.conversationId,
+    user.id
+  );
+  if (!conversation) {
+    return fail(c, 404, "CONVERSATION_NOT_FOUND", "Conversation was not found.");
+  }
+  return ok(c, {
+    allowRetainHistoryOnLeave: conversation.allow_retain_history_on_leave !== 0
+  });
+});
+
+conversationsRoutes.patch("/:conversationId/settings", async (c) => {
+  const params = conversationIdParamSchema.safeParse(c.req.param());
+  const parsed = updateConversationSettingRequestSchema.safeParse(await readJson(c));
+  if (!params.success || !parsed.success) {
+    return fail(c, 422, "VALIDATION_ERROR", "Invalid settings request.");
+  }
+  const user = c.get("user");
+  const conversation = await selectActiveConversationForUser(
+    c.env.DB,
+    params.data.conversationId,
+    user.id
+  );
+  const actor = await selectConversationMember(c.env.DB, params.data.conversationId, user.id);
+  if (!conversation || !actor || actor.role !== "owner") {
+    return fail(c, 403, "CONVERSATION_ACCESS_DENIED", "Only the group owner can modify settings.");
+  }
+  if (parsed.data.allowRetainHistoryOnLeave !== undefined) {
+    await updateConversationAllowRetainHistory(
+      c.env.DB,
+      params.data.conversationId,
+      parsed.data.allowRetainHistoryOnLeave ? 1 : 0
+    );
+  }
+  return ok(c, {
+    allowRetainHistoryOnLeave: parsed.data.allowRetainHistoryOnLeave ?? (conversation.allow_retain_history_on_leave !== 0)
   });
 });
 

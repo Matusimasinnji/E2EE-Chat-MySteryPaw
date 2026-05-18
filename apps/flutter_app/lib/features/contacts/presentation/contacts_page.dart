@@ -117,6 +117,30 @@ class ContactsPage extends ConsumerWidget {
     ref.invalidate(contactsProvider);
   }
 
+  Future<void> _toggleBlock(
+    BuildContext context,
+    WidgetRef ref,
+    ContactEntry contact,
+    bool blocked,
+  ) async {
+    final userId = ref.read(sessionControllerProvider).user?.id;
+    if (userId == null) return;
+    await ref.read(contactRepositoryProvider).setBlocked(
+          userId,
+          contact.id,
+          blocked,
+        );
+    ref.invalidate(contactsProvider);
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+            content: Text(blocked
+                ? '已拉黑 ${contact.title}'
+                : '已取消拉黑 ${contact.title}')),
+      );
+    }
+  }
+
   Future<void> _startChat(
     BuildContext context,
     WidgetRef ref,
@@ -255,7 +279,7 @@ class ContactsPage extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('联系人'),
+        title: const Text('联系人', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w700)),
         actions: [
           IconButton(
             tooltip: '搜索联系人',
@@ -340,13 +364,22 @@ class ContactsPage extends ConsumerWidget {
                     onSelected: (value) {
                       if (value == 'chat') {
                         _startChat(context, ref, contact);
+                      } else if (value == 'block') {
+                        _toggleBlock(context, ref, contact, true);
+                      } else if (value == 'unblock') {
+                        _toggleBlock(context, ref, contact, false);
                       } else if (value == 'delete') {
                         _removeContact(context, ref, contact);
                       }
                     },
-                    itemBuilder: (context) => const [
-                      PopupMenuItem(value: 'chat', child: Text('发消息')),
-                      PopupMenuItem(value: 'delete', child: Text('删除')),
+                    itemBuilder: (context) => [
+                      const PopupMenuItem(value: 'chat', child: Text('发消息')),
+                      if (contact.blocked)
+                        const PopupMenuItem(
+                            value: 'unblock', child: Text('取消拉黑'))
+                      else
+                        const PopupMenuItem(value: 'block', child: Text('拉黑')),
+                      const PopupMenuItem(value: 'delete', child: Text('删除')),
                     ],
                   ),
                   onTap: () => context.push(

@@ -76,6 +76,8 @@ class ConversationMemberKeys {
     this.role,
     this.tempAlias,
     this.joinedAt,
+    this.removedAt,
+    this.retainHistory = false,
   });
 
   factory ConversationMemberKeys.fromJson(Map<String, dynamic> json) {
@@ -90,6 +92,12 @@ class ConversationMemberKeys {
           : DateTime.fromMillisecondsSinceEpoch(
               int.tryParse(json['joinedAt'].toString()) ?? 0,
             ),
+      removedAt: json['removedAt'] == null
+          ? null
+          : DateTime.fromMillisecondsSinceEpoch(
+              int.tryParse(json['removedAt'].toString()) ?? 0,
+            ),
+      retainHistory: json['retainHistory'] == true,
       devices: devices is List
           ? devices
               .whereType<Map<String, dynamic>>()
@@ -105,6 +113,8 @@ class ConversationMemberKeys {
   final String? role;
   final int? tempAlias;
   final DateTime? joinedAt;
+  final DateTime? removedAt;
+  final bool retainHistory;
 }
 
 class TemporaryRoomResult {

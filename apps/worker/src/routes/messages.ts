@@ -13,6 +13,7 @@ import {
   recallMessage,
   selectConversationMember,
   selectConversationForUser,
+  selectActiveConversationForUser,
   selectDeviceForUser,
   selectMessageForConversationMember,
   selectTemporaryRoomByConversation,
@@ -65,7 +66,7 @@ messagesRoutes.post("/", async (c) => {
   }
 
   const user = c.get("user");
-  const conversation = await selectConversationForUser(c.env.DB, input.conversationId, user.id);
+  const conversation = await selectActiveConversationForUser(c.env.DB, input.conversationId, user.id);
   if (!conversation) {
     return fail(c, 404, "CONVERSATION_NOT_FOUND", "Conversation was not found.");
   }
@@ -132,15 +133,27 @@ messagesRoutes.get("/:conversationId", async (c) => {
     return fail(c, 404, "CONVERSATION_NOT_FOUND", "Conversation was not found.");
   }
 
+  const limit = query.data.limit ?? DEFAULT_PAGE_SIZE;
+  const cursorRaw = query.data.cursor;
+  const cursor = cursorRaw != null ? parseInt(cursorRaw, 10) : undefined;
+  if (cursorRaw != null && (isNaN(cursor as number) || (cursor as number) <= 0)) {
+    return fail(c, 422, "VALIDATION_ERROR", "Invalid cursor value.");
+  }
+
   const result = await listMessagesForConversation(
     c.env.DB,
     params.data.conversationId,
     c.get("user").id,
-    query.data.limit ?? DEFAULT_PAGE_SIZE
+    limit + 1,
+    cursor as number | undefined
   );
 
+  const messages = result.results.slice(0, limit);
+  const hasMore = result.results.length > limit;
+
   return ok(c, {
-    messages: result.results.map(toMessage)
+    messages: messages.map(toMessage),
+    hasMore
   });
 });
 

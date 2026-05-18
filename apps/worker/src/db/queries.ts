@@ -89,6 +89,7 @@ export type ConversationRow = {
   kind: string;
   current_key_version: number | null;
   created_by_user_id: string;
+  allow_retain_history_on_leave?: number;
   created_at: number;
   updated_at: number;
   deleted_at: number | null;
@@ -99,6 +100,7 @@ export type ConversationMemberRow = {
   user_id: string;
   role: string;
   temp_alias: number | null;
+  retain_history?: number;
   created_at: number;
   removed_at: number | null;
   display_name?: string;
@@ -603,6 +605,21 @@ export const selectConversationForUser = (db: D1Database, conversationId: string
       INNER JOIN conversation_members ON conversation_members.conversation_id = conversations.id
       WHERE conversations.id = ?
         AND conversation_members.user_id = ?
+        AND (conversation_members.removed_at IS NULL OR conversation_members.retain_history = 1)
+        AND conversations.deleted_at IS NULL
+      LIMIT 1`
+    )
+    .bind(conversationId, userId)
+    .first<ConversationRow>();
+
+export const selectActiveConversationForUser = (db: D1Database, conversationId: string, userId: string) =>
+  db
+    .prepare(
+      `SELECT conversations.*
+      FROM conversations
+      INNER JOIN conversation_members ON conversation_members.conversation_id = conversations.id
+      WHERE conversations.id = ?
+        AND conversation_members.user_id = ?
         AND conversation_members.removed_at IS NULL
         AND conversations.deleted_at IS NULL
       LIMIT 1`
@@ -832,8 +849,9 @@ export const listConversationEventsForUser = (
         ON conversation_members.conversation_id = conversation_events.conversation_id
       WHERE conversation_events.conversation_id = ?
         AND conversation_members.user_id = ?
+        AND (conversation_members.removed_at IS NULL OR conversation_members.retain_history = 1)
         AND conversation_events.created_at >= conversation_members.created_at
-      ORDER BY conversation_events.created_at ASC
+      ORDER BY conversation_events.created_at DESC, conversation_events.id DESC
       LIMIT ?`
     )
     .bind(conversationId, userId, limit)
@@ -853,11 +871,11 @@ export const listSyncEventsForUser = (
         ON conversation_members.conversation_id = conversation_events.conversation_id
       INNER JOIN conversations ON conversations.id = conversation_events.conversation_id
       WHERE conversation_members.user_id = ?
-        AND conversation_members.removed_at IS NULL
+        AND (conversation_members.removed_at IS NULL OR conversation_members.retain_history = 1)
         AND conversations.deleted_at IS NULL
         AND conversation_events.created_at >= conversation_members.created_at
         AND conversation_events.created_at > ?
-      ORDER BY conversation_events.created_at ASC
+      ORDER BY conversation_events.created_at ASC, conversation_events.id ASC
       LIMIT ?`
     )
     .bind(userId, since, limit)
@@ -910,7 +928,7 @@ export const listConversationsForUser = (db: D1Database, userId: string, limit: 
       FROM conversations
       INNER JOIN conversation_members ON conversation_members.conversation_id = conversations.id
       WHERE conversation_members.user_id = ?
-        AND conversation_members.removed_at IS NULL
+        AND (conversation_members.removed_at IS NULL OR conversation_members.retain_history = 1)
         AND conversations.deleted_at IS NULL
         AND (
           conversations.kind != 'direct'
@@ -941,7 +959,7 @@ export const listSyncConversationsForUser = (
       FROM conversations
       INNER JOIN conversation_members ON conversation_members.conversation_id = conversations.id
       WHERE conversation_members.user_id = ?
-        AND conversation_members.removed_at IS NULL
+        AND (conversation_members.removed_at IS NULL OR conversation_members.retain_history = 1)
         AND conversations.deleted_at IS NULL
         AND (
           conversations.kind != 'direct'
@@ -1011,7 +1029,7 @@ export const selectMessageForConversationMember = (
       INNER JOIN conversations ON conversations.id = messages.conversation_id
       WHERE messages.id = ?
         AND conversation_members.user_id = ?
-        AND conversation_members.removed_at IS NULL
+        AND (conversation_members.removed_at IS NULL OR conversation_members.retain_history = 1)
         AND conversations.deleted_at IS NULL
       LIMIT 1`
     )
@@ -1035,7 +1053,8 @@ export const listMessagesForConversation = (
   db: D1Database,
   conversationId: string,
   userId: string,
-  limit: number
+  limit: number,
+  cursor?: number
 ) =>
   db
     .prepare(
@@ -1044,11 +1063,18 @@ export const listMessagesForConversation = (
       INNER JOIN conversation_members ON conversation_members.conversation_id = messages.conversation_id
       WHERE messages.conversation_id = ?
         AND conversation_members.user_id = ?
+        AND (conversation_members.removed_at IS NULL OR conversation_members.retain_history = 1)
         AND messages.created_at >= conversation_members.created_at
-      ORDER BY messages.created_at ASC
+        ${cursor != null ? "AND messages.created_at < ?" : ""}
+      ORDER BY messages.created_at DESC, messages.id DESC
       LIMIT ?`
     )
-    .bind(conversationId, userId, limit)
+    .bind(
+      conversationId,
+      userId,
+      ...(cursor != null ? [cursor] : []),
+      limit
+    )
     .all<MessageRow>();
 
 export const listSyncMessagesForUser = (
@@ -1064,11 +1090,11 @@ export const listSyncMessagesForUser = (
       INNER JOIN conversation_members ON conversation_members.conversation_id = messages.conversation_id
       INNER JOIN conversations ON conversations.id = messages.conversation_id
       WHERE conversation_members.user_id = ?
-        AND conversation_members.removed_at IS NULL
+        AND (conversation_members.removed_at IS NULL OR conversation_members.retain_history = 1)
         AND conversations.deleted_at IS NULL
         AND messages.created_at >= conversation_members.created_at
         AND messages.created_at > ?
-      ORDER BY messages.created_at ASC
+      ORDER BY messages.created_at ASC, messages.id ASC
       LIMIT ?`
     )
     .bind(userId, since, limit)
@@ -1125,7 +1151,7 @@ export const selectCompletedAttachmentForMember = (
         ON conversations.id = attachments.conversation_id
       WHERE attachments.id = ?
         AND conversation_members.user_id = ?
-        AND conversation_members.removed_at IS NULL
+        AND (conversation_members.removed_at IS NULL OR conversation_members.retain_history = 1)
         AND conversations.deleted_at IS NULL
         AND attachments.completed_at IS NOT NULL
       LIMIT 1`
@@ -1147,3 +1173,62 @@ export const completeAttachment = (
     )
     .bind(ciphertextSha256, completedAt, attachmentId)
     .run();
+
+export const updateConversationMemberRetainHistory = (
+  db: D1Database,
+  conversationId: string,
+  userId: string,
+  removedAt: number,
+  retainHistory: number
+) =>
+  db
+    .prepare(
+      `UPDATE conversation_members
+      SET removed_at = ?, retain_history = ?
+      WHERE conversation_id = ? AND user_id = ? AND removed_at IS NULL`
+    )
+    .bind(removedAt, retainHistory, conversationId, userId)
+    .run();
+
+export const updateConversationAllowRetainHistory = (
+  db: D1Database,
+  conversationId: string,
+  allow: number
+) =>
+  db
+    .prepare(
+      `UPDATE conversations
+      SET allow_retain_history_on_leave = ?, updated_at = ?
+      WHERE id = ? AND deleted_at IS NULL`
+    )
+    .bind(allow, Date.now(), conversationId)
+    .run();
+
+export const listConversationMembersIncludingRetained = (db: D1Database, conversationId: string) =>
+  db
+    .prepare(
+      `SELECT
+        conversation_members.*,
+        users.display_name AS display_name
+      FROM conversation_members
+      INNER JOIN users ON users.id = conversation_members.user_id
+      WHERE conversation_members.conversation_id = ?
+        AND users.disabled_at IS NULL
+      ORDER BY conversation_members.created_at ASC`
+    )
+    .bind(conversationId)
+    .all<ConversationMemberRow>();
+
+export const selectConversationMemberIncludingRetained = (
+  db: D1Database,
+  conversationId: string,
+  userId: string
+) =>
+  db
+    .prepare(
+      `SELECT * FROM conversation_members
+      WHERE conversation_id = ? AND user_id = ?
+      LIMIT 1`
+    )
+    .bind(conversationId, userId)
+    .first<ConversationMemberRow>();

@@ -14,6 +14,7 @@ import '../../../core/network/dio_factory.dart';
 import '../../../core/sync/message_sync_controller.dart';
 import '../../auth/data/auth_repository.dart';
 import '../../conversations/data/conversation_cache_repository.dart';
+import '../../conversations/data/conversation_local_settings.dart';
 import '../../keys/data/device_key_repository.dart';
 import '../data/version_check_provider.dart';
 import '../data/version_check_service.dart';
@@ -357,7 +358,7 @@ class MyPage extends ConsumerWidget {
     final apiBaseUrl = ref.watch(apiBaseUrlControllerProvider);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('我的')),
+      appBar: AppBar(title: const Text('我的', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w700))),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
@@ -428,6 +429,7 @@ class MyPage extends ConsumerWidget {
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => _clearCache(context, ref),
               ),
+              _GlobalAutoDownloadTile(),
               SwitchListTile(
                 secondary: const Icon(Icons.sync),
                 title: const Text('消息自动同步'),
@@ -476,6 +478,79 @@ class MyPage extends ConsumerWidget {
         ],
       ),
       bottomNavigationBar: const AppBottomNav(currentIndex: 2),
+    );
+  }
+}
+
+class _GlobalAutoDownloadTile extends ConsumerWidget {
+  const _GlobalAutoDownloadTile();
+
+  String _formatBytes(int bytes) {
+    if (bytes <= 0) return '不自动下载';
+    if (bytes < 1024) return '$bytes B';
+    if (bytes < 1024 * 1024) {
+      return '${(bytes / 1024).toStringAsFixed(1)} KB';
+    }
+    return '${(bytes / 1024 / 1024).toStringAsFixed(1)} MB';
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final userId = ref.watch(sessionControllerProvider).user?.id;
+    return ListTile(
+      leading: const Icon(Icons.download_for_offline_outlined),
+      title: const Text('附件自动下载阈值（全局）'),
+      subtitle: FutureBuilder<int>(
+        future: userId == null
+            ? Future.value(0)
+            : ref
+                .read(conversationLocalSettingsProvider)
+                .autoDownloadBytes(userId),
+        builder: (context, snapshot) {
+          final value = snapshot.data ?? 0;
+          return Text('当前：${_formatBytes(value)}');
+        },
+      ),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: userId == null
+          ? null
+          : () async {
+              final next = await showModalBottomSheet<int>(
+                context: context,
+                showDragHandle: true,
+                builder: (context) => SafeArea(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      ListTile(
+                        title: const Text('不自动下载'),
+                        onTap: () => Navigator.of(context).pop(0),
+                      ),
+                      ListTile(
+                        title: const Text('小于 1 MB'),
+                        onTap: () =>
+                            Navigator.of(context).pop(1024 * 1024),
+                      ),
+                      ListTile(
+                        title: const Text('小于 10 MB'),
+                        onTap: () =>
+                            Navigator.of(context).pop(10 * 1024 * 1024),
+                      ),
+                      ListTile(
+                        title: const Text('小于 50 MB'),
+                        onTap: () =>
+                            Navigator.of(context).pop(50 * 1024 * 1024),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+              if (next != null) {
+                await ref
+                    .read(conversationLocalSettingsProvider)
+                    .setAutoDownloadBytes(userId, next);
+              }
+            },
     );
   }
 }

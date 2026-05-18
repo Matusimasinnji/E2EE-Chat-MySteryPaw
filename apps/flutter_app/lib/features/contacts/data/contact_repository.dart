@@ -18,6 +18,7 @@ class ContactEntry {
     this.isGuest = false,
     this.remark,
     this.conversationId,
+    this.blocked = false,
   });
 
   factory ContactEntry.fromJson(Map<String, dynamic> json) {
@@ -29,6 +30,7 @@ class ContactEntry {
       isGuest: json['isGuest'] == true,
       remark: json['remark']?.toString(),
       conversationId: json['conversationId']?.toString(),
+      blocked: json['blocked'] == true,
     );
   }
 
@@ -49,6 +51,7 @@ class ContactEntry {
   final bool isGuest;
   final String? remark;
   final String? conversationId;
+  final bool blocked;
 
   String get title =>
       remark == null || remark!.trim().isEmpty ? displayName : remark!.trim();
@@ -61,9 +64,10 @@ class ContactEntry {
         'isGuest': isGuest,
         'remark': remark,
         'conversationId': conversationId,
+        'blocked': blocked,
       };
 
-  ContactEntry copyWith({String? remark, String? conversationId}) {
+  ContactEntry copyWith({String? remark, String? conversationId, bool? blocked}) {
     return ContactEntry(
       id: id,
       email: email,
@@ -72,6 +76,7 @@ class ContactEntry {
       isGuest: isGuest,
       remark: remark ?? this.remark,
       conversationId: conversationId ?? this.conversationId,
+      blocked: blocked ?? this.blocked,
     );
   }
 }
@@ -159,6 +164,22 @@ class ContactRepository {
                 ? contact.copyWith(conversationId: conversationId)
                 : contact,
           )
+          .toList(),
+    );
+  }
+
+  Future<void> setBlocked(
+    String userId,
+    String contactId,
+    bool blocked,
+  ) async {
+    final contacts = await list(userId);
+    await save(
+      userId,
+      contacts
+          .map((contact) => contact.id == contactId
+              ? contact.copyWith(blocked: blocked)
+              : contact)
           .toList(),
     );
   }

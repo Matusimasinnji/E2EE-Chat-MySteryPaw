@@ -378,7 +378,9 @@ class _ConversationListPageState extends ConsumerState<ConversationListPage> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-                _selecting ? '已选择 ${_selectedConversationIds.length} 项' : '聊天'),
+              _selecting ? '已选择 ${_selectedConversationIds.length} 项' : '聊天',
+              style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w700),
+            ),
             if (!connectivity.reachable)
               Text(
                 connectivity.message ?? '无法连接至服务端',

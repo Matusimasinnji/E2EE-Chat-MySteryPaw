@@ -22,6 +22,10 @@ class ConversationLocalSettings {
       'conversation.$userId.$conversationId.savePeerPlaintext';
   String _autoDownloadBytesKey(String userId) =>
       'conversation.$userId.autoDownloadBytes';
+  String _autoDownloadBytesPerConversationKey(String userId, String conversationId) =>
+      'conversation.$userId.$conversationId.autoDownloadBytes';
+  String _peerFingerprintKey(String userId, String conversationId) =>
+      'conversation.$userId.$conversationId.peerFingerprint';
 
   Future<String?> readRemark(String userId, String conversationId) {
     return _storage.read(key: _remarkKey(userId, conversationId));
@@ -94,10 +98,45 @@ class ConversationLocalSettings {
         0;
   }
 
+  Future<int> autoDownloadBytesForConversation(String userId, String conversationId) async {
+    final perChat = await _storage.read(
+        key: _autoDownloadBytesPerConversationKey(userId, conversationId));
+    if (perChat != null && perChat.isNotEmpty) {
+      return int.tryParse(perChat) ?? 0;
+    }
+    return autoDownloadBytes(userId);
+  }
+
   Future<void> setAutoDownloadBytes(String userId, int bytes) {
     return _storage.write(
       key: _autoDownloadBytesKey(userId),
-      value: bytes.clamp(0, 50 * 1024 * 1024).toString(),
+      value: bytes.clamp(0, 100 * 1024 * 1024).toString(),
+    );
+  }
+
+  Future<void> setAutoDownloadBytesForConversation(
+    String userId,
+    String conversationId,
+    int bytes,
+  ) {
+    return _storage.write(
+      key: _autoDownloadBytesPerConversationKey(userId, conversationId),
+      value: bytes.clamp(0, 100 * 1024 * 1024).toString(),
+    );
+  }
+
+  Future<String?> readPeerFingerprint(String userId, String conversationId) {
+    return _storage.read(key: _peerFingerprintKey(userId, conversationId));
+  }
+
+  Future<void> writePeerFingerprint(
+    String userId,
+    String conversationId,
+    String fingerprint,
+  ) {
+    return _storage.write(
+      key: _peerFingerprintKey(userId, conversationId),
+      value: fingerprint,
     );
   }
 }

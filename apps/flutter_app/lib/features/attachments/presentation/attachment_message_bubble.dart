@@ -56,8 +56,9 @@ class _AttachmentMessageBubbleState
     if (userId == null) return false;
     if (widget.message.senderUserId == userId) return true;
     final threshold =
-        await ref.read(conversationLocalSettingsProvider).autoDownloadBytes(
+        await ref.read(conversationLocalSettingsProvider).autoDownloadBytesForConversation(
               userId,
+              widget.message.conversationId,
             );
     return threshold > 0 && widget.payload.originalSize <= threshold;
   }
