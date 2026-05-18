@@ -107,6 +107,7 @@ class _ConversationDetailPageState
   Timer? _detailRefreshTimer;
   bool _didScrollToInitialMessage = false;
   bool _sending = false;
+  double _lastBottomInset = 0;
   _ReplyDraft? _replyDraft;
   final List<_PendingOutgoingMessage> _pendingOutgoing = [];
 
@@ -122,11 +123,29 @@ class _ConversationDetailPageState
     if (!_scrollController.hasClients) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_scrollController.hasClients) return;
-      _scrollController.animateTo(
-        _scrollController.position.maxScrollExtent,
-        duration: const Duration(milliseconds: 180),
-        curve: Curves.easeOut,
-      );
+      final maxExtent = _scrollController.position.maxScrollExtent;
+      if (maxExtent > 0) {
+        _scrollController.animateTo(
+          maxExtent,
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOut,
+        );
+      }
+    });
+  }
+
+  void _scrollToLatestAfterKeyboard() {
+    if (!_scrollController.hasClients) return;
+    Future.delayed(const Duration(milliseconds: 350), () {
+      if (!mounted || !_scrollController.hasClients) return;
+      final maxExtent = _scrollController.position.maxScrollExtent;
+      if (maxExtent > 0) {
+        _scrollController.animateTo(
+          maxExtent,
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOut,
+        );
+      }
     });
   }
 
@@ -909,9 +928,9 @@ class _ConversationDetailPageState
                                     ),
                                   ],
                                 );
-                              },
-                            ),
-                    ),
+              },
+            ),
+          ),
                     const SizedBox(height: 8),
                   ],
                 );
@@ -1765,6 +1784,14 @@ class _ConversationDetailPageState
             .read(conversationLocalSettingsProvider)
             .readRemark(currentUser.id, widget.conversationId);
 
+    final bottomInset = MediaQuery.of(context).viewInsets.bottom;
+    if (bottomInset > 0 && _lastBottomInset == 0) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _scrollToLatestAfterKeyboard();
+      });
+    }
+    _lastBottomInset = bottomInset;
+
     return Scaffold(
       appBar: AppBar(
         leading: BackButton(
@@ -1844,7 +1871,10 @@ class _ConversationDetailPageState
               keyVersion: conversationValue!.currentKeyVersion!,
             ),
           Expanded(
-            child: messages.when(
+            child: GestureDetector(
+              onTap: () => FocusScope.of(context).unfocus(),
+              behavior: HitTestBehavior.translucent,
+              child: messages.when(
               loading: () => const Center(child: CircularProgressIndicator()),
               error: (error, _) => Center(child: Text(error.toString())),
               data: (items) {
@@ -1863,6 +1893,7 @@ class _ConversationDetailPageState
                           .syncNow();
                     },
                     child: ListView(
+                      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                       physics: const AlwaysScrollableScrollPhysics(),
                       children: const [
                         SizedBox(height: 220),
@@ -1880,6 +1911,7 @@ class _ConversationDetailPageState
                   },
                   child: ListView.builder(
                     controller: _scrollController,
+                    keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                     physics: const AlwaysScrollableScrollPhysics(),
                     padding: const EdgeInsets.all(16),
                     itemCount: items.length + _pendingOutgoing.length,
@@ -1908,6 +1940,7 @@ class _ConversationDetailPageState
                   ),
                 );
               },
+            ),
             ),
           ),
           if (_replyDraft != null)
@@ -1970,8 +2003,9 @@ class _ConversationDetailPageState
                       controller: _messageController,
                       minLines: 1,
                       maxLines: 4,
-                      onTap: _scrollToLatest,
-                      onChanged: (_) => _scrollToLatest(),
+                      onTap: _scrollToLatestAfterKeyboard,
+                      onChanged: (_) { _scrollToLatest(); },
+                      onEditingComplete: () => FocusScope.of(context).unfocus(),
                       decoration: const InputDecoration(
                         hintText: '输入后在本地加密再发送',
                         filled: true,
