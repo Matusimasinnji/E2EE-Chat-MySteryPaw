@@ -117,7 +117,7 @@ class _ConversationDetailPageState
   _ReplyDraft? _replyDraft;
   final List<_PendingOutgoingMessage> _pendingOutgoing = [];
   String? _lastKnownPeerDeviceFingerprint;
-  bool _deviceChangeWarningDismissed = false;
+  final List<int> _deviceChangeWarningAnchors = <int>[];
   bool _isRetainedMember = false;
   bool _isBlockedByContact = false;
   List<CiphertextMessage> _accumulatedMessages = [];
@@ -2144,7 +2144,7 @@ class _ConversationDetailPageState
         if (mounted) {
           setState(() {
             _lastKnownPeerDeviceFingerprint = curr;
-            _deviceChangeWarningDismissed = false;
+            _deviceChangeWarningAnchors.add(_accumulatedMessages.length);
           });
         }
       } else if (curr != null) {
@@ -2343,13 +2343,6 @@ class _ConversationDetailPageState
               conversationId: widget.conversationId,
               keyVersion: conversationValue!.currentKeyVersion!,
             ),
-          if (!isGroup &&
-              recipientDevice != null &&
-              _lastKnownPeerDeviceFingerprint != null &&
-              !_deviceChangeWarningDismissed)
-            _StatusBanner(
-              text: '对方可能更换了设备，请注意消息安全',
-            ),
           if (_isRetainedMember)
             const _StatusBanner(
               text: '无法在已退出的群聊里发送信息',
@@ -2373,6 +2366,10 @@ class _ConversationDetailPageState
                 final displayItems = _accumulatedMessages.isEmpty
                     ? items
                     : _accumulatedMessages;
+                final warningOffsets = _deviceChangeWarningAnchors
+                    .where((anchor) => anchor >= 0 && anchor <= displayItems.length)
+                    .toList()
+                  ..sort();
                 if (!_hasInitialScrolledToLatest) {
                   _hasInitialScrolledToLatest = true;
                   _scrollToLatest();
@@ -2411,7 +2408,10 @@ class _ConversationDetailPageState
                     keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                     physics: const AlwaysScrollableScrollPhysics(),
                     padding: const EdgeInsets.all(16),
-                    itemCount: displayItems.length + _pendingOutgoing.length + (_isLoadingHistory ? 1 : 0),
+                    itemCount: displayItems.length +
+                        _pendingOutgoing.length +
+                        warningOffsets.length +
+                        (_isLoadingHistory ? 1 : 0),
                     itemBuilder: (context, index) {
                       if (_isLoadingHistory && index == 0) {
                         return const Padding(
@@ -2425,8 +2425,21 @@ class _ConversationDetailPageState
                         );
                       }
                       final adjustedIndex = _isLoadingHistory ? index - 1 : index;
-                      if (adjustedIndex >= displayItems.length) {
-                        final pending = _pendingOutgoing[adjustedIndex - displayItems.length];
+                      final warningCountBefore = warningOffsets
+                          .where((offset) => offset <= adjustedIndex)
+                          .length;
+                      final messageIndex = adjustedIndex - warningCountBefore;
+                      final isWarningRow = warningOffsets.contains(messageIndex);
+                      if (isWarningRow) {
+                        return const Padding(
+                          padding: EdgeInsets.only(bottom: 10),
+                          child: _InlineSecurityNotice(
+                            text: '对方可能更换了设备，请注意消息安全',
+                          ),
+                        );
+                      }
+                      if (messageIndex >= displayItems.length) {
+                        final pending = _pendingOutgoing[messageIndex - displayItems.length];
                         return Padding(
                           padding: const EdgeInsets.only(bottom: 10),
                           child: _PendingMessageBubble(message: pending),
@@ -2435,15 +2448,15 @@ class _ConversationDetailPageState
                       return Padding(
                         padding: const EdgeInsets.only(bottom: 10),
                         child: _DecryptingMessageBubble(
-                          message: displayItems[adjustedIndex],
+                          message: displayItems[messageIndex],
                           currentUserId: currentUser?.id,
                           conversationId: widget.conversationId,
                           senderDeviceId: senderDeviceId,
                           isGroup: isGroup,
                           members: members,
                           onReply: _startReply,
-                          onRecall: displayItems[adjustedIndex].senderUserId == currentUser?.id
-                              ? () => _recallMessage(displayItems[adjustedIndex])
+                          onRecall: displayItems[messageIndex].senderUserId == currentUser?.id
+                              ? () => _recallMessage(displayItems[messageIndex])
                               : null,
                         ),
                       );
@@ -3009,6 +3022,30 @@ class _StatusBanner extends StatelessWidget {
             const SizedBox(width: 8),
             Expanded(child: Text(text)),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _InlineSecurityNotice extends StatelessWidget {
+  const _InlineSecurityNotice({required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        decoration: BoxDecoration(
+          color: Theme.of(context).colorScheme.secondaryContainer,
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Text(
+          text,
+          style: Theme.of(context).textTheme.bodySmall,
+          textAlign: TextAlign.center,
         ),
       ),
     );
