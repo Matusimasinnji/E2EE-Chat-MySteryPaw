@@ -31,6 +31,7 @@ class ConversationListPage extends ConsumerStatefulWidget {
 }
 
 class _ConversationListPageState extends ConsumerState<ConversationListPage> {
+  static const double _sheetMaxHeightFactor = 0.95; // 抽屉默认高度占比，可在此统一调整
   bool _selecting = false;
   final Set<String> _selectedConversationIds = <String>{};
   final _searchController = TextEditingController();
@@ -46,7 +47,10 @@ class _ConversationListPageState extends ConsumerState<ConversationListPage> {
     final conversation = await showModalBottomSheet<ConversationSummary>(
       context: context,
       isScrollControlled: true,
-      builder: (context) => const _NewConversationSheet(),
+      builder: (context) => const FractionallySizedBox(
+        heightFactor: _sheetMaxHeightFactor,
+        child: _NewConversationSheet(),
+      ),
     );
 
     if (context.mounted && conversation != null) {
@@ -242,7 +246,9 @@ class _ConversationListPageState extends ConsumerState<ConversationListPage> {
       showDragHandle: true,
       builder: (context) => StatefulBuilder(
         builder: (context, setSheetState) => SafeArea(
-          child: Padding(
+          child: FractionallySizedBox(
+            heightFactor: _sheetMaxHeightFactor,
+            child: Padding(
             padding: EdgeInsets.fromLTRB(
               16,
               0,
@@ -295,6 +301,7 @@ class _ConversationListPageState extends ConsumerState<ConversationListPage> {
                             ),
                             builder: (context, messageSnapshot) {
                               final matchedMessageId = messageSnapshot.data;
+                              final keyword = _searchController.text.trim();
                               return ListTile(
                                 leading: Icon(item.kind == 'group'
                                     ? Icons.groups_outlined
@@ -305,9 +312,14 @@ class _ConversationListPageState extends ConsumerState<ConversationListPage> {
                                     : '匹配到本地聊天记录'),
                                 onTap: () {
                                   Navigator.of(context).pop();
-                                  final query = matchedMessageId == null
-                                      ? ''
-                                      : '?messageId=${Uri.encodeComponent(matchedMessageId)}';
+                                  final params = <String>[];
+                                  if (matchedMessageId != null) {
+                                    params.add('messageId=${Uri.encodeComponent(matchedMessageId)}');
+                                  }
+                                  if (keyword.isNotEmpty) {
+                                    params.add('q=${Uri.encodeComponent(keyword)}');
+                                  }
+                                  final query = params.isEmpty ? '' : '?${params.join('&')}';
                                   context.push('/chats/${item.id}$query');
                                 },
                               );
@@ -320,7 +332,7 @@ class _ConversationListPageState extends ConsumerState<ConversationListPage> {
                 ),
               ],
             ),
-          ),
+          )),
         ),
       ),
     );
@@ -892,7 +904,7 @@ class _NewConversationSheetState extends ConsumerState<_NewConversationSheet> {
 
   Future<void> _createGroup() async {
     if (_selected.length < 2) {
-      setState(() => _error = 'Select at least 2 members.');
+      setState(() => _error = '请至少选择 2 位成员');
       return;
     }
     setState(() {
@@ -963,10 +975,10 @@ class _NewConversationSheetState extends ConsumerState<_NewConversationSheet> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text('New chat', style: Theme.of(context).textTheme.titleLarge),
+            Text('新建聊天', style: Theme.of(context).textTheme.titleLarge),
             const SizedBox(height: 6),
             Text(
-              'Tap people to select group members, or use the chat button for a 1:1 chat.',
+              '点击联系人可创建一对一聊天；选择多人可创建群聊。',
               style: Theme.of(context).textTheme.bodyMedium,
             ),
             const SizedBox(height: 16),

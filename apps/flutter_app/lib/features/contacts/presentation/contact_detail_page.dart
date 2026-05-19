@@ -208,6 +208,13 @@ class ContactDetailPage extends ConsumerWidget {
                                   const SizedBox(height: 4),
                                   SelectableText('联络码：${contact.contactCode}'),
                                 ],
+                                if (contact.preferredContactValue != null &&
+                                    contact.preferredContactValue!.isNotEmpty) ...[
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    '添加方式：${contact.preferredContactKind == 'email' ? '邮箱' : '联络码'} (${contact.preferredContactValue})',
+                                  ),
+                                ],
                               ],
                             ),
                           ),

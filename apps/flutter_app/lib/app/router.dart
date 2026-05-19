@@ -79,6 +79,7 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => ConversationDetailPage(
           conversationId: state.pathParameters['conversationId']!,
           focusMessageId: state.uri.queryParameters['messageId'],
+          focusKeyword: state.uri.queryParameters['q'],
         ),
       ),
       GoRoute(

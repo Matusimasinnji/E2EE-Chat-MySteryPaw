@@ -93,11 +93,13 @@ bool canSendEncryptedMessage({
 class ConversationDetailPage extends ConsumerStatefulWidget {
   final String conversationId;
   final String? focusMessageId;
+  final String? focusKeyword;
 
   const ConversationDetailPage({
     super.key,
     required this.conversationId,
     this.focusMessageId,
+    this.focusKeyword,
   });
 
   @override
@@ -118,11 +120,14 @@ class _ConversationDetailPageState
   final List<_PendingOutgoingMessage> _pendingOutgoing = [];
   String? _lastKnownPeerDeviceFingerprint;
   final List<int> _deviceChangeWarningAnchors = <int>[];
+  String? _highlightMessageId;
   bool _isRetainedMember = false;
   bool _isBlockedByContact = false;
   List<CiphertextMessage> _accumulatedMessages = [];
   bool _hasMoreOlder = true;
   bool _isLoadingHistory = false;
+  static const double _sheetMaxHeightFactor = 0.95; // 全局抽屉高度占比，可统一在此调整
+  static const double _chatSettingsSheetMaxHeightFactor = 0.92; // 聊天设置抽屉高度占比，可单独在此调整
 
   @override
   void initState() {
@@ -1481,6 +1486,21 @@ class _ConversationDetailPageState
   }
 
   Future<void> _dissolveGroup(ConversationSummary conversation) async {
+    final currentUserId = ref.read(sessionControllerProvider).user?.id;
+    if (currentUserId == null) return;
+    final members = await ref
+        .read(conversationRepositoryProvider)
+        .listMemberKeys(conversation.id);
+    final isOwner = members.any((m) => m.userId == currentUserId && m.role == 'owner') ||
+        conversation.createdByUserId == currentUserId;
+    if (!isOwner) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('仅群主可以解散群聊')),
+        );
+      }
+      return;
+    }
     try {
       await ref
           .read(conversationRepositoryProvider)
@@ -1610,6 +1630,21 @@ class _ConversationDetailPageState
   }
 
   Future<void> _editGroupTitle(ConversationSummary conversation) async {
+    final currentUserId = ref.read(sessionControllerProvider).user?.id;
+    if (currentUserId == null) return;
+    final members = await ref
+        .read(conversationRepositoryProvider)
+        .listMemberKeys(conversation.id);
+    final isOwner = members.any((m) => m.userId == currentUserId && m.role == 'owner') ||
+        conversation.createdByUserId == currentUserId;
+    if (!isOwner) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('仅群主可以修改群名称')),
+        );
+      }
+      return;
+    }
     final controller = TextEditingController(text: conversation.title ?? '');
     final next = await showDialog<String>(
       context: context,
@@ -1676,7 +1711,8 @@ class _ConversationDetailPageState
     }
     final isGroup = conversation?.kind == 'group';
     final isOwner = isGroup &&
-        members.any((m) => m.userId == currentUserId && m.role == 'owner');
+        (members.any((m) => m.userId == currentUserId && m.role == 'owner') ||
+            conversation?.createdByUserId == currentUserId);
     var allowRetainHistory = false;
     if (isGroup && conversation != null) {
       try {
@@ -1693,7 +1729,7 @@ class _ConversationDetailPageState
         builder: (context, setSheetState) => SafeArea(
           child: ConstrainedBox(
             constraints: BoxConstraints(
-              maxHeight: MediaQuery.of(context).size.height * 0.92,
+              maxHeight: MediaQuery.of(context).size.height * _chatSettingsSheetMaxHeightFactor,
             ),
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
@@ -1709,14 +1745,14 @@ class _ConversationDetailPageState
                       leading: const CircleAvatar(
                         child: Icon(Icons.groups_outlined),
                       ),
-                      title: Text(conversation.title ?? 'Group chat'),
+                      title: Text(conversation.title ?? '群聊'),
                       subtitle: Text(
-                        '${members.length} members · key v${conversation.currentKeyVersion ?? '-'}',
+                        '${members.length} 名成员 · 密钥版本 v${conversation.currentKeyVersion ?? '-'}',
                       ),
                       trailing: senderDeviceId == null
                           ? null
                           : IconButton.filledTonal(
-                              tooltip: 'Refresh group keys',
+                              tooltip: '刷新群密钥',
                               onPressed: () {
                                 Navigator.of(context).pop();
                                 unawaited(_refreshGroupKeys(
@@ -1730,7 +1766,7 @@ class _ConversationDetailPageState
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    'Messages use the current group key version. Old messages stay tied to the key version they were sent with.',
+                    '消息使用当前群密钥版本；历史消息仍与发送时的密钥版本绑定。',
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                   const SizedBox(height: 8),
@@ -1952,10 +1988,24 @@ class _ConversationDetailPageState
                   }),
                 const Divider(),
                 Text(
-                  isGroup ? 'Group members' : '成员设备',
+                  isGroup ? '群成员' : '成员设备',
                   style: Theme.of(context).textTheme.titleMedium,
                 ),
                 const SizedBox(height: 8),
+                if (isGroup && conversation != null)
+                  ListTile(
+                    leading: const Icon(Icons.logout),
+                    title: const Text('退出群组'),
+                    subtitle: const Text('退出后将不再接收该群新消息'),
+                    onTap: () {
+                      Navigator.of(context).pop();
+                      unawaited(_leaveOrRemoveMember(
+                        conversation: conversation,
+                        currentUserId: currentUserId,
+                        memberUserId: currentUserId,
+                      ));
+                    },
+                  ),
                 if (isGroup && isOwner && conversation != null)
                   ListTile(
                     leading: const Icon(Icons.person_add),
@@ -1988,6 +2038,13 @@ class _ConversationDetailPageState
                         overflow: TextOverflow.ellipsis,
                       ),
                       children: [
+                        if (member.userId != currentUserId &&
+                            !_accumulatedMessages
+                                .any((msg) => msg.senderUserId == member.userId))
+                          const ListTile(
+                            title: Text('开始交流后显示设备信息'),
+                          )
+                        else ...[
                         if (member.devices.isEmpty)
                           const ListTile(title: Text('暂无设备密钥')),
                         for (final device in member.devices)
@@ -1997,24 +2054,12 @@ class _ConversationDetailPageState
                               '指纹：${device.publicFingerprint}',
                             ),
                           ),
+                        ],
                         if (isGroup && conversation != null)
                           OverflowBar(
                             alignment: MainAxisAlignment.start,
                             children: [
-                              if (member.userId == currentUserId)
-                                TextButton.icon(
-                                  onPressed: () {
-                                    Navigator.of(context).pop();
-                                    unawaited(_leaveOrRemoveMember(
-                                      conversation: conversation,
-                                      currentUserId: currentUserId,
-                                      memberUserId: member.userId,
-                                    ));
-                                  },
-                                  icon: const Icon(Icons.logout),
-                                  label: const Text('退出群组'),
-                                )
-                              else if (isOwner) ...[
+                              if (member.userId != currentUserId && isOwner) ...[
                                 TextButton.icon(
                                   onPressed: () {
                                     Navigator.of(context).pop();
@@ -2381,7 +2426,8 @@ class _ConversationDetailPageState
                 }
                 if (widget.focusMessageId != null &&
                     !_didScrollToInitialMessage) {
-                  _scrollToMessage(items);
+                  _scrollToMessage(displayItems);
+                  _highlightMessageId = widget.focusMessageId;
                 }
                 if (displayItems.isEmpty && _pendingOutgoing.isEmpty) {
                   return RefreshIndicator(
@@ -2464,6 +2510,7 @@ class _ConversationDetailPageState
                           onRecall: displayItems[messageIndex].senderUserId == currentUser?.id
                               ? () => _recallMessage(displayItems[messageIndex])
                               : null,
+                          highlightedMessageId: _highlightMessageId,
                         ),
                       );
                     },
@@ -2835,6 +2882,7 @@ class _DecryptingMessageBubble extends ConsumerWidget {
     this.isGroup = false,
     this.members = const [],
     this.contactRemarkByUserId = const {},
+    this.highlightedMessageId,
     this.onRecall,
   });
 
@@ -2845,6 +2893,7 @@ class _DecryptingMessageBubble extends ConsumerWidget {
   final bool isGroup;
   final List<ConversationMemberKeys> members;
   final Map<String, String> contactRemarkByUserId;
+  final String? highlightedMessageId;
   final void Function(CiphertextMessage message, String preview) onReply;
   final VoidCallback? onRecall;
 
@@ -2872,6 +2921,7 @@ class _DecryptingMessageBubble extends ConsumerWidget {
         text: '消息无法解密',
         isMine: false,
         failed: true,
+        highlighted: highlightedMessageId == message.id,
       );
     }
     if (message.isRecalled) {
@@ -2880,6 +2930,7 @@ class _DecryptingMessageBubble extends ConsumerWidget {
         text: '',
         isMine: message.senderUserId == userId,
         recalled: true,
+        highlighted: highlightedMessageId == message.id,
       );
     }
 
@@ -2893,6 +2944,7 @@ class _DecryptingMessageBubble extends ConsumerWidget {
             text: '消息',
             isMine: message.senderUserId == userId,
             senderName: senderName,
+            highlighted: highlightedMessageId == message.id,
           );
         }
         if (!decrypted.failed) {
@@ -2921,6 +2973,7 @@ class _DecryptingMessageBubble extends ConsumerWidget {
           onReply:
               decrypted.failed ? null : () => onReply(message, content.text),
           onRecall: onRecall,
+          highlighted: highlightedMessageId == message.id,
         );
       },
     );

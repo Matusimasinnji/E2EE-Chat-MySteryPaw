@@ -358,7 +358,10 @@ class MyPage extends ConsumerWidget {
     final apiBaseUrl = ref.watch(apiBaseUrlControllerProvider);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('我的', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w700))),
+      appBar: AppBar(
+        centerTitle: false,
+        title: const Text('我的', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w700)),
+      ),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [

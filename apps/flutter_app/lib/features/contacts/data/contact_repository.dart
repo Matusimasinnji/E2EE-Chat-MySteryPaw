@@ -28,6 +28,8 @@ class ContactEntry {
     this.remark,
     this.conversationId,
     this.blocked = false,
+    this.preferredContactKind,
+    this.preferredContactValue,
   });
 
   factory ContactEntry.fromJson(Map<String, dynamic> json) {
@@ -40,6 +42,8 @@ class ContactEntry {
       remark: json['remark']?.toString(),
       conversationId: json['conversationId']?.toString(),
       blocked: json['blocked'] == true,
+      preferredContactKind: json['preferredContactKind']?.toString(),
+      preferredContactValue: json['preferredContactValue']?.toString(),
     );
   }
 
@@ -61,6 +65,8 @@ class ContactEntry {
   final String? remark;
   final String? conversationId;
   final bool blocked;
+  final String? preferredContactKind; // email | contactCode
+  final String? preferredContactValue;
 
   String get title =>
       remark == null || remark!.trim().isEmpty ? displayName : remark!.trim();
@@ -74,6 +80,8 @@ class ContactEntry {
         'remark': remark,
         'conversationId': conversationId,
         'blocked': blocked,
+        'preferredContactKind': preferredContactKind,
+        'preferredContactValue': preferredContactValue,
       };
 
   ContactEntry copyWith({
@@ -83,6 +91,8 @@ class ContactEntry {
     String? remark,
     String? conversationId,
     bool? blocked,
+    String? preferredContactKind,
+    String? preferredContactValue,
   }) {
     return ContactEntry(
       id: id,
@@ -93,6 +103,8 @@ class ContactEntry {
       remark: remark ?? this.remark,
       conversationId: conversationId ?? this.conversationId,
       blocked: blocked ?? this.blocked,
+      preferredContactKind: preferredContactKind ?? this.preferredContactKind,
+      preferredContactValue: preferredContactValue ?? this.preferredContactValue,
     );
   }
 }

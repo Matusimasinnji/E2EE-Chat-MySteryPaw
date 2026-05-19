@@ -63,18 +63,24 @@ class ContactsPage extends ConsumerWidget {
   Future<void> _addContact(BuildContext context, WidgetRef ref) async {
     final user = ref.read(sessionControllerProvider).user;
     if (user == null) return;
-    final contact = await showModalBottomSheet<UserSearchResult>(
+    final contact = await showModalBottomSheet<({UserSearchResult user, String kind, String value})>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
       builder: (context) => const _AddContactSheet(),
     );
     if (contact == null) return;
-    await ref.read(contactRepositoryProvider).add(user.id, contact);
+    await ref.read(contactRepositoryProvider).addEntry(
+          user.id,
+          ContactEntry.fromUser(contact.user).copyWith(
+            preferredContactKind: contact.kind,
+            preferredContactValue: contact.value,
+          ),
+        );
     ref.invalidate(contactsProvider);
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('已添加 ${contact.displayName}')),
+        SnackBar(content: Text('已添加 ${contact.user.displayName}')),
       );
     }
   }
@@ -335,6 +341,8 @@ class ContactsPage extends ConsumerWidget {
               ),
             );
           }
+          Widget buildContactCard(ContactEntry contact) {
+            return Card(
           return ListView.separated(
             padding: const EdgeInsets.all(12),
             itemCount: normalItems.length + blockedItems.length + (blockedItems.isEmpty ? 0 : 1),
@@ -395,7 +403,25 @@ class ContactsPage extends ConsumerWidget {
                   ),
                 ),
               );
-            },
+          }
+          return ListView(
+            padding: const EdgeInsets.all(12),
+            children: [
+              if (blockedItems.isNotEmpty)
+                Card(
+                  elevation: 0,
+                  child: ExpansionTile(
+                    leading: const Icon(Icons.block_outlined),
+                    title: const Text('本机黑名单'),
+                    subtitle: Text('已拉黑 ${blockedItems.length} 人'),
+                    initiallyExpanded: false,
+                    children: [
+                      for (final contact in blockedItems) buildContactCard(contact),
+                    ],
+                  ),
+                ),
+              for (final contact in normalItems) buildContactCard(contact),
+            ],
           );
         },
       ),
@@ -671,6 +697,8 @@ class _AddContactSheetState extends ConsumerState<_AddContactSheet> {
   bool _searching = false;
   String? _error;
   UserSearchResult? _result;
+  String? _resolvedKind;
+  String? _resolvedValue;
 
   @override
   void dispose() {
@@ -734,6 +762,8 @@ class _AddContactSheetState extends ConsumerState<_AddContactSheet> {
         setState(() {
           _controller.text = raw;
           _result = resolved;
+          _resolvedKind = kind ?? (raw.contains('@') ? 'email' : 'contactCode');
+          _resolvedValue = raw;
         });
       }
     } on AppError catch (error) {
@@ -970,7 +1000,11 @@ class _AddContactSheetState extends ConsumerState<_AddContactSheet> {
                       : '${_result!.email}\n联络码：${_result!.contactCode}'),
                   isThreeLine: _result!.contactCode != null,
                   trailing: FilledButton(
-                    onPressed: () => Navigator.of(context).pop(_result),
+                    onPressed: () => Navigator.of(context).pop((
+                      user: _result!,
+                      kind: _resolvedKind ?? (_controller.text.contains('@') ? 'email' : 'contactCode'),
+                      value: _resolvedValue ?? _controller.text.trim(),
+                    )),
                     child: const Text('添加'),
                   ),
                 ),
