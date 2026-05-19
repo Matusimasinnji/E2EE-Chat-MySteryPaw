@@ -2,16 +2,47 @@ import { DurableObject } from "cloudflare:workers";
 import type { Bindings } from "../env";
 
 const MAX_WS_MESSAGE_BYTES = 16 * 1024;
+const INTERNAL_BROADCAST_PATH = "/internal/broadcast";
 
 export class ChatRoom extends DurableObject<Bindings> {
+  private readonly socketsByUserId = new Map<string, WebSocket>();
+
   async fetch(request: Request): Promise<Response> {
+    const url = new URL(request.url);
+    if (request.method === "POST" && url.pathname === INTERNAL_BROADCAST_PATH) {
+      const payload = await request.json<Record<string, unknown>>();
+      const message = JSON.stringify(payload);
+      for (const socket of this.socketsByUserId.values()) {
+        try {
+          socket.send(message);
+        } catch {
+          // ignore stale sockets
+        }
+      }
+      return new Response(null, { status: 204 });
+    }
+
     if (request.headers.get("Upgrade") !== "websocket") {
       return new Response("Expected WebSocket upgrade", { status: 426 });
+    }
+    const userId = new URL(request.url).searchParams.get("userId");
+    if (!userId) {
+      return new Response("Missing userId", { status: 400 });
     }
 
     const pair = new WebSocketPair();
     const client = pair[0];
     const server = pair[1];
+
+    const previous = this.socketsByUserId.get(userId);
+    if (previous) {
+      try {
+        previous.close(1000, "Replaced by newer connection");
+      } catch {
+        // ignore
+      }
+    }
+    this.socketsByUserId.set(userId, server);
 
     server.accept();
     server.addEventListener("message", (event) => {
@@ -25,13 +56,21 @@ export class ChatRoom extends DurableObject<Bindings> {
         return;
       }
 
-      server.send(
-        JSON.stringify({
-          ok: true,
-          type: "room_skeleton",
-          message: "Durable Object room skeleton is connected."
-        })
-      );
+      if (typeof event.data === "string" && event.data.toLowerCase() === "ping") {
+        server.send(JSON.stringify({ type: "pong", timestamp: Date.now() }));
+      }
+    });
+    server.addEventListener("close", () => {
+      const active = this.socketsByUserId.get(userId);
+      if (active === server) {
+        this.socketsByUserId.delete(userId);
+      }
+    });
+    server.addEventListener("error", () => {
+      const active = this.socketsByUserId.get(userId);
+      if (active === server) {
+        this.socketsByUserId.delete(userId);
+      }
     });
 
     return new Response(null, {
