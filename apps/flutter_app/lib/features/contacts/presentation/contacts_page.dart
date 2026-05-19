@@ -343,67 +343,44 @@ class ContactsPage extends ConsumerWidget {
           }
           Widget buildContactCard(ContactEntry contact) {
             return Card(
-          return ListView.separated(
-            padding: const EdgeInsets.all(12),
-            itemCount: normalItems.length + blockedItems.length + (blockedItems.isEmpty ? 0 : 1),
-            separatorBuilder: (_, __) => const SizedBox(height: 8),
-            itemBuilder: (context, index) {
-              if (blockedItems.isNotEmpty && index == normalItems.length) {
-                return const ListTile(
-                  leading: Icon(Icons.block_outlined),
-                  title: Text('本机黑名单'),
-                  subtitle: Text('以下联系人已被拉黑'),
-                );
-              }
-              final showBlocked = blockedItems.isNotEmpty && index > normalItems.length;
-              final source = showBlocked ? blockedItems : normalItems;
-              final sourceIndex = showBlocked
-                  ? index - normalItems.length - 1
-                  : index;
-              final contact = source[sourceIndex];
-              return Card(
-                elevation: 0,
-                child: ListTile(
-                  leading: CircleAvatar(
-                    child: Text(
-                      contact.title.isEmpty
-                          ? '?'
-                          : contact.title.substring(0, 1).toUpperCase(),
-                    ),
-                  ),
-                  title: Text(contact.title),
-                  subtitle: Text(contact.contactCode == null
-                      ? contact.email
-                      : '${contact.email}\n联络码：${contact.contactCode}'),
-                  isThreeLine: contact.contactCode != null,
-                  trailing: PopupMenuButton<String>(
-                    onSelected: (value) {
-                      if (value == 'chat') {
-                        _startChat(context, ref, contact);
-                      } else if (value == 'block') {
-                        _toggleBlock(context, ref, contact, true);
-                      } else if (value == 'unblock') {
-                        _toggleBlock(context, ref, contact, false);
-                      } else if (value == 'delete') {
-                        _removeContact(context, ref, contact);
-                      }
-                    },
-                    itemBuilder: (context) => [
-                      const PopupMenuItem(value: 'chat', child: Text('发消息')),
-                      if (contact.blocked)
-                        const PopupMenuItem(
-                            value: 'unblock', child: Text('取消拉黑'))
-                      else
-                        const PopupMenuItem(value: 'block', child: Text('拉黑')),
-                      const PopupMenuItem(value: 'delete', child: Text('删除')),
-                    ],
-                  ),
-                  onTap: () => context.push(
-                    '/contacts/${Uri.encodeComponent(contact.id)}',
+              elevation: 0,
+              child: ListTile(
+                leading: CircleAvatar(
+                  child: Text(
+                    contact.title.isEmpty ? '?' : contact.title.substring(0, 1).toUpperCase(),
                   ),
                 ),
-              );
+                title: Text(contact.title),
+                subtitle: Text(contact.contactCode == null
+                    ? contact.email
+                    : '${contact.email}\n联络码：${contact.contactCode}'),
+                isThreeLine: contact.contactCode != null,
+                trailing: PopupMenuButton<String>(
+                  onSelected: (value) {
+                    if (value == 'chat') {
+                      _startChat(context, ref, contact);
+                    } else if (value == 'block') {
+                      _toggleBlock(context, ref, contact, true);
+                    } else if (value == 'unblock') {
+                      _toggleBlock(context, ref, contact, false);
+                    } else if (value == 'delete') {
+                      _removeContact(context, ref, contact);
+                    }
+                  },
+                  itemBuilder: (context) => [
+                    const PopupMenuItem(value: 'chat', child: Text('发消息')),
+                    if (contact.blocked)
+                      const PopupMenuItem(value: 'unblock', child: Text('取消拉黑'))
+                    else
+                      const PopupMenuItem(value: 'block', child: Text('拉黑')),
+                    const PopupMenuItem(value: 'delete', child: Text('删除')),
+                  ],
+                ),
+                onTap: () => context.push('/contacts/${Uri.encodeComponent(contact.id)}'),
+              ),
+            );
           }
+
           return ListView(
             padding: const EdgeInsets.all(12),
             children: [
