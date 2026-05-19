@@ -1,7 +1,7 @@
 name: flutter_app
 description: E2EE Chat MVP Flutter client.
 publish_to: "none"
-version: 0.8.1
+version: 0.8.14+1
 
 environment:
   sdk: ">=3.5.0 <4.0.0"

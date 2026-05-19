@@ -22,12 +22,10 @@ class UpdateService {
     try {
       final resp = await _dio.getUri(manifestUrl);
       if (resp.statusCode == 200) {
-        if (resp.data is Map) {
+        if (resp.data is Map)
           return Map<String, dynamic>.from(resp.data as Map);
-        }
-        if (resp.data is String) {
+        if (resp.data is String)
           return jsonDecode(resp.data as String) as Map<String, dynamic>;
-        }
       }
     } catch (_) {}
     return null;

@@ -224,6 +224,8 @@ class _ConversationDetailPageState
               reconnectFailed: true,
             );
         _scheduleReconnect();
+      }, onDone: () {
+        _scheduleReconnect();
       });
       _wsHeartbeatTimer = Timer.periodic(const Duration(seconds: 20), (_) {
         try {
@@ -2688,6 +2690,16 @@ class _ConversationDetailPageState
             ),
             ),
           ),
+          if (_wsStatus != 'connected')
+            _StatusBanner(
+              text: '实时连接状态：${switch (_wsStatus) {
+                'connecting' => '连接中',
+                'reconnecting' => '重连中',
+                'reconnected' => '已重连',
+                'disconnected' => '已断开',
+                _ => _wsStatus,
+              }}',
+            ),
           if (_replyDraft != null)
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
