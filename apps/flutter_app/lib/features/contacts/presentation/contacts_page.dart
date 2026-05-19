@@ -343,6 +343,25 @@ class ContactsPage extends ConsumerWidget {
           }
           Widget buildContactCard(ContactEntry contact) {
             return Card(
+          return ListView.separated(
+            padding: const EdgeInsets.all(12),
+            itemCount: normalItems.length + blockedItems.length + (blockedItems.isEmpty ? 0 : 1),
+            separatorBuilder: (_, __) => const SizedBox(height: 8),
+            itemBuilder: (context, index) {
+              if (blockedItems.isNotEmpty && index == normalItems.length) {
+                return const ListTile(
+                  leading: Icon(Icons.block_outlined),
+                  title: Text('本机黑名单'),
+                  subtitle: Text('以下联系人已被拉黑'),
+                );
+              }
+              final showBlocked = blockedItems.isNotEmpty && index > normalItems.length;
+              final source = showBlocked ? blockedItems : normalItems;
+              final sourceIndex = showBlocked
+                  ? index - normalItems.length - 1
+                  : index;
+              final contact = source[sourceIndex];
+              return Card(
                 elevation: 0,
                 child: ListTile(
                   leading: CircleAvatar(
