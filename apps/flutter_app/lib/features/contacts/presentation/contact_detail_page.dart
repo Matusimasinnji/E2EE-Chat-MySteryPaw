@@ -151,6 +151,23 @@ class ContactDetailPage extends ConsumerWidget {
     if (context.mounted) context.pop();
   }
 
+  Future<void> _toggleBlock(
+    BuildContext context,
+    WidgetRef ref,
+    ContactEntry contact,
+    bool blocked,
+  ) async {
+    final userId = ref.read(sessionControllerProvider).user?.id;
+    if (userId == null) return;
+    await ref.read(contactRepositoryProvider).setBlocked(userId, contact.id, blocked);
+    ref.invalidate(contactsProvider);
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(blocked ? '已拉黑 ${contact.title}' : '已取消拉黑 ${contact.title}')),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     return FutureBuilder<ContactEntry?>(
@@ -224,6 +241,29 @@ class ContactDetailPage extends ConsumerWidget {
                                 leading: const Icon(Icons.delete_outline),
                                 title: const Text('删除联系人'),
                                 onTap: () => _delete(context, ref, contact),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        Card(
+                          elevation: 0,
+                          child: Column(
+                            children: [
+                              ListTile(
+                                leading: Icon(contact.blocked
+                                    ? Icons.check_circle_outline
+                                    : Icons.block_outlined),
+                                title: Text(contact.blocked ? '取消黑名单' : '加入黑名单'),
+                                subtitle: Text(contact.blocked
+                                    ? '该联系人已从本机黑名单移除后可正常聊天'
+                                    : '加入后将阻止此联系人给你发消息'),
+                                onTap: () => _toggleBlock(
+                                  context,
+                                  ref,
+                                  contact,
+                                  !contact.blocked,
+                                ),
                               ),
                             ],
                           ),

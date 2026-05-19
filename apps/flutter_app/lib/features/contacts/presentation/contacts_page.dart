@@ -17,14 +17,6 @@ import '../../keys/data/device_key_repository.dart';
 import '../../keys/presentation/key_backup_helpers.dart';
 import '../data/contact_repository.dart';
 
-final contactsProvider = FutureProvider.autoDispose((ref) {
-  final userId = ref.watch(sessionControllerProvider).user?.id;
-  if (userId == null) {
-    return Future.value(const <ContactEntry>[]);
-  }
-  return ref.watch(contactRepositoryProvider).list(userId);
-});
-
 class ContactsPage extends ConsumerWidget {
   const ContactsPage({super.key});
 
@@ -311,6 +303,10 @@ class ContactsPage extends ConsumerWidget {
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (error, _) => Center(child: Text(error.toString())),
         data: (items) {
+          final normalItems =
+              items.where((item) => !item.blocked).toList(growable: false);
+          final blockedItems =
+              items.where((item) => item.blocked).toList(growable: false);
           if (items.isEmpty) {
             return Center(
               child: Padding(
@@ -341,10 +337,22 @@ class ContactsPage extends ConsumerWidget {
           }
           return ListView.separated(
             padding: const EdgeInsets.all(12),
-            itemCount: items.length,
+            itemCount: normalItems.length + blockedItems.length + (blockedItems.isEmpty ? 0 : 1),
             separatorBuilder: (_, __) => const SizedBox(height: 8),
             itemBuilder: (context, index) {
-              final contact = items[index];
+              if (blockedItems.isNotEmpty && index == normalItems.length) {
+                return const ListTile(
+                  leading: Icon(Icons.block_outlined),
+                  title: Text('本机黑名单'),
+                  subtitle: Text('以下联系人已被拉黑'),
+                );
+              }
+              final showBlocked = blockedItems.isNotEmpty && index > normalItems.length;
+              final source = showBlocked ? blockedItems : normalItems;
+              final sourceIndex = showBlocked
+                  ? index - normalItems.length - 1
+                  : index;
+              final contact = source[sourceIndex];
               return Card(
                 elevation: 0,
                 child: ListTile(
