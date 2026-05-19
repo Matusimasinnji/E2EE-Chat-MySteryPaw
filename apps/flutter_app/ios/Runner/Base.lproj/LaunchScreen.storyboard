@@ -1,30 +1,29 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<document type="com.apple.InterfaceBuilder3.CocoaTouch.Storyboard" version="3.0" toolsVersion="25.3.122.0" targetRuntime="iOS.CocoaTouch" propertyAccessControl="none" useAutolayout="YES" useTraitCollections="YES" useSafeAreas="YES" colorMatchedForExtendedDynamicRange="NO" colorMemoryColorSpaceName="sRGBColorSpace">
+<document type="com.apple.InterfaceBuilder3.CocoaTouch.Storyboard.XIB" version="3.0" toolsVersion="22505" targetRuntime="iOS.CocoaTouch" propertyAccessControl="none" useAutolayout="YES" useTraitCollections="NO" useSafeAreas="NO" colorLabelsEnabled="NO" initialViewController="01J-lp-oVM">
     <device type="retina6_1" orientation="portrait" appearance="light"/>
     <dependencies>
         <deployment identifier="iOS"/>
-        <plugIn identifier="com.apple.InterfaceBuilder.IBCocoaTouchPlugin" version="25.3.122.0"/>
+        <plugIn identifier="com.apple.InterfaceBuilder.IBCocoaTouchPlugin" version="22505"/>
         <capability name="Safe area layout guides" minToolsVersion="9.0"/>
-        <capability name="Named colors" minToolsVersion="11.0"/>
     </dependencies>
     <scenes>
-        <!-- Launch Screen (Xcode 16.4 / toolsVersion=25.3.122.0 compatible) -->
+        <!--View Controller-->
         <scene sceneID="EHf-IW-A2E">
             <objects>
                 <viewController id="01J-lp-oVM" sceneMemberID="viewController">
                     <view key="view" contentMode="scaleToFill" id="Ze5-6b-2t3">
-                        <rect key="frame" x="0.0" y="0.0" width="375" height="812"/>
+                        <rect key="frame" x="0.0" y="0.0" width="390" height="844"/>
                         <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
-                        <color key="backgroundColor" name="systemBackgroundColor"/>
-                        <viewLayoutGuide key="safeArea" id="Kbw-fD-MSt"/>
                         <subviews>
-                            <label opaque="NO" userInteractionEnabled="NO" contentMode="center" horizontalHuggingPriority="251" verticalHuggingPriority="251" text="E2EE Chat" textAlignment="center" lineBreakMode="tailTruncation" numberOfLines="1" translatesAutoresizingMaskIntoConstraints="NO" id="E2EE-Label">
-                                <rect key="frame" x="87.5" y="360" width="200" height="44"/>
-                                <fontDescription key="fontDescription" type="system" pointSize="28"/>
-                                <color key="textColor" cocoaTouchSystemColor="labelColor"/>
+                            <label opaque="NO" userInteractionEnabled="NO" contentMode="upper" horizontalHuggingPriority="251" verticalHuggingPriority="251" text="E2EE Chat" textAlignment="center" lineBreakMode="tailTruncation" baselineAdjustment="alignBaselines" adjustsFontSizeToFit="NO" translatesAutoresizingMaskIntoConstraints="NO" id="E2EE-Label">
+                                <rect key="frame" x="95" y="372" width="200" height="44"/>
+                                <fontDescription key="fontDescription" type="system" pointSize="28" weight="semibold"/>
+                                <color key="textColor" white="0.33333333333333331" alpha="1" colorSpace="custom" customColorSpace="genericGamma22GrayColorSpace"/>
                                 <nil key="highlightedColor"/>
                             </label>
                         </subviews>
+                        <viewLayoutGuide key="safeArea" id="Kbw-fD-MSt"/>
+                        <color key="backgroundColor" white="1" alpha="1" colorSpace="custom" customColorSpace="genericGamma22GrayColorSpace"/>
                         <constraints>
                             <constraint firstItem="E2EE-Label" firstAttribute="centerX" secondItem="Ze5-6b-2t3" secondAttribute="centerX" id="E2EE-C1"/>
                             <constraint firstItem="E2EE-Label" firstAttribute="centerY" secondItem="Ze5-6b-2t3" secondAttribute="centerY" id="E2EE-C2"/>
@@ -33,15 +32,7 @@
                 </viewController>
                 <placeholder placeholderIdentifier="IBFirstResponder" id="iYj-Kq-Ea1" userLabel="First Responder" sceneMemberID="firstResponder"/>
             </objects>
-            <point key="canvasLocation" x="52.5" y="375"/>
+            <point key="canvasLocation" x="52.5" y="374.6"/>
         </scene>
     </scenes>
-    <resources>
-        <namedColor name="systemBackgroundColor">
-            <color key="color" red="1" green="1" blue="1" alpha="1" colorSpace="sRGB"/>
-        </namedColor>
-        <namedColor name="labelColor">
-            <color key="color" red="0" green="0" blue="0" alpha="1" colorSpace="sRGB"/>
-        </namedColor>
-    </resources>
 </document>
