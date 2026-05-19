@@ -27,5 +27,8 @@ websocketRoutes.get("/rooms/:conversationId", async (c) => {
   }
 
   const roomId = c.env.CHAT_ROOMS.idFromName(parsed.data.conversationId);
-  return c.env.CHAT_ROOMS.get(roomId).fetch(c.req.raw);
+  const upstreamUrl = new URL(c.req.url);
+  upstreamUrl.searchParams.set("userId", c.get("user").id);
+  const forwardRequest = new Request(upstreamUrl.toString(), c.req.raw);
+  return c.env.CHAT_ROOMS.get(roomId).fetch(forwardRequest);
 });

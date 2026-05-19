@@ -7,9 +7,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:web_socket_channel/web_socket_channel.dart';
 import '../../attachments/data/sticker_repository.dart';
 
 import '../../../core/auth/session_controller.dart';
+import '../../../config/api_base_url_controller.dart';
 import '../../../core/errors/app_error.dart';
 import '../../../core/network/service_connectivity.dart';
 import '../../../core/sync/message_sync_controller.dart';
@@ -108,10 +110,20 @@ class ConversationDetailPage extends ConsumerStatefulWidget {
 }
 
 class _ConversationDetailPageState
-    extends ConsumerState<ConversationDetailPage> {
+    extends ConsumerState<ConversationDetailPage> with WidgetsBindingObserver {
   final ScrollController _scrollController = ScrollController();
   final TextEditingController _messageController = TextEditingController();
   Timer? _detailRefreshTimer;
+  Timer? _wsHeartbeatTimer;
+  Timer? _wsPongTimeoutTimer;
+  Timer? _wsDebounceTimer;
+  Timer? _wsReconnectTimer;
+  WebSocketChannel? _roomSocket;
+  StreamSubscription? _roomSocketSub;
+  int _wsReconnectAttempt = 0;
+  String _wsStatus = 'connecting';
+  bool _wsReconnectScheduled = false;
+  DateTime? _lastWsInvalidateAt;
   bool _didScrollToInitialMessage = false;
   bool _hasInitialScrolledToLatest = false;
   bool _sending = false;
@@ -132,7 +144,9 @@ class _ConversationDetailPageState
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _scrollController.addListener(_onScroll);
+    _connectRoomWebSocket();
   }
 
   void _onScroll() {
@@ -146,9 +160,120 @@ class _ConversationDetailPageState
   @override
   void dispose() {
     _detailRefreshTimer?.cancel();
+    _wsHeartbeatTimer?.cancel();
+    _wsPongTimeoutTimer?.cancel();
+    _wsDebounceTimer?.cancel();
+    _wsReconnectTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    unawaited(_roomSocketSub?.cancel());
+    unawaited(_roomSocket?.sink.close());
     _messageController.dispose();
     _scrollController.dispose();
     super.dispose();
+  }
+
+  void _connectRoomWebSocket() {
+    final apiBase = ref.read(apiBaseUrlControllerProvider);
+    final baseUri = Uri.parse(apiBase);
+    final wsScheme = baseUri.scheme == 'https' ? 'wss' : 'ws';
+    final wsUri = Uri(
+      scheme: wsScheme,
+      host: baseUri.host,
+      port: baseUri.hasPort ? baseUri.port : null,
+      path: '/ws/rooms/${widget.conversationId}',
+    );
+    try {
+      if (mounted) {
+        setState(() => _wsStatus = _wsReconnectAttempt > 0 ? 'reconnecting' : 'connecting');
+      }
+      final channel = WebSocketChannel.connect(wsUri);
+      _roomSocket = channel;
+      _wsReconnectScheduled = false;
+      _roomSocketSub = channel.stream.listen((event) {
+        if (!mounted) return;
+        if (event is String && event.contains('"type":"pong"')) {
+          _wsPongTimeoutTimer?.cancel();
+          if (_wsReconnectAttempt > 0 || _wsStatus != 'connected') {
+            setState(() => _wsStatus = _wsReconnectAttempt > 0 ? 'reconnected' : 'connected');
+          }
+          _wsReconnectAttempt = 0;
+          return;
+        }
+        _debouncedInvalidateMessages();
+      }, onError: (_) {
+        _scheduleReconnect();
+      }, onDone: () {
+        _scheduleReconnect();
+      });
+      _wsHeartbeatTimer = Timer.periodic(const Duration(seconds: 20), (_) {
+        try {
+          _roomSocket?.sink.add('ping');
+          _wsPongTimeoutTimer?.cancel();
+          _wsPongTimeoutTimer = Timer(const Duration(seconds: 12), () {
+            _scheduleReconnect();
+          });
+        } catch (_) {}
+      });
+      if (mounted) {
+        setState(() => _wsStatus = _wsReconnectAttempt > 0 ? 'reconnected' : 'connected');
+      }
+      _wsReconnectAttempt = 0;
+    } catch (_) {}
+  }
+
+  void _debouncedInvalidateMessages() {
+    _wsDebounceTimer?.cancel();
+    _wsDebounceTimer = Timer(const Duration(milliseconds: 250), () {
+      if (!mounted) return;
+      final now = DateTime.now();
+      final last = _lastWsInvalidateAt;
+      if (last != null && now.difference(last) < const Duration(milliseconds: 800)) {
+        return;
+      }
+      _lastWsInvalidateAt = now;
+      ref.invalidate(messagesProvider(widget.conversationId));
+    });
+  }
+
+  void _scheduleReconnect() {
+    if (_wsReconnectScheduled) return;
+    _wsReconnectScheduled = true;
+    _wsHeartbeatTimer?.cancel();
+    _wsPongTimeoutTimer?.cancel();
+    unawaited(_roomSocketSub?.cancel());
+    unawaited(_roomSocket?.sink.close());
+    _roomSocketSub = null;
+    _roomSocket = null;
+    _wsReconnectTimer?.cancel();
+    _wsReconnectAttempt += 1;
+    final int seconds =
+        (_wsReconnectAttempt > 6 ? 30 : (1 << (_wsReconnectAttempt - 1)))
+            .clamp(1, 30);
+    if (mounted) {
+      setState(() => _wsStatus = 'disconnected');
+    }
+    _wsReconnectTimer = Timer(Duration(seconds: seconds), () {
+      if (!mounted) return;
+      _connectRoomWebSocket();
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) return;
+    if (_roomSocket == null || _wsStatus == 'disconnected') {
+      _scheduleReconnect();
+      return;
+    }
+    try {
+      _roomSocket?.sink.add('ping');
+      _wsPongTimeoutTimer?.cancel();
+      _wsPongTimeoutTimer = Timer(const Duration(seconds: 6), () {
+        _scheduleReconnect();
+      });
+    } catch (_) {
+      _scheduleReconnect();
+    }
   }
 
   void _scrollToLatest() {
@@ -167,6 +292,11 @@ class _ConversationDetailPageState
   }
 
   void _mergeInitialMessages(List<CiphertextMessage> messages, bool hasMore) {
+    final atBottom = _scrollController.hasClients
+        ? (_scrollController.position.maxScrollExtent -
+                    _scrollController.offset) <
+                80
+        : true;
     final existingIds = _accumulatedMessages.map((m) => m.id).toSet();
     final newItems = messages.where((m) => !existingIds.contains(m.id)).toList();
     if (newItems.isEmpty) return;
@@ -177,6 +307,9 @@ class _ConversationDetailPageState
       ]..sort((a, b) => a.createdAt.compareTo(b.createdAt));
       _hasMoreOlder = hasMore;
     });
+    if (atBottom && widget.focusMessageId == null) {
+      _scrollToLatest();
+    }
   }
 
   Future<void> _loadMoreHistory() async {
@@ -2520,6 +2653,16 @@ class _ConversationDetailPageState
             ),
             ),
           ),
+          if (_wsStatus != 'connected')
+            _StatusBanner(
+              text: '实时连接状态：${switch (_wsStatus) {
+                'connecting' => '连接中',
+                'reconnecting' => '重连中',
+                'reconnected' => '已重连',
+                'disconnected' => '已断开',
+                _ => _wsStatus,
+              }}',
+            ),
           if (_replyDraft != null)
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),

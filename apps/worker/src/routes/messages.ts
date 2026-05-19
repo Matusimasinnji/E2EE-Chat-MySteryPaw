@@ -20,6 +20,7 @@ import {
   updateConversationTimestamp
 } from "../db/queries";
 import { assertSafeEncryptedHeader } from "../services/crypto-safe";
+import { broadcastConversationEvent } from "../services/ws-events";
 import { newMessageId } from "../utils/ids";
 import { fail, HttpError, ok, readJson } from "../utils/json";
 import { nowUnixMs } from "../utils/time";
@@ -107,6 +108,12 @@ messagesRoutes.post("/", async (c) => {
 
   await insertMessage(c.env.DB, message);
   await updateConversationTimestamp(c.env.DB, input.conversationId, createdAt);
+  await broadcastConversationEvent(c.env, {
+    type: "message_created",
+    conversationId: input.conversationId,
+    messageId: message.id,
+    timestamp: createdAt
+  });
 
   return ok(
     c,
@@ -177,6 +184,12 @@ messagesRoutes.delete("/:messageId", async (c) => {
   const recalledAt = nowUnixMs();
   await recallMessage(c.env.DB, params.data.messageId, recalledAt);
   await updateConversationTimestamp(c.env.DB, message.conversation_id, recalledAt);
+  await broadcastConversationEvent(c.env, {
+    type: "message_recalled",
+    conversationId: message.conversation_id,
+    messageId: params.data.messageId,
+    timestamp: recalledAt
+  });
 
   return ok(c, {
     message: toMessage({
