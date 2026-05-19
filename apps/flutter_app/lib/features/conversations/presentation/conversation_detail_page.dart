@@ -147,6 +147,14 @@ class _ConversationDetailPageState
     WidgetsBinding.instance.addObserver(this);
     _scrollController.addListener(_onScroll);
     _connectRoomWebSocket();
+    final userId = ref.read(sessionControllerProvider).user?.id;
+    if (userId != null) {
+      unawaited(
+        ref
+            .read(conversationLocalSettingsProvider)
+            .markReadNow(userId, widget.conversationId),
+      );
+    }
   }
 
   void _onScroll() {
@@ -193,6 +201,10 @@ class _ConversationDetailPageState
         if (!mounted) return;
         if (event is String && event.contains('"type":"pong"')) {
           _wsPongTimeoutTimer?.cancel();
+          ref.read(messageSyncControllerProvider.notifier).reportWebSocketHealth(
+                connected: true,
+                receivedPong: true,
+              );
           if (_wsReconnectAttempt > 0 || _wsStatus != 'connected') {
             setState(() => _wsStatus = _wsReconnectAttempt > 0 ? 'reconnected' : 'connected');
           }
@@ -201,6 +213,16 @@ class _ConversationDetailPageState
         }
         _debouncedInvalidateMessages();
       }, onError: (_) {
+        ref.read(messageSyncControllerProvider.notifier).reportWebSocketHealth(
+              connected: false,
+              reconnectFailed: true,
+            );
+        _scheduleReconnect();
+      }, onDone: () {
+        ref.read(messageSyncControllerProvider.notifier).reportWebSocketHealth(
+              connected: false,
+              reconnectFailed: true,
+            );
         _scheduleReconnect();
       }, onDone: () {
         _scheduleReconnect();
@@ -217,6 +239,9 @@ class _ConversationDetailPageState
       if (mounted) {
         setState(() => _wsStatus = _wsReconnectAttempt > 0 ? 'reconnected' : 'connected');
       }
+      ref.read(messageSyncControllerProvider.notifier).reportWebSocketHealth(
+            connected: true,
+          );
       _wsReconnectAttempt = 0;
     } catch (_) {}
   }
@@ -252,6 +277,10 @@ class _ConversationDetailPageState
     if (mounted) {
       setState(() => _wsStatus = 'disconnected');
     }
+    ref.read(messageSyncControllerProvider.notifier).reportWebSocketHealth(
+          connected: false,
+          reconnectFailed: true,
+        );
     _wsReconnectTimer = Timer(Duration(seconds: seconds), () {
       if (!mounted) return;
       _connectRoomWebSocket();
@@ -2490,6 +2519,14 @@ class _ConversationDetailPageState
                   Text(
                     '${members.length} members · key v${conversationValue?.currentKeyVersion ?? '-'}',
                     style: Theme.of(context).textTheme.labelSmall,
+                  ),
+                if (_wsStatus == 'disconnected')
+                  Text(
+                    '实时连接状态：已断开',
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          fontSize: 11,
+                          color: Theme.of(context).colorScheme.error,
+                        ),
                   ),
               ],
             );

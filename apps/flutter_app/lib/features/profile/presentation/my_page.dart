@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../app/app_bottom_nav.dart';
+import '../../../app/theme_mode_controller.dart';
 import '../../../app/app_version.dart';
 import '../../../config/api_base_url_controller.dart';
 import '../../../config/api_settings_dialog.dart';
@@ -356,6 +357,7 @@ class MyPage extends ConsumerWidget {
     final user = ref.watch(sessionControllerProvider).user;
     final syncState = ref.watch(messageSyncControllerProvider);
     final apiBaseUrl = ref.watch(apiBaseUrlControllerProvider);
+    final themeMode = ref.watch(themeModeProvider);
 
     return Scaffold(
       appBar: AppBar(
@@ -456,6 +458,44 @@ class MyPage extends ConsumerWidget {
                 leading: Icon(Icons.info_outline),
                 title: Text('软件版本'),
                 subtitle: Text(appVersion),
+              ),
+              ListTile(
+                leading: const Icon(Icons.dark_mode_outlined),
+                title: const Text('主题模式'),
+                subtitle: Text(switch (themeMode) {
+                  ThemeMode.dark => '深色模式',
+                  ThemeMode.light => '浅色模式',
+                  ThemeMode.system => '跟随系统',
+                }),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () async {
+                  final next = await showModalBottomSheet<ThemeMode>(
+                    context: context,
+                    showDragHandle: true,
+                    builder: (context) => SafeArea(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          ListTile(
+                            title: const Text('跟随系统'),
+                            onTap: () => Navigator.of(context).pop(ThemeMode.system),
+                          ),
+                          ListTile(
+                            title: const Text('浅色模式'),
+                            onTap: () => Navigator.of(context).pop(ThemeMode.light),
+                          ),
+                          ListTile(
+                            title: const Text('深色模式'),
+                            onTap: () => Navigator.of(context).pop(ThemeMode.dark),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                  if (next != null) {
+                    ref.read(themeModeProvider.notifier).state = next;
+                  }
+                },
               ),
               if (Platform.isAndroid)
                 ListTile(

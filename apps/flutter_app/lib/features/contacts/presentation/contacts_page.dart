@@ -343,6 +343,14 @@ class ContactsPage extends ConsumerWidget {
           }
           Widget buildContactCard(ContactEntry contact) {
             return Card(
+                elevation: 0,
+                child: ListTile(
+                  leading: CircleAvatar(
+                    child: Text(
+                      contact.title.isEmpty
+                          ? '?'
+                          : contact.title.substring(0, 1).toUpperCase(),
+                    ),
               elevation: 0,
               child: ListTile(
                 leading: CircleAvatar(
@@ -398,6 +406,24 @@ class ContactsPage extends ConsumerWidget {
                     children: [
                       for (final contact in blockedItems)
                         buildContactCard(contact),
+                    ],
+                  ),
+                ),
+              );
+          }
+          return ListView(
+            padding: const EdgeInsets.all(12),
+            children: [
+              if (blockedItems.isNotEmpty)
+                Card(
+                  elevation: 0,
+                  child: ExpansionTile(
+                    leading: const Icon(Icons.block_outlined),
+                    title: const Text('本机黑名单'),
+                    subtitle: Text('已拉黑 ${blockedItems.length} 人'),
+                    initiallyExpanded: false,
+                    children: [
+                      for (final contact in blockedItems) buildContactCard(contact),
                     ],
                   ),
                 ),
@@ -973,6 +999,20 @@ class _AddContactSheetState extends ConsumerState<_AddContactSheet> {
             if (_result != null) ...[
               const SizedBox(height: 10),
               Card(
+                child: ListTile(
+                  leading: const CircleAvatar(child: Icon(Icons.person)),
+                  title: Text(_result!.displayName),
+                  subtitle: Text(_result!.contactCode == null
+                      ? _result!.email
+                      : '${_result!.email}\n联络码：${_result!.contactCode}'),
+                  isThreeLine: _result!.contactCode != null,
+                  trailing: FilledButton(
+                    onPressed: () => Navigator.of(context).pop((
+                      user: _result!,
+                      kind: _resolvedKind ?? (_controller.text.contains('@') ? 'email' : 'contactCode'),
+                      value: _resolvedValue ?? _controller.text.trim(),
+                    )),
+                    child: const Text('添加'),
                 color: Theme.of(context).colorScheme.surfaceContainer,
                 child: Padding(
                   padding: const EdgeInsets.all(12),

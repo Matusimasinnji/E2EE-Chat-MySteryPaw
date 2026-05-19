@@ -70,6 +70,7 @@ class MessageSyncController extends StateNotifier<SyncState>
 
   Timer? _timer;
   Future<void>? _inFlight;
+  DateTime? _lastSyncTriggerAt;
   bool _foreground = true;
   bool _disposed = false;
 
@@ -96,6 +97,7 @@ class MessageSyncController extends StateNotifier<SyncState>
       autoSyncEnabled: settings.autoSyncEnabled,
       pollingIntervalSeconds: settings.pollingIntervalSeconds,
       isRunning: settings.autoSyncEnabled,
+      syncMode: SyncMode.websocketDegraded,
       lastResult: settings.autoSyncEnabled ? state.lastResult : '自动同步已关闭',
     );
 
@@ -131,6 +133,12 @@ class MessageSyncController extends StateNotifier<SyncState>
   }
 
   Future<void> syncNow() {
+    final now = DateTime.now();
+    if (_lastSyncTriggerAt != null &&
+        now.difference(_lastSyncTriggerAt!) < const Duration(seconds: 2)) {
+      return _inFlight ?? Future<void>.value();
+    }
+    _lastSyncTriggerAt = now;
     if (_inFlight != null) {
       return _inFlight!;
     }
@@ -177,13 +185,30 @@ class MessageSyncController extends StateNotifier<SyncState>
   void _scheduleTimer() {
     _timer?.cancel();
     _timer = null;
-    final interval = state.interval;
-    if (!state.isRunning || interval == null) {
+    if (!state.isRunning) {
       return;
     }
 
-    final effectiveInterval =
-        _foreground ? interval : const Duration(seconds: 3);
+    Duration? effectiveInterval;
+    if (!_foreground) {
+      effectiveInterval = const Duration(seconds: 300);
+    } else {
+      switch (state.syncMode) {
+        case SyncMode.websocketHealthy:
+          effectiveInterval = const Duration(seconds: 180);
+          break;
+        case SyncMode.websocketDegraded:
+          effectiveInterval = const Duration(seconds: 30);
+          break;
+        case SyncMode.pollingFallback:
+          effectiveInterval = const Duration(seconds: 10);
+          break;
+        case SyncMode.offline:
+          effectiveInterval = null;
+          break;
+      }
+    }
+    if (effectiveInterval == null) return;
     _timer = Timer.periodic(effectiveInterval, (_) {
       if (!_isAuthenticated()) {
         stop();
@@ -200,6 +225,32 @@ class MessageSyncController extends StateNotifier<SyncState>
     if (_foreground && this.state.isRunning) {
       unawaited(syncNow());
     }
+  }
+
+  void reportWebSocketHealth({
+    required bool connected,
+    bool receivedPong = false,
+    bool reconnectFailed = false,
+  }) {
+    var failureStreak = state.websocketFailureStreak;
+    if (reconnectFailed) {
+      failureStreak += 1;
+    } else if (connected || receivedPong) {
+      failureStreak = 0;
+    }
+    final mode = !connected && failureStreak >= 3
+        ? SyncMode.pollingFallback
+        : connected
+            ? SyncMode.websocketHealthy
+            : SyncMode.websocketDegraded;
+    state = state.copyWith(
+      syncMode: mode,
+      websocketFailureStreak: failureStreak,
+      websocketReconnectCount:
+          reconnectFailed ? state.websocketReconnectCount + 1 : state.websocketReconnectCount,
+      lastPongAt: receivedPong ? DateTime.now() : state.lastPongAt,
+    );
+    _scheduleTimer();
   }
 
   @override

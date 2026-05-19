@@ -26,6 +26,8 @@ class ConversationLocalSettings {
       'conversation.$userId.$conversationId.autoDownloadBytes';
   String _peerFingerprintKey(String userId, String conversationId) =>
       'conversation.$userId.$conversationId.peerFingerprint';
+  String _lastReadAtKey(String userId, String conversationId) =>
+      'conversation.$userId.$conversationId.lastReadAt';
 
   Future<String?> readRemark(String userId, String conversationId) {
     return _storage.read(key: _remarkKey(userId, conversationId));
@@ -137,6 +139,20 @@ class ConversationLocalSettings {
     return _storage.write(
       key: _peerFingerprintKey(userId, conversationId),
       value: fingerprint,
+    );
+  }
+
+  Future<int> lastReadAt(String userId, String conversationId) async {
+    return int.tryParse(
+            await _storage.read(key: _lastReadAtKey(userId, conversationId)) ??
+                '') ??
+        0;
+  }
+
+  Future<void> markReadNow(String userId, String conversationId) {
+    return _storage.write(
+      key: _lastReadAtKey(userId, conversationId),
+      value: DateTime.now().millisecondsSinceEpoch.toString(),
     );
   }
 }

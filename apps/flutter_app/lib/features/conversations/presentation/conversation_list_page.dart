@@ -600,15 +600,29 @@ class _ConversationTile extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    return FutureBuilder<String>(
-      future: _resolveTitle(ref),
+    return FutureBuilder<({String title, bool unread})>(
+      future: () async {
+        final title = await _resolveTitle(ref);
+        final uid = currentUserId;
+        if (uid == null) return (title: title, unread: false);
+        final lastReadAt = await ref
+            .read(conversationLocalSettingsProvider)
+            .lastReadAt(uid, item.id);
+        return (
+          title: title,
+          unread: item.updatedAt.millisecondsSinceEpoch > lastReadAt
+        );
+      }(),
       builder: (context, snapshot) {
         final title = snapshot.data ??
-            switch (item.kind) {
+            (
+              title: switch (item.kind) {
               'group' => item.title ?? 'Group chat',
               'temporary' => item.title ?? 'Temporary room',
               _ => item.title ?? 'Encrypted chat',
-            };
+            },
+              unread: false
+            );
         final icon = switch (item.kind) {
           'group' => Icons.groups_outlined,
           'temporary' => Icons.timer_outlined,
@@ -637,18 +651,41 @@ class _ConversationTile extends ConsumerWidget {
                     ),
                   ),
             title: Text(
-              title,
+              title.title,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
             subtitle: Text(subtitle),
-            trailing: Icon(
-              pinned ? Icons.push_pin : Icons.chevron_right,
-              size: pinned ? 18 : 24,
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (title.unread)
+                  Container(
+                    width: 8,
+                    height: 8,
+                    margin: const EdgeInsets.only(right: 8),
+                    decoration: const BoxDecoration(
+                      color: Colors.red,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                Icon(
+                  pinned ? Icons.push_pin : Icons.chevron_right,
+                  size: pinned ? 18 : 24,
+                ),
+              ],
             ),
             onTap: selecting
                 ? () => onSelected(!selected)
-                : () => context.push('/chats/${item.id}'),
+                : () async {
+                    final uid = currentUserId;
+                    if (uid != null) {
+                      await ref
+                          .read(conversationLocalSettingsProvider)
+                          .markReadNow(uid, item.id);
+                    }
+                    if (context.mounted) context.push('/chats/${item.id}');
+                  },
           ),
         );
       },

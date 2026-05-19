@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 // google_fonts removed for compatibility with current build environment.
 
-ThemeData buildAppTheme() {
+ThemeData buildAppTheme({Brightness brightness = Brightness.light}) {
   // Design tokens derived from provided HTML CSS variables
   const primary = Color(0xFF545F72);
   const primaryContainer = Color(0xFFD8E3FA);
@@ -15,7 +15,7 @@ ThemeData buildAppTheme() {
   const error = Color(0xFFBA1A1A);
 
   final colorScheme =
-      ColorScheme.fromSeed(seedColor: primary, brightness: Brightness.light)
+      ColorScheme.fromSeed(seedColor: primary, brightness: brightness)
           .copyWith(
     primary: primary,
     onPrimary: onPrimary,
@@ -26,7 +26,7 @@ ThemeData buildAppTheme() {
     primaryContainer: primaryContainer,
   );
 
-  final baseTextTheme = ThemeData.light().textTheme;
+  final baseTextTheme = (brightness == Brightness.dark ? ThemeData.dark() : ThemeData.light()).textTheme;
   final textTheme = baseTextTheme.apply(
     bodyColor: onSurface,
     displayColor: onSurface,
