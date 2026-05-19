@@ -1,7 +1,7 @@
 {
-  "versionName": "0.8.13",
-  "versionCode": 4,
-  "apkUrl": "https://downloads.mysterypaw.dpdns.org/0.8.13.apk",
+  "versionName": "0.8.14",
+  "versionCode": 5,
+  "apkUrl": "https://downloads.mysterypaw.dpdns.org/0.8.14.apk",
   "sha256": "",
-  "releaseNotes": "修复了消息只能发送50条的bug，修复了已知问题，建议所有用户安装"
+  "releaseNotes": "修复了已知问题，更新了技术栈，建议所有用户安装，否则可能无法正常使用APP。"
 }
