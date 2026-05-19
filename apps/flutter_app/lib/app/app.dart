@@ -12,6 +12,7 @@ import '../features/keys/data/device_key_repository.dart';
 import '../features/onboarding/data/onboarding_repository.dart';
 import 'router.dart';
 import 'theme.dart';
+import 'theme_mode_controller.dart';
 
 class E2EEChatApp extends ConsumerStatefulWidget {
   const E2EEChatApp({super.key});
@@ -107,11 +108,14 @@ class _E2EEChatAppState extends ConsumerState<E2EEChatApp> {
   @override
   Widget build(BuildContext context) {
     final router = ref.watch(routerProvider);
+    final themeMode = ref.watch(themeModeProvider);
 
     return MaterialApp.router(
       title: '匿爪',
       debugShowCheckedModeBanner: false,
-      theme: buildAppTheme(),
+      theme: buildAppTheme(brightness: Brightness.light),
+      darkTheme: buildAppTheme(brightness: Brightness.dark),
+      themeMode: themeMode,
       routerConfig: router,
     );
   }

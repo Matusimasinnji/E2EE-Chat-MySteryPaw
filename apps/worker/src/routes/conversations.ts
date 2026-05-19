@@ -44,6 +44,7 @@ import {
   updateConversationTitle
 } from "../db/queries";
 import { hmacSha256Base64Url } from "../services/crypto-safe";
+import { broadcastConversationEvent } from "../services/ws-events";
 import { newConversationEventId, newConversationId, newKeyEnvelopeId } from "../utils/ids";
 import { fail, ok, readJson } from "../utils/json";
 import { nowUnixMs } from "../utils/time";
@@ -131,7 +132,8 @@ const createRoomCode = () => {
 const roomCodeHash = (secret: string, roomCode: string) =>
   hmacSha256Base64Url(secret, `temporary-room:${roomCode.trim().toUpperCase()}`);
 
-const addEvent = (
+const addEvent = async (
+  env: AppEnv["Bindings"],
   db: D1Database,
   event: {
     conversationId: string;
@@ -141,9 +143,10 @@ const addEvent = (
     keyVersion: number | null;
     createdAt: number;
   }
-) =>
-  insertConversationEvent(db, {
-    id: newConversationEventId(),
+) => {
+  const id = newConversationEventId();
+  await insertConversationEvent(db, {
+    id,
     conversation_id: event.conversationId,
     actor_user_id: event.actorUserId,
     event_type: event.eventType,
@@ -151,6 +154,13 @@ const addEvent = (
     key_version: event.keyVersion,
     created_at: event.createdAt
   });
+  await broadcastConversationEvent(env, {
+    type: event.eventType,
+    conversationId: event.conversationId,
+    eventId: id,
+    timestamp: event.createdAt
+  });
+};
 
 const persistKeyVersion = async (
   db: D1Database,
@@ -313,7 +323,7 @@ conversationsRoutes.post("/", async (c) => {
     }
   }
 
-  await addEvent(c.env.DB, {
+  await addEvent(c.env, c.env.DB, {
     conversationId,
     actorUserId: user.id,
     eventType: kind === "group" ? "group_created" : "conversation_created",
@@ -394,7 +404,7 @@ conversationsRoutes.patch("/:conversationId", async (c) => {
 
   const now = nowUnixMs();
   await updateConversationTitle(c.env.DB, params.data.conversationId, parsed.data.title, now);
-  await addEvent(c.env.DB, {
+  await addEvent(c.env, c.env.DB, {
     conversationId: params.data.conversationId,
     actorUserId: user.id,
     eventType: "title_updated",
@@ -489,7 +499,7 @@ conversationsRoutes.post("/:conversationId/members", async (c) => {
     return fail(c, 409, "STALE_KEY_VERSION", "Key version must be newer than the current version.");
   }
 
-  await addEvent(c.env.DB, {
+  await addEvent(c.env, c.env.DB, {
     conversationId: params.data.conversationId,
     actorUserId: user.id,
     eventType: "member_added",
@@ -571,7 +581,7 @@ conversationsRoutes.delete("/:conversationId/members/:memberUserId", async (c) =
     return fail(c, 409, "STALE_KEY_VERSION", "Key version must be newer than the current version.");
   }
 
-  await addEvent(c.env.DB, {
+  await addEvent(c.env, c.env.DB, {
     conversationId: params.data.conversationId,
     actorUserId: user.id,
     eventType: isSelfRemoval ? "member_left" : "member_removed",
@@ -646,7 +656,7 @@ conversationsRoutes.post("/:conversationId/owner", async (c) => {
     "owner"
   );
 
-  await addEvent(c.env.DB, {
+  await addEvent(c.env, c.env.DB, {
     conversationId: params.data.conversationId,
     actorUserId: user.id,
     eventType: "owner_transferred",
@@ -682,7 +692,7 @@ conversationsRoutes.delete("/:conversationId", async (c) => {
   }
 
   const now = nowUnixMs();
-  await addEvent(c.env.DB, {
+  await addEvent(c.env, c.env.DB, {
     conversationId: params.data.conversationId,
     actorUserId: user.id,
     eventType: "conversation_dissolved",
@@ -740,7 +750,7 @@ conversationsRoutes.post("/:conversationId/key-versions", async (c) => {
     return fail(c, 409, "STALE_KEY_VERSION", "Key version must be newer than the current version.");
   }
 
-  await addEvent(c.env.DB, {
+  await addEvent(c.env, c.env.DB, {
     conversationId: params.data.conversationId,
     actorUserId: user.id,
     eventType: "key_rotated",
@@ -947,7 +957,7 @@ conversationsRoutes.post("/temporary-rooms", async (c) => {
     created_at: now,
     closed_at: null
   });
-  await addEvent(c.env.DB, {
+  await addEvent(c.env, c.env.DB, {
     conversationId,
     actorUserId: user.id,
     eventType: "temporary_room_created",
@@ -1016,7 +1026,7 @@ conversationsRoutes.post("/temporary-rooms/join", async (c) => {
     tempAlias,
     createdAt: now
   });
-  await addEvent(c.env.DB, {
+  await addEvent(c.env, c.env.DB, {
     conversationId: room.conversation_id,
     actorUserId: user.id,
     eventType: "temporary_member_joined",

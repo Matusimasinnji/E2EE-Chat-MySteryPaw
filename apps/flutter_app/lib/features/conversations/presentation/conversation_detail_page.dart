@@ -7,9 +7,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:web_socket_channel/web_socket_channel.dart';
 import '../../attachments/data/sticker_repository.dart';
 
 import '../../../core/auth/session_controller.dart';
+import '../../../config/api_base_url_controller.dart';
 import '../../../core/errors/app_error.dart';
 import '../../../core/network/service_connectivity.dart';
 import '../../../core/sync/message_sync_controller.dart';
@@ -93,11 +95,13 @@ bool canSendEncryptedMessage({
 class ConversationDetailPage extends ConsumerStatefulWidget {
   final String conversationId;
   final String? focusMessageId;
+  final String? focusKeyword;
 
   const ConversationDetailPage({
     super.key,
     required this.conversationId,
     this.focusMessageId,
+    this.focusKeyword,
   });
 
   @override
@@ -106,10 +110,20 @@ class ConversationDetailPage extends ConsumerStatefulWidget {
 }
 
 class _ConversationDetailPageState
-    extends ConsumerState<ConversationDetailPage> {
+    extends ConsumerState<ConversationDetailPage> with WidgetsBindingObserver {
   final ScrollController _scrollController = ScrollController();
   final TextEditingController _messageController = TextEditingController();
   Timer? _detailRefreshTimer;
+  Timer? _wsHeartbeatTimer;
+  Timer? _wsPongTimeoutTimer;
+  Timer? _wsDebounceTimer;
+  Timer? _wsReconnectTimer;
+  WebSocketChannel? _roomSocket;
+  StreamSubscription? _roomSocketSub;
+  int _wsReconnectAttempt = 0;
+  String _wsStatus = 'connecting';
+  bool _wsReconnectScheduled = false;
+  DateTime? _lastWsInvalidateAt;
   bool _didScrollToInitialMessage = false;
   bool _hasInitialScrolledToLatest = false;
   bool _sending = false;
@@ -117,17 +131,30 @@ class _ConversationDetailPageState
   _ReplyDraft? _replyDraft;
   final List<_PendingOutgoingMessage> _pendingOutgoing = [];
   String? _lastKnownPeerDeviceFingerprint;
-  bool _deviceChangeWarningDismissed = false;
+  final List<int> _deviceChangeWarningAnchors = <int>[];
+  String? _highlightMessageId;
   bool _isRetainedMember = false;
   bool _isBlockedByContact = false;
   List<CiphertextMessage> _accumulatedMessages = [];
   bool _hasMoreOlder = true;
   bool _isLoadingHistory = false;
+  static const double _sheetMaxHeightFactor = 0.95; // 全局抽屉高度占比，可统一在此调整
+  static const double _chatSettingsSheetMaxHeightFactor = 0.92; // 聊天设置抽屉高度占比，可单独在此调整
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _scrollController.addListener(_onScroll);
+    _connectRoomWebSocket();
+    final userId = ref.read(sessionControllerProvider).user?.id;
+    if (userId != null) {
+      unawaited(
+        ref
+            .read(conversationLocalSettingsProvider)
+            .markReadNow(userId, widget.conversationId),
+      );
+    }
   }
 
   void _onScroll() {
@@ -141,9 +168,139 @@ class _ConversationDetailPageState
   @override
   void dispose() {
     _detailRefreshTimer?.cancel();
+    _wsHeartbeatTimer?.cancel();
+    _wsPongTimeoutTimer?.cancel();
+    _wsDebounceTimer?.cancel();
+    _wsReconnectTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    unawaited(_roomSocketSub?.cancel());
+    unawaited(_roomSocket?.sink.close());
     _messageController.dispose();
     _scrollController.dispose();
     super.dispose();
+  }
+
+  void _connectRoomWebSocket() {
+    final apiBase = ref.read(apiBaseUrlControllerProvider);
+    final baseUri = Uri.parse(apiBase);
+    final wsScheme = baseUri.scheme == 'https' ? 'wss' : 'ws';
+    final wsUri = Uri(
+      scheme: wsScheme,
+      host: baseUri.host,
+      port: baseUri.hasPort ? baseUri.port : null,
+      path: '/ws/rooms/${widget.conversationId}',
+    );
+    try {
+      if (mounted) {
+        setState(() => _wsStatus = _wsReconnectAttempt > 0 ? 'reconnecting' : 'connecting');
+      }
+      final channel = WebSocketChannel.connect(wsUri);
+      _roomSocket = channel;
+      _wsReconnectScheduled = false;
+      _roomSocketSub = channel.stream.listen((event) {
+        if (!mounted) return;
+        if (event is String && event.contains('"type":"pong"')) {
+          _wsPongTimeoutTimer?.cancel();
+          ref.read(messageSyncControllerProvider.notifier).reportWebSocketHealth(
+                connected: true,
+                receivedPong: true,
+              );
+          if (_wsReconnectAttempt > 0 || _wsStatus != 'connected') {
+            setState(() => _wsStatus = _wsReconnectAttempt > 0 ? 'reconnected' : 'connected');
+          }
+          _wsReconnectAttempt = 0;
+          return;
+        }
+        _debouncedInvalidateMessages();
+      }, onError: (_) {
+        ref.read(messageSyncControllerProvider.notifier).reportWebSocketHealth(
+              connected: false,
+              reconnectFailed: true,
+            );
+        _scheduleReconnect();
+      }, onDone: () {
+        ref.read(messageSyncControllerProvider.notifier).reportWebSocketHealth(
+              connected: false,
+              reconnectFailed: true,
+            );
+        _scheduleReconnect();
+      });
+      _wsHeartbeatTimer = Timer.periodic(const Duration(seconds: 20), (_) {
+        try {
+          _roomSocket?.sink.add('ping');
+          _wsPongTimeoutTimer?.cancel();
+          _wsPongTimeoutTimer = Timer(const Duration(seconds: 12), () {
+            _scheduleReconnect();
+          });
+        } catch (_) {}
+      });
+      if (mounted) {
+        setState(() => _wsStatus = _wsReconnectAttempt > 0 ? 'reconnected' : 'connected');
+      }
+      ref.read(messageSyncControllerProvider.notifier).reportWebSocketHealth(
+            connected: true,
+          );
+      _wsReconnectAttempt = 0;
+    } catch (_) {}
+  }
+
+  void _debouncedInvalidateMessages() {
+    _wsDebounceTimer?.cancel();
+    _wsDebounceTimer = Timer(const Duration(milliseconds: 250), () {
+      if (!mounted) return;
+      final now = DateTime.now();
+      final last = _lastWsInvalidateAt;
+      if (last != null && now.difference(last) < const Duration(milliseconds: 800)) {
+        return;
+      }
+      _lastWsInvalidateAt = now;
+      ref.invalidate(messagesProvider(widget.conversationId));
+    });
+  }
+
+  void _scheduleReconnect() {
+    if (_wsReconnectScheduled) return;
+    _wsReconnectScheduled = true;
+    _wsHeartbeatTimer?.cancel();
+    _wsPongTimeoutTimer?.cancel();
+    unawaited(_roomSocketSub?.cancel());
+    unawaited(_roomSocket?.sink.close());
+    _roomSocketSub = null;
+    _roomSocket = null;
+    _wsReconnectTimer?.cancel();
+    _wsReconnectAttempt += 1;
+    final int seconds =
+        (_wsReconnectAttempt > 6 ? 30 : (1 << (_wsReconnectAttempt - 1)))
+            .clamp(1, 30);
+    if (mounted) {
+      setState(() => _wsStatus = 'disconnected');
+    }
+    ref.read(messageSyncControllerProvider.notifier).reportWebSocketHealth(
+          connected: false,
+          reconnectFailed: true,
+        );
+    _wsReconnectTimer = Timer(Duration(seconds: seconds), () {
+      if (!mounted) return;
+      _connectRoomWebSocket();
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) return;
+    if (_roomSocket == null || _wsStatus == 'disconnected') {
+      _scheduleReconnect();
+      return;
+    }
+    try {
+      _roomSocket?.sink.add('ping');
+      _wsPongTimeoutTimer?.cancel();
+      _wsPongTimeoutTimer = Timer(const Duration(seconds: 6), () {
+        _scheduleReconnect();
+      });
+    } catch (_) {
+      _scheduleReconnect();
+    }
   }
 
   void _scrollToLatest() {
@@ -162,6 +319,11 @@ class _ConversationDetailPageState
   }
 
   void _mergeInitialMessages(List<CiphertextMessage> messages, bool hasMore) {
+    final atBottom = _scrollController.hasClients
+        ? (_scrollController.position.maxScrollExtent -
+                    _scrollController.offset) <
+                80
+        : true;
     final existingIds = _accumulatedMessages.map((m) => m.id).toSet();
     final newItems = messages.where((m) => !existingIds.contains(m.id)).toList();
     if (newItems.isEmpty) return;
@@ -172,6 +334,9 @@ class _ConversationDetailPageState
       ]..sort((a, b) => a.createdAt.compareTo(b.createdAt));
       _hasMoreOlder = hasMore;
     });
+    if (atBottom && widget.focusMessageId == null) {
+      _scrollToLatest();
+    }
   }
 
   Future<void> _loadMoreHistory() async {
@@ -1481,6 +1646,21 @@ class _ConversationDetailPageState
   }
 
   Future<void> _dissolveGroup(ConversationSummary conversation) async {
+    final currentUserId = ref.read(sessionControllerProvider).user?.id;
+    if (currentUserId == null) return;
+    final members = await ref
+        .read(conversationRepositoryProvider)
+        .listMemberKeys(conversation.id);
+    final isOwner = members.any((m) => m.userId == currentUserId && m.role == 'owner') ||
+        conversation.createdByUserId == currentUserId;
+    if (!isOwner) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('仅群主可以解散群聊')),
+        );
+      }
+      return;
+    }
     try {
       await ref
           .read(conversationRepositoryProvider)
@@ -1610,6 +1790,21 @@ class _ConversationDetailPageState
   }
 
   Future<void> _editGroupTitle(ConversationSummary conversation) async {
+    final currentUserId = ref.read(sessionControllerProvider).user?.id;
+    if (currentUserId == null) return;
+    final members = await ref
+        .read(conversationRepositoryProvider)
+        .listMemberKeys(conversation.id);
+    final isOwner = members.any((m) => m.userId == currentUserId && m.role == 'owner') ||
+        conversation.createdByUserId == currentUserId;
+    if (!isOwner) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('仅群主可以修改群名称')),
+        );
+      }
+      return;
+    }
     final controller = TextEditingController(text: conversation.title ?? '');
     final next = await showDialog<String>(
       context: context,
@@ -1676,7 +1871,8 @@ class _ConversationDetailPageState
     }
     final isGroup = conversation?.kind == 'group';
     final isOwner = isGroup &&
-        members.any((m) => m.userId == currentUserId && m.role == 'owner');
+        (members.any((m) => m.userId == currentUserId && m.role == 'owner') ||
+            conversation?.createdByUserId == currentUserId);
     var allowRetainHistory = false;
     if (isGroup && conversation != null) {
       try {
@@ -1693,7 +1889,7 @@ class _ConversationDetailPageState
         builder: (context, setSheetState) => SafeArea(
           child: ConstrainedBox(
             constraints: BoxConstraints(
-              maxHeight: MediaQuery.of(context).size.height * 0.92,
+              maxHeight: MediaQuery.of(context).size.height * _chatSettingsSheetMaxHeightFactor,
             ),
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
@@ -1709,14 +1905,14 @@ class _ConversationDetailPageState
                       leading: const CircleAvatar(
                         child: Icon(Icons.groups_outlined),
                       ),
-                      title: Text(conversation.title ?? 'Group chat'),
+                      title: Text(conversation.title ?? '群聊'),
                       subtitle: Text(
-                        '${members.length} members · key v${conversation.currentKeyVersion ?? '-'}',
+                        '${members.length} 名成员 · 密钥版本 v${conversation.currentKeyVersion ?? '-'}',
                       ),
                       trailing: senderDeviceId == null
                           ? null
                           : IconButton.filledTonal(
-                              tooltip: 'Refresh group keys',
+                              tooltip: '刷新群密钥',
                               onPressed: () {
                                 Navigator.of(context).pop();
                                 unawaited(_refreshGroupKeys(
@@ -1730,7 +1926,7 @@ class _ConversationDetailPageState
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    'Messages use the current group key version. Old messages stay tied to the key version they were sent with.',
+                    '消息使用当前群密钥版本；历史消息仍与发送时的密钥版本绑定。',
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                   const SizedBox(height: 8),
@@ -1952,10 +2148,24 @@ class _ConversationDetailPageState
                   }),
                 const Divider(),
                 Text(
-                  isGroup ? 'Group members' : '成员设备',
+                  isGroup ? '群成员' : '成员设备',
                   style: Theme.of(context).textTheme.titleMedium,
                 ),
                 const SizedBox(height: 8),
+                if (isGroup && conversation != null)
+                  ListTile(
+                    leading: const Icon(Icons.logout),
+                    title: const Text('退出群组'),
+                    subtitle: const Text('退出后将不再接收该群新消息'),
+                    onTap: () {
+                      Navigator.of(context).pop();
+                      unawaited(_leaveOrRemoveMember(
+                        conversation: conversation,
+                        currentUserId: currentUserId,
+                        memberUserId: currentUserId,
+                      ));
+                    },
+                  ),
                 if (isGroup && isOwner && conversation != null)
                   ListTile(
                     leading: const Icon(Icons.person_add),
@@ -1988,6 +2198,13 @@ class _ConversationDetailPageState
                         overflow: TextOverflow.ellipsis,
                       ),
                       children: [
+                        if (member.userId != currentUserId &&
+                            !_accumulatedMessages
+                                .any((msg) => msg.senderUserId == member.userId))
+                          const ListTile(
+                            title: Text('开始交流后显示设备信息'),
+                          )
+                        else ...[
                         if (member.devices.isEmpty)
                           const ListTile(title: Text('暂无设备密钥')),
                         for (final device in member.devices)
@@ -1997,24 +2214,12 @@ class _ConversationDetailPageState
                               '指纹：${device.publicFingerprint}',
                             ),
                           ),
+                        ],
                         if (isGroup && conversation != null)
                           OverflowBar(
                             alignment: MainAxisAlignment.start,
                             children: [
-                              if (member.userId == currentUserId)
-                                TextButton.icon(
-                                  onPressed: () {
-                                    Navigator.of(context).pop();
-                                    unawaited(_leaveOrRemoveMember(
-                                      conversation: conversation,
-                                      currentUserId: currentUserId,
-                                      memberUserId: member.userId,
-                                    ));
-                                  },
-                                  icon: const Icon(Icons.logout),
-                                  label: const Text('退出群组'),
-                                )
-                              else if (isOwner) ...[
+                              if (member.userId != currentUserId && isOwner) ...[
                                 TextButton.icon(
                                   onPressed: () {
                                     Navigator.of(context).pop();
@@ -2123,6 +2328,11 @@ class _ConversationDetailPageState
         ref.watch(conversationEventsProvider(widget.conversationId));
     final localKey = ref.watch(identityKeyRecordProvider);
     final connectivity = ref.watch(serviceConnectivityProvider);
+    final contacts = ref.watch(contactsProvider).valueOrNull ?? const <ContactEntry>[];
+    final contactRemarkByUserId = {
+      for (final contact in contacts)
+        if ((contact.remark ?? '').trim().isNotEmpty) contact.id: contact.remark!.trim(),
+    };
 
     ref.listen(memberKeysProvider(widget.conversationId), (previous, next) {
       if (previous == null || !mounted) return;
@@ -2144,7 +2354,7 @@ class _ConversationDetailPageState
         if (mounted) {
           setState(() {
             _lastKnownPeerDeviceFingerprint = curr;
-            _deviceChangeWarningDismissed = false;
+            _deviceChangeWarningAnchors.add(_accumulatedMessages.length);
           });
         }
       } else if (curr != null) {
@@ -2308,6 +2518,14 @@ class _ConversationDetailPageState
                     '${members.length} members · key v${conversationValue?.currentKeyVersion ?? '-'}',
                     style: Theme.of(context).textTheme.labelSmall,
                   ),
+                if (_wsStatus == 'disconnected')
+                  Text(
+                    '实时连接状态：已断开',
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          fontSize: 11,
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                  ),
               ],
             );
           },
@@ -2343,13 +2561,6 @@ class _ConversationDetailPageState
               conversationId: widget.conversationId,
               keyVersion: conversationValue!.currentKeyVersion!,
             ),
-          if (!isGroup &&
-              recipientDevice != null &&
-              _lastKnownPeerDeviceFingerprint != null &&
-              !_deviceChangeWarningDismissed)
-            _StatusBanner(
-              text: '对方可能更换了设备，请注意消息安全',
-            ),
           if (_isRetainedMember)
             const _StatusBanner(
               text: '无法在已退出的群聊里发送信息',
@@ -2373,13 +2584,18 @@ class _ConversationDetailPageState
                 final displayItems = _accumulatedMessages.isEmpty
                     ? items
                     : _accumulatedMessages;
+                final warningOffsets = _deviceChangeWarningAnchors
+                    .where((anchor) => anchor >= 0 && anchor <= displayItems.length)
+                    .toList()
+                  ..sort();
                 if (!_hasInitialScrolledToLatest) {
                   _hasInitialScrolledToLatest = true;
                   _scrollToLatest();
                 }
                 if (widget.focusMessageId != null &&
                     !_didScrollToInitialMessage) {
-                  _scrollToMessage(items);
+                  _scrollToMessage(displayItems);
+                  _highlightMessageId = widget.focusMessageId;
                 }
                 if (displayItems.isEmpty && _pendingOutgoing.isEmpty) {
                   return RefreshIndicator(
@@ -2411,7 +2627,10 @@ class _ConversationDetailPageState
                     keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                     physics: const AlwaysScrollableScrollPhysics(),
                     padding: const EdgeInsets.all(16),
-                    itemCount: displayItems.length + _pendingOutgoing.length + (_isLoadingHistory ? 1 : 0),
+                    itemCount: displayItems.length +
+                        _pendingOutgoing.length +
+                        warningOffsets.length +
+                        (_isLoadingHistory ? 1 : 0),
                     itemBuilder: (context, index) {
                       if (_isLoadingHistory && index == 0) {
                         return const Padding(
@@ -2425,8 +2644,21 @@ class _ConversationDetailPageState
                         );
                       }
                       final adjustedIndex = _isLoadingHistory ? index - 1 : index;
-                      if (adjustedIndex >= displayItems.length) {
-                        final pending = _pendingOutgoing[adjustedIndex - displayItems.length];
+                      final warningCountBefore = warningOffsets
+                          .where((offset) => offset <= adjustedIndex)
+                          .length;
+                      final messageIndex = adjustedIndex - warningCountBefore;
+                      final isWarningRow = warningOffsets.contains(messageIndex);
+                      if (isWarningRow) {
+                        return const Padding(
+                          padding: EdgeInsets.only(bottom: 10),
+                          child: _InlineSecurityNotice(
+                            text: '对方可能更换了设备，请注意消息安全',
+                          ),
+                        );
+                      }
+                      if (messageIndex >= displayItems.length) {
+                        final pending = _pendingOutgoing[messageIndex - displayItems.length];
                         return Padding(
                           padding: const EdgeInsets.only(bottom: 10),
                           child: _PendingMessageBubble(message: pending),
@@ -2435,16 +2667,18 @@ class _ConversationDetailPageState
                       return Padding(
                         padding: const EdgeInsets.only(bottom: 10),
                         child: _DecryptingMessageBubble(
-                          message: displayItems[adjustedIndex],
+                          message: displayItems[messageIndex],
                           currentUserId: currentUser?.id,
                           conversationId: widget.conversationId,
                           senderDeviceId: senderDeviceId,
                           isGroup: isGroup,
                           members: members,
+                          contactRemarkByUserId: contactRemarkByUserId,
                           onReply: _startReply,
-                          onRecall: displayItems[adjustedIndex].senderUserId == currentUser?.id
-                              ? () => _recallMessage(displayItems[adjustedIndex])
+                          onRecall: displayItems[messageIndex].senderUserId == currentUser?.id
+                              ? () => _recallMessage(displayItems[messageIndex])
                               : null,
+                          highlightedMessageId: _highlightMessageId,
                         ),
                       );
                     },
@@ -2515,7 +2749,6 @@ class _ConversationDetailPageState
                       minLines: 1,
                       maxLines: 4,
                       onTap: _scrollToLatestAfterKeyboard,
-                      onChanged: (_) { _scrollToLatest(); },
                       onEditingComplete: () => FocusScope.of(context).unfocus(),
                       decoration: const InputDecoration(
                         hintText: '输入后在本地加密再发送',
@@ -2816,6 +3049,8 @@ class _DecryptingMessageBubble extends ConsumerWidget {
     required this.onReply,
     this.isGroup = false,
     this.members = const [],
+    this.contactRemarkByUserId = const {},
+    this.highlightedMessageId,
     this.onRecall,
   });
 
@@ -2825,6 +3060,8 @@ class _DecryptingMessageBubble extends ConsumerWidget {
   final String? senderDeviceId;
   final bool isGroup;
   final List<ConversationMemberKeys> members;
+  final Map<String, String> contactRemarkByUserId;
+  final String? highlightedMessageId;
   final void Function(CiphertextMessage message, String preview) onReply;
   final VoidCallback? onRecall;
 
@@ -2833,6 +3070,10 @@ class _DecryptingMessageBubble extends ConsumerWidget {
     final userId = currentUserId;
     String? resolveSenderName(WidgetRef ref) {
       if (!isGroup || userId == message.senderUserId) return null;
+      final localRemark = contactRemarkByUserId[message.senderUserId];
+      if (localRemark != null && localRemark.isNotEmpty) {
+        return localRemark;
+      }
       for (final member in members) {
         if (member.userId == message.senderUserId) {
           return member.displayName;
@@ -2848,6 +3089,7 @@ class _DecryptingMessageBubble extends ConsumerWidget {
         text: '消息无法解密',
         isMine: false,
         failed: true,
+        highlighted: highlightedMessageId == message.id,
       );
     }
     if (message.isRecalled) {
@@ -2856,6 +3098,7 @@ class _DecryptingMessageBubble extends ConsumerWidget {
         text: '',
         isMine: message.senderUserId == userId,
         recalled: true,
+        highlighted: highlightedMessageId == message.id,
       );
     }
 
@@ -2866,10 +3109,10 @@ class _DecryptingMessageBubble extends ConsumerWidget {
         if (decrypted == null) {
           return MessageBubble(
             message: message,
-            text: '',
+            text: '消息',
             isMine: message.senderUserId == userId,
-            loading: true,
             senderName: senderName,
+            highlighted: highlightedMessageId == message.id,
           );
         }
         if (!decrypted.failed) {
@@ -2898,6 +3141,7 @@ class _DecryptingMessageBubble extends ConsumerWidget {
           onReply:
               decrypted.failed ? null : () => onReply(message, content.text),
           onRecall: onRecall,
+          highlighted: highlightedMessageId == message.id,
         );
       },
     );
@@ -3009,6 +3253,30 @@ class _StatusBanner extends StatelessWidget {
             const SizedBox(width: 8),
             Expanded(child: Text(text)),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _InlineSecurityNotice extends StatelessWidget {
+  const _InlineSecurityNotice({required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        decoration: BoxDecoration(
+          color: Theme.of(context).colorScheme.secondaryContainer,
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Text(
+          text,
+          style: Theme.of(context).textTheme.bodySmall,
+          textAlign: TextAlign.center,
         ),
       ),
     );

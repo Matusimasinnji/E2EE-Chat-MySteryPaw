@@ -3,10 +3,19 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import '../../../core/auth/session_controller.dart';
 import '../../conversations/data/conversation_dtos.dart';
 
 final contactRepositoryProvider = Provider<ContactRepository>((ref) {
   return ContactRepository();
+});
+
+final contactsProvider = FutureProvider.autoDispose((ref) {
+  final userId = ref.watch(sessionControllerProvider).user?.id;
+  if (userId == null) {
+    return Future.value(const <ContactEntry>[]);
+  }
+  return ref.watch(contactRepositoryProvider).list(userId);
 });
 
 class ContactEntry {
@@ -19,6 +28,8 @@ class ContactEntry {
     this.remark,
     this.conversationId,
     this.blocked = false,
+    this.preferredContactKind,
+    this.preferredContactValue,
   });
 
   factory ContactEntry.fromJson(Map<String, dynamic> json) {
@@ -31,6 +42,8 @@ class ContactEntry {
       remark: json['remark']?.toString(),
       conversationId: json['conversationId']?.toString(),
       blocked: json['blocked'] == true,
+      preferredContactKind: json['preferredContactKind']?.toString(),
+      preferredContactValue: json['preferredContactValue']?.toString(),
     );
   }
 
@@ -52,6 +65,8 @@ class ContactEntry {
   final String? remark;
   final String? conversationId;
   final bool blocked;
+  final String? preferredContactKind; // email | contactCode
+  final String? preferredContactValue;
 
   String get title =>
       remark == null || remark!.trim().isEmpty ? displayName : remark!.trim();
@@ -65,18 +80,31 @@ class ContactEntry {
         'remark': remark,
         'conversationId': conversationId,
         'blocked': blocked,
+        'preferredContactKind': preferredContactKind,
+        'preferredContactValue': preferredContactValue,
       };
 
-  ContactEntry copyWith({String? remark, String? conversationId, bool? blocked}) {
+  ContactEntry copyWith({
+    String? email,
+    String? displayName,
+    String? contactCode,
+    String? remark,
+    String? conversationId,
+    bool? blocked,
+    String? preferredContactKind,
+    String? preferredContactValue,
+  }) {
     return ContactEntry(
       id: id,
-      email: email,
-      displayName: displayName,
-      contactCode: contactCode,
+      email: email ?? this.email,
+      displayName: displayName ?? this.displayName,
+      contactCode: contactCode ?? this.contactCode,
       isGuest: isGuest,
       remark: remark ?? this.remark,
       conversationId: conversationId ?? this.conversationId,
       blocked: blocked ?? this.blocked,
+      preferredContactKind: preferredContactKind ?? this.preferredContactKind,
+      preferredContactValue: preferredContactValue ?? this.preferredContactValue,
     );
   }
 }
@@ -117,8 +145,24 @@ class ContactRepository {
 
   Future<void> addEntry(String userId, ContactEntry entry) async {
     final contacts = await list(userId);
+    ContactEntry? existing;
+    for (final contact in contacts) {
+      if (contact.id == entry.id) {
+        existing = contact;
+        break;
+      }
+    }
+    final merged = existing == null
+        ? entry
+        : existing.copyWith(
+            email: entry.email,
+            displayName: entry.displayName,
+            contactCode: (entry.contactCode != null && entry.contactCode!.trim().isNotEmpty)
+                ? entry.contactCode!.trim()
+                : existing.contactCode,
+          );
     final next = [
-      entry,
+      merged,
       ...contacts.where((contact) => contact.id != entry.id),
     ];
     await save(userId, next);

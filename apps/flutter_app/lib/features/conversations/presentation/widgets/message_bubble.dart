@@ -15,6 +15,7 @@ class MessageBubble extends StatelessWidget {
     this.senderName,
     this.onReply,
     this.onRecall,
+    this.highlighted = false,
     super.key,
   });
 
@@ -29,6 +30,7 @@ class MessageBubble extends StatelessWidget {
   final String? senderName;
   final VoidCallback? onReply;
   final VoidCallback? onRecall;
+  final bool highlighted;
 
   void _showDetails(BuildContext context) {
     showModalBottomSheet<void>(
@@ -112,6 +114,12 @@ class MessageBubble extends StatelessWidget {
           child: DecoratedBox(
             decoration: BoxDecoration(
               color: bubbleColor,
+              border: highlighted
+                  ? Border.all(
+                      color: colorScheme.tertiary,
+                      width: 2,
+                    )
+                  : null,
               borderRadius: BorderRadius.only(
                 topLeft: const Radius.circular(18),
                 topRight: const Radius.circular(18),
