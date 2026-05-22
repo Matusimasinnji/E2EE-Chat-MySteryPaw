@@ -165,16 +165,14 @@ class MessageSyncController extends StateNotifier<SyncState>
     state = state.copyWith(isSyncing: true);
     try {
       var cursor = state.lastServerTime;
-      var totalConversations = 0;
       var totalMessages = 0;
       SyncPayload? payload;
       for (var page = 0; page < 20; page += 1) {
         payload = await _syncRequest(since: cursor);
-        totalConversations += payload.conversations.length;
         totalMessages += payload.messages.length;
         if (!payload.hasMore) break;
         final nextValues = payload.nextCursor.values
-            .where((value) => value > cursor)
+            .where((value) => cursor == null || value > cursor)
             .toList(growable: false);
         if (nextValues.isEmpty) break;
         nextValues.sort();
@@ -191,9 +189,10 @@ class MessageSyncController extends StateNotifier<SyncState>
       }
       final nextServerTime = payload.hasMore
           ? state.lastServerTime
-          : payload.nextCursor.values.fold<int>(
+          : payload.nextCursor.values.fold<int?>(
               state.lastServerTime,
-              (current, value) => value > current ? value : current,
+              (current, value) =>
+                  current == null || value > current ? value : current,
             );
       state = state.copyWith(
         isSyncing: false,

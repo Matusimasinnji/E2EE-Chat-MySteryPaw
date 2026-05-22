@@ -1,10 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:cookie_jar/cookie_jar.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_app/core/network/session_cookie_store_base.dart';
 import 'package:flutter_app/core/network/session_cookie_store_native.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class CapturingAdapter implements HttpClientAdapter {
@@ -61,12 +61,61 @@ class CapturingAdapter implements HttpClientAdapter {
   }
 }
 
+class InMemoryFlutterSecureStorage extends FlutterSecureStorage {
+  InMemoryFlutterSecureStorage();
+
+  final Map<String, String> _store = <String, String>{};
+
+  @override
+  Future<String?> read({
+    required String key,
+    AppleOptions? iOptions,
+    AndroidOptions? aOptions,
+    LinuxOptions? lOptions,
+    WebOptions? webOptions,
+    WindowsOptions? wOptions,
+    MacOsOptions? mOptions,
+  }) async {
+    return _store[key];
+  }
+
+  @override
+  Future<void> write({
+    required String key,
+    required String? value,
+    AppleOptions? iOptions,
+    AndroidOptions? aOptions,
+    LinuxOptions? lOptions,
+    WebOptions? webOptions,
+    WindowsOptions? wOptions,
+    MacOsOptions? mOptions,
+  }) async {
+    if (value == null) {
+      _store.remove(key);
+      return;
+    }
+    _store[key] = value;
+  }
+
+  @override
+  Future<void> delete({
+    required String key,
+    AppleOptions? iOptions,
+    AndroidOptions? aOptions,
+    LinuxOptions? lOptions,
+    WebOptions? webOptions,
+    WindowsOptions? wOptions,
+    MacOsOptions? mOptions,
+  }) async {
+    _store.remove(key);
+  }
+}
+
 void main() {
   test('native CookieManager stores Set-Cookie and sends Cookie later',
       () async {
     final store = NativeSessionCookieStore(
-      CookieJar(),
-      storagePath: 'memory',
+      storage: InMemoryFlutterSecureStorage(),
     );
     final adapter = CapturingAdapter();
     final dio = Dio(BaseOptions(baseUrl: 'https://api.example.test'))
@@ -76,13 +125,15 @@ void main() {
     await dio.post('/auth/login');
     await dio.get('/me');
 
-    expect(adapter.lastHeaders?['cookie'], '$sessionCookieName=session-token');
+    expect(
+      adapter.lastHeaders?['cookie'] ?? adapter.lastHeaders?['Cookie'],
+      '$sessionCookieName=session-token',
+    );
   });
 
   test('native CookieJar clear removes persisted session cookies', () async {
     final store = NativeSessionCookieStore(
-      CookieJar(),
-      storagePath: 'memory',
+      storage: InMemoryFlutterSecureStorage(),
     );
     final adapter = CapturingAdapter();
     final dio = Dio(BaseOptions(baseUrl: 'https://api.example.test'))
@@ -93,6 +144,9 @@ void main() {
     await store.clear();
     await dio.get('/me');
 
-    expect(adapter.lastHeaders?['cookie'] ?? '', isEmpty);
+    expect(
+      adapter.lastHeaders?['cookie'] ?? adapter.lastHeaders?['Cookie'] ?? '',
+      isEmpty,
+    );
   });
 }

@@ -362,9 +362,11 @@ class SettingsPage extends ConsumerWidget {
                   ),
                   DropdownButtonFormField<int>(
                     key: ValueKey(syncState.pollingIntervalSeconds),
-                    value: syncState.pollingIntervalSeconds,
+                    initialValue: syncState.pollingIntervalSeconds,
                     decoration: const InputDecoration(labelText: '轮询频率'),
                     items: const [
+                      DropdownMenuItem(value: 5, child: Text('5 秒')),
+                      DropdownMenuItem(value: 10, child: Text('10 秒')),
                       DropdownMenuItem(value: 30, child: Text('30 秒')),
                       DropdownMenuItem(value: 60, child: Text('60 秒')),
                     ],
@@ -387,7 +389,7 @@ class SettingsPage extends ConsumerWidget {
                       final mode = snapshot.data?.plaintextCacheMode ??
                           PlaintextCacheMode.none;
                       return DropdownButtonFormField<PlaintextCacheMode>(
-                        value: mode,
+                        initialValue: mode,
                         decoration: const InputDecoration(
                           labelText: 'Plaintext cache',
                         ),

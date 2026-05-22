@@ -51,10 +51,6 @@ int calculatePaddedSize(int originalSize) {
     1024 * 1024,
     2 * 1024 * 1024,
     4 * 1024 * 1024,
-    8 * 1024 * 1024,
-    16 * 1024 * 1024,
-    32 * 1024 * 1024,
-    64 * 1024 * 1024,
   ];
   for (final bucket in buckets) {
     if (originalSize <= bucket) return bucket;

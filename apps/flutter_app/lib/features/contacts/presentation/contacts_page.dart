@@ -400,6 +400,7 @@ return ListView(
     for (final contact in normalItems) buildContactCard(contact),
   ],
 );
+          // ignore: dead_code
           return ListView(
             padding: const EdgeInsets.all(12),
             children: [

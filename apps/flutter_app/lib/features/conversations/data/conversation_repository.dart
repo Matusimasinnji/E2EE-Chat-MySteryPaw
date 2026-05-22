@@ -24,7 +24,7 @@ final conversationRepositoryProvider = Provider<ConversationRepository>((ref) {
 });
 
 class ConversationRepository {
-  const ConversationRepository({
+  ConversationRepository({
     required ApiClient apiClient,
     required ConversationCacheRepository cache,
     required String? userId,

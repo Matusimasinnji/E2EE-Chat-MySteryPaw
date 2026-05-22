@@ -10,7 +10,6 @@ import '../../conversations/data/conversation_dtos.dart';
 import '../../conversations/data/conversation_local_settings.dart';
 import '../../conversations/data/conversation_repository.dart';
 import '../data/contact_repository.dart';
-import 'contacts_page.dart';
 
 class ContactDetailPage extends ConsumerWidget {
   const ContactDetailPage({required this.contactId, super.key});

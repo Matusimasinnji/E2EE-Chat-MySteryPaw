@@ -130,7 +130,6 @@ class _ConversationDetailPageState
   double _lastBottomInset = 0;
   _ReplyDraft? _replyDraft;
   final List<_PendingOutgoingMessage> _pendingOutgoing = [];
-  String? _lastKnownPeerDeviceFingerprint;
   final List<int> _deviceChangeWarningAnchors = <int>[];
   String? _highlightMessageId;
   bool _isRetainedMember = false;
@@ -138,7 +137,6 @@ class _ConversationDetailPageState
   List<CiphertextMessage> _accumulatedMessages = [];
   bool _hasMoreOlder = true;
   bool _isLoadingHistory = false;
-  static const double _sheetMaxHeightFactor = 0.95; // 全局抽屉高度占比，可统一在此调整
   static const double _chatSettingsSheetMaxHeightFactor = 0.92; // 聊天设置抽屉高度占比，可单独在此调整
 
   @override
@@ -1561,6 +1559,7 @@ class _ConversationDetailPageState
             .read(conversationRepositoryProvider)
             .getAllowRetainHistoryOnLeave(conversation.id);
       } catch (_) {}
+      if (!mounted) return;
 
       final result = await showDialog<String>(
         context: context,
@@ -1822,6 +1821,10 @@ class _ConversationDetailPageState
       return;
     }
     final controller = TextEditingController(text: conversation.title ?? '');
+    if (!mounted) {
+      controller.dispose();
+      return;
+    }
     final next = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
@@ -1897,6 +1900,7 @@ class _ConversationDetailPageState
             .getAllowRetainHistoryOnLeave(conversation.id);
       } catch (_) {}
     }
+    if (!mounted) return;
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -2369,12 +2373,9 @@ class _ConversationDetailPageState
       if (prev != null && curr != null && prev != curr) {
         if (mounted) {
           setState(() {
-            _lastKnownPeerDeviceFingerprint = curr;
             _deviceChangeWarningAnchors.add(_accumulatedMessages.length);
           });
         }
-      } else if (curr != null) {
-        _lastKnownPeerDeviceFingerprint = curr;
       }
     });
 

@@ -181,7 +181,9 @@ class MessageCryptoService {
         recipientPublicKey == null) {
       return const DecryptedMessage.failed();
     }
-    if (header['conversationId']?.toString() != message.conversationId ||
+    final headerConversationId = header['conversationId']?.toString();
+    if ((headerConversationId != null &&
+            headerConversationId != message.conversationId) ||
         header['senderUserId']?.toString() != message.senderUserId ||
         header['senderDeviceId']?.toString() != message.senderDeviceId ||
         header['nonce']?.toString() != message.nonce) {
