@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/errors/app_error.dart';
@@ -9,6 +10,7 @@ import '../../../core/network/dio_factory.dart';
 import '../../../core/network/service_connectivity.dart';
 import '../../../core/auth/session_controller.dart';
 import '../../../security/crypto_models.dart';
+import '../../../security/identity_key_manager.dart';
 import 'conversation_cache_repository.dart';
 import 'conversation_dtos.dart';
 
@@ -27,19 +29,22 @@ class ConversationRepository {
     required ConversationCacheRepository cache,
     required String? userId,
     required ServiceConnectivityController connectivity,
+    IdentityKeyManager? identityKeyManager,
   })  : _apiClient = apiClient,
         _cache = cache,
         _userId = userId,
-        _connectivity = connectivity;
+        _connectivity = connectivity,
+        _identityKeyManager = identityKeyManager ?? IdentityKeyManager();
 
   final ApiClient _apiClient;
   final ConversationCacheRepository _cache;
   final String? _userId;
   final ServiceConnectivityController _connectivity;
+  final IdentityKeyManager _identityKeyManager;
 
   Future<List<UserSearchResult>> searchUsersByEmail(String email) async {
     final query = Uri(queryParameters: {
-      'email': email.trim(),
+      'contactCode': email.trim().toUpperCase(),
       'limit': '5',
     }).query;
     final response = await _apiClient.getJson('/users/search?$query');
@@ -276,7 +281,8 @@ class ConversationRepository {
     final response =
         await _apiClient.getJson('/conversations/$conversationId/member-keys');
     if (!response.ok) {
-      throw response.error?.toAppError() ?? const AppError('无法加载成员设备密钥');
+      throw response.error?.toAppError() ??
+          const AppError('Unable to load member device keys.');
     }
 
     final members = response.data?['members'];
@@ -284,12 +290,47 @@ class ConversationRepository {
       return const [];
     }
 
-    return members
+    final parsed = members
         .whereType<Map<String, dynamic>>()
         .map(ConversationMemberKeys.fromJson)
         .toList(growable: false);
+    final verified = <ConversationMemberKeys>[];
+    for (final member in parsed) {
+      final devices = <DevicePublicKeys>[];
+      for (final device in member.devices) {
+        final keySignature = device.keySignature;
+        final createdAt = device.createdAt;
+        if (keySignature == null || createdAt == null) {
+          continue;
+        }
+        final ok = await _identityKeyManager.verifyDeviceKeySignature(
+          keyId: device.keyId,
+          deviceId: device.deviceId,
+          identityPublicKey: device.identityPublicKey,
+          encryptionPublicKey: device.encryptionPublicKey,
+          identityAlgorithm: device.identityAlgorithm,
+          encryptionAlgorithm: device.encryptionAlgorithm,
+          createdAt: createdAt,
+          keySignature: keySignature,
+          publicFingerprint: device.publicFingerprint,
+        );
+        if (ok) {
+          devices.add(device);
+        }
+      }
+      verified.add(ConversationMemberKeys(
+        userId: member.userId,
+        displayName: member.displayName,
+        devices: devices,
+        role: member.role,
+        tempAlias: member.tempAlias,
+        joinedAt: member.joinedAt,
+        removedAt: member.removedAt,
+        retainHistory: member.retainHistory,
+      ));
+    }
+    return verified;
   }
-
   Future<List<ConversationMemberKeys>> listConversationMembers(
       String conversationId) async {
     final response =
@@ -458,22 +499,52 @@ class ConversationRepository {
     final response =
         await _apiClient.getJson(query.isEmpty ? '/sync' : '/sync?$query');
     if (!response.ok) {
-      throw response.error?.toAppError() ?? const AppError('无法同步消息');
+      throw response.error?.toAppError() ?? const AppError('Unable to sync messages.');
     }
-    return SyncPayload.fromJson(response.data ?? const {});
+    final payload = SyncPayload.fromJson(response.data ?? const {});
+    final userId = _userId;
+    if (userId != null) {
+      if (payload.conversations.isNotEmpty) {
+        final existing = await _cache.readConversations(userId);
+        final byId = {for (final item in existing) item.id: item};
+        for (final item in payload.conversations) {
+          byId[item.id] = item;
+        }
+        await _cache.writeConversations(userId, byId.values.toList());
+      }
+      final messagesByConversation = <String, List<CiphertextMessage>>{};
+      for (final message in payload.messages) {
+        messagesByConversation
+            .putIfAbsent(message.conversationId, () => <CiphertextMessage>[])
+            .add(message);
+      }
+      for (final entry in messagesByConversation.entries) {
+        final existing = await _cache.readMessages(userId, entry.key);
+        final byId = {for (final item in existing) item.id: item};
+        for (final item in entry.value) {
+          byId[item.id] = item;
+        }
+        final merged = byId.values.toList()
+          ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+        await _cache.writeMessages(userId, entry.key, merged);
+      }
+    }
+    return payload;
   }
-
   Future<CiphertextMessage> sendEncryptedMessage({
     required String conversationId,
     required String senderDeviceId,
     required EncryptedMessage encryptedMessage,
+    String? clientMessageId,
     int? keyVersion,
   }) async {
+    final outgoingClientMessageId =
+        clientMessageId ?? 'client_${DateTime.now().microsecondsSinceEpoch}';
     final response = await _apiClient.postJson(
       '/messages',
       body: {
         'conversationId': conversationId,
-        'clientMessageId': 'client_${DateTime.now().microsecondsSinceEpoch}',
+        'clientMessageId': outgoingClientMessageId,
         'senderDeviceId': senderDeviceId,
         'ciphertext': encryptedMessage.ciphertext,
         'nonce': encryptedMessage.nonce,
@@ -482,12 +553,12 @@ class ConversationRepository {
       },
     );
     if (!response.ok) {
-      throw response.error?.toAppError() ?? const AppError('无法发送加密消息');
+      throw response.error?.toAppError() ?? const AppError('Unable to send encrypted message.');
     }
 
     final message = response.data?['message'];
     if (message is! Map<String, dynamic>) {
-      throw const AppError('服务器响应格式错误');
+      throw const AppError('Invalid server response.');
     }
     final sent = CiphertextMessage.fromJson(message);
     final userId = _userId;
@@ -498,7 +569,6 @@ class ConversationRepository {
     _connectivity.markOnline();
     return sent;
   }
-
   Future<CiphertextMessage> recallMessage(String messageId) async {
     final response = await _apiClient.deleteJson('/messages/$messageId');
     if (!response.ok) {
@@ -532,8 +602,11 @@ class ConversationRepository {
     required String draftText,
     int? keyVersion,
   }) async {
+    if (kReleaseMode) {
+      throw const AppError('Development placeholder messages are disabled in release builds.');
+    }
     if (draftText.trim().isEmpty) {
-      throw const AppError('请输入消息');
+      throw const AppError('Message cannot be empty.');
     }
 
     final nonce = _randomBase64Url(16);
@@ -553,17 +626,16 @@ class ConversationRepository {
       },
     );
     if (!response.ok) {
-      throw response.error?.toAppError() ?? const AppError('无法发送占位消息');
+      throw response.error?.toAppError() ?? const AppError('Unable to send placeholder message.');
     }
 
     final message = response.data?['message'];
     if (message is! Map<String, dynamic>) {
-      throw const AppError('服务器响应格式错误');
+      throw const AppError('Invalid server response.');
     }
 
     return CiphertextMessage.fromJson(message);
   }
-
   String _randomBase64Url(int byteLength) {
     final random = Random.secure();
     final bytes = List<int>.generate(byteLength, (_) => random.nextInt(256));

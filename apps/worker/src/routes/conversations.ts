@@ -26,6 +26,7 @@ import {
   listConversationEventsForUser,
   listConversationKeyEnvelopesForUser,
   listConversationMembers,
+  listActiveDeviceKeysForUsers,
   listMemberDeviceKeysForConversation,
   listConversationsForUser,
   selectConversationForUser,
@@ -132,6 +133,129 @@ const createRoomCode = () => {
 const roomCodeHash = (secret: string, roomCode: string) =>
   hmacSha256Base64Url(secret, `temporary-room:${roomCode.trim().toUpperCase()}`);
 
+type KeyEnvelopeInput = {
+  recipientUserId: string;
+  recipientDeviceId: string;
+  recipientKeyId?: string | undefined;
+  encryptedGroupKey: string;
+  algorithm: string;
+};
+
+const eventStatement = (
+  db: D1Database,
+  event: {
+    id: string;
+    conversationId: string;
+    actorUserId: string | null;
+    eventType: string;
+    targetUserId: string | null;
+    keyVersion: number | null;
+    createdAt: number;
+  }
+) =>
+  db
+    .prepare(
+      `INSERT INTO conversation_events (
+        id, conversation_id, actor_user_id, event_type, target_user_id, key_version, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?)`
+    )
+    .bind(
+      event.id,
+      event.conversationId,
+      event.actorUserId,
+      event.eventType,
+      event.targetUserId,
+      event.keyVersion,
+      event.createdAt
+    );
+
+const keyVersionStatements = (
+  db: D1Database,
+  input: {
+    conversationId: string;
+    keyVersion: number;
+    actorUserId: string;
+    senderDeviceId: string | null;
+    reason: string;
+    createdAt: number;
+    envelopes: KeyEnvelopeInput[];
+  }
+) => [
+  db
+    .prepare(
+      `INSERT INTO conversation_key_versions (
+        conversation_id, version, created_by_user_id, created_by_device_id, reason, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?)`
+    )
+    .bind(
+      input.conversationId,
+      input.keyVersion,
+      input.actorUserId,
+      input.senderDeviceId,
+      input.reason,
+      input.createdAt
+    ),
+  ...input.envelopes.map((envelope) =>
+    db
+      .prepare(
+        `INSERT INTO conversation_key_envelopes (
+          id, conversation_id, key_version, recipient_user_id, recipient_device_id,
+          recipient_key_id, sender_user_id, sender_device_id, encrypted_group_key,
+          algorithm, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .bind(
+        newKeyEnvelopeId(),
+        input.conversationId,
+        input.keyVersion,
+        envelope.recipientUserId,
+        envelope.recipientDeviceId,
+        envelope.recipientKeyId ?? null,
+        input.actorUserId,
+        input.senderDeviceId,
+        envelope.encryptedGroupKey,
+        envelope.algorithm,
+        input.createdAt
+      )
+  ),
+  db
+    .prepare(
+      `UPDATE conversations
+      SET current_key_version = ?, updated_at = ?
+      WHERE id = ? AND deleted_at IS NULL`
+    )
+    .bind(input.keyVersion, input.createdAt, input.conversationId)
+];
+
+const assertKeyEnvelopeRecipients = async (
+  db: D1Database,
+  envelopes: KeyEnvelopeInput[],
+  expectedUserIds: string[]
+) => {
+  const expectedKeys = await listActiveDeviceKeysForUsers(db, expectedUserIds);
+  const expected = new Map(
+    expectedKeys.results.map((key) => [
+      `${key.user_id}:${key.device_id}:${key.key_id}`,
+      key
+    ])
+  );
+  if (expected.size === 0) {
+    return true;
+  }
+  if (envelopes.length !== expected.size) {
+    return false;
+  }
+  for (const envelope of envelopes) {
+    const key = expected.get(
+      `${envelope.recipientUserId}:${envelope.recipientDeviceId}:${envelope.recipientKeyId ?? ""}`
+    );
+    if (!key) {
+      return false;
+    }
+  }
+  return true;
+};
+
 const addEvent = async (
   env: AppEnv["Bindings"],
   db: D1Database,
@@ -184,38 +308,7 @@ const persistKeyVersion = async (
   if (input.keyVersion <= (input.currentKeyVersion ?? 0)) {
     return false;
   }
-
-  await insertConversationKeyVersion(db, {
-    conversationId: input.conversationId,
-    version: input.keyVersion,
-    createdByUserId: input.actorUserId,
-    createdByDeviceId: input.senderDeviceId,
-    reason: input.reason,
-    createdAt: input.createdAt
-  });
-
-  for (const envelope of input.envelopes) {
-    await insertConversationKeyEnvelope(db, {
-      id: newKeyEnvelopeId(),
-      conversation_id: input.conversationId,
-      key_version: input.keyVersion,
-      recipient_user_id: envelope.recipientUserId,
-      recipient_device_id: envelope.recipientDeviceId,
-      recipient_key_id: envelope.recipientKeyId ?? null,
-      sender_user_id: input.actorUserId,
-      sender_device_id: input.senderDeviceId,
-      encrypted_group_key: envelope.encryptedGroupKey,
-      algorithm: envelope.algorithm,
-      created_at: input.createdAt
-    });
-  }
-
-  await updateConversationCurrentKeyVersion(
-    db,
-    input.conversationId,
-    input.keyVersion,
-    input.createdAt
-  );
+  await db.batch(keyVersionStatements(db, input));
   return true;
 };
 
@@ -275,61 +368,69 @@ conversationsRoutes.post("/", async (c) => {
     }
   }
 
-  await insertConversation(c.env.DB, {
-    id: conversationId,
-    title: parsed.data.title ?? null,
-    avatar_url: parsed.data.avatarUrl ?? null,
-    kind,
-    current_key_version: initialKeyVersion,
-    created_by_user_id: user.id,
-    created_at: now,
-    updated_at: now,
-    deleted_at: null
-  });
-
-  for (const memberUserId of memberUserIds) {
-    await insertConversationMember(c.env.DB, {
-      conversationId,
-      userId: memberUserId,
-      role: memberUserId === user.id ? "owner" : "member",
-      createdAt: now
-    });
+  if (
+    kind === "group" &&
+    !(await assertKeyEnvelopeRecipients(c.env.DB, parsed.data.keyEnvelopes ?? [], memberUserIds))
+  ) {
+    return fail(c, 422, "INVALID_KEY_ENVELOPES", "Key envelopes must cover active member devices.");
   }
 
-  if (kind === "group") {
-    await insertConversationKeyVersion(c.env.DB, {
+  const eventId = newConversationEventId();
+  await c.env.DB.batch([
+    c.env.DB
+      .prepare(
+        `INSERT INTO conversations (
+          id, title, avatar_url, kind, current_key_version,
+          created_by_user_id, created_at, updated_at, deleted_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .bind(
+        conversationId,
+        parsed.data.title ?? null,
+        parsed.data.avatarUrl ?? null,
+        kind,
+        initialKeyVersion,
+        user.id,
+        now,
+        now,
+        null
+      ),
+    ...memberUserIds.map((memberUserId) =>
+      c.env.DB
+        .prepare(
+          `INSERT OR IGNORE INTO conversation_members (
+            conversation_id, user_id, role, temp_alias, created_at
+          ) VALUES (?, ?, ?, ?, ?)`
+        )
+        .bind(conversationId, memberUserId, memberUserId === user.id ? "owner" : "member", null, now)
+    ),
+    ...(kind === "group"
+      ? keyVersionStatements(c.env.DB, {
+          conversationId,
+          keyVersion: initialKeyVersion ?? 1,
+          actorUserId: user.id,
+          senderDeviceId: null,
+          reason: "created",
+          createdAt: now,
+          envelopes: parsed.data.keyEnvelopes ?? []
+        }).slice(0, -1)
+      : []),
+    eventStatement(c.env.DB, {
+      id: eventId,
       conversationId,
-      version: initialKeyVersion ?? 1,
-      createdByUserId: user.id,
-      createdByDeviceId: null,
-      reason: "created",
+      actorUserId: user.id,
+      eventType: kind === "group" ? "group_created" : "conversation_created",
+      targetUserId: null,
+      keyVersion: initialKeyVersion,
       createdAt: now
-    });
+    })
+  ]);
 
-    for (const envelope of parsed.data.keyEnvelopes ?? []) {
-      await insertConversationKeyEnvelope(c.env.DB, {
-        id: newKeyEnvelopeId(),
-        conversation_id: conversationId,
-        key_version: initialKeyVersion ?? 1,
-        recipient_user_id: envelope.recipientUserId,
-        recipient_device_id: envelope.recipientDeviceId,
-        recipient_key_id: envelope.recipientKeyId ?? null,
-        sender_user_id: user.id,
-        sender_device_id: null,
-        encrypted_group_key: envelope.encryptedGroupKey,
-        algorithm: envelope.algorithm,
-        created_at: now
-      });
-    }
-  }
-
-  await addEvent(c.env, c.env.DB, {
+  await broadcastConversationEvent(c.env, {
+    type: kind === "group" ? "group_created" : "conversation_created",
     conversationId,
-    actorUserId: user.id,
-    eventType: kind === "group" ? "group_created" : "conversation_created",
-    targetUserId: null,
-    keyVersion: initialKeyVersion,
-    createdAt: now
+    eventId,
+    timestamp: now
   });
 
   return ok(
@@ -363,7 +464,7 @@ conversationsRoutes.get("/:conversationId", async (c) => {
     return fail(c, 422, "VALIDATION_ERROR", "Invalid conversation id.");
   }
 
-  const conversation = await selectConversationForUser(
+  const conversation = await selectActiveConversationForUser(
     c.env.DB,
     parsed.data.conversationId,
     c.get("user").id
@@ -403,14 +504,30 @@ conversationsRoutes.patch("/:conversationId", async (c) => {
   }
 
   const now = nowUnixMs();
-  await updateConversationTitle(c.env.DB, params.data.conversationId, parsed.data.title, now);
-  await addEvent(c.env, c.env.DB, {
+  const eventId = newConversationEventId();
+  await c.env.DB.batch([
+    c.env.DB
+      .prepare(
+        `UPDATE conversations
+        SET title = ?, updated_at = ?
+        WHERE id = ? AND deleted_at IS NULL`
+      )
+      .bind(parsed.data.title, now, params.data.conversationId),
+    eventStatement(c.env.DB, {
+      id: eventId,
+      conversationId: params.data.conversationId,
+      actorUserId: user.id,
+      eventType: "title_updated",
+      targetUserId: null,
+      keyVersion: conversation.current_key_version,
+      createdAt: now
+    })
+  ]);
+  await broadcastConversationEvent(c.env, {
+    type: "title_updated",
     conversationId: params.data.conversationId,
-    actorUserId: user.id,
-    eventType: "title_updated",
-    targetUserId: null,
-    keyVersion: conversation.current_key_version,
-    createdAt: now
+    eventId,
+    timestamp: now
   });
 
   return ok(c, {
@@ -428,7 +545,7 @@ conversationsRoutes.get("/:conversationId/members", async (c) => {
     return fail(c, 422, "VALIDATION_ERROR", "Invalid conversation id.");
   }
 
-  const conversation = await selectConversationForUser(
+  const conversation = await selectActiveConversationForUser(
     c.env.DB,
     parsed.data.conversationId,
     c.get("user").id
@@ -478,34 +595,49 @@ conversationsRoutes.post("/:conversationId/members", async (c) => {
   }
 
   const now = nowUnixMs();
-  await insertConversationMember(c.env.DB, {
-    conversationId: params.data.conversationId,
-    userId: parsed.data.memberUserId,
-    role: "member",
-    createdAt: now
-  });
-
-  const saved = await persistKeyVersion(c.env.DB, {
+  if (parsed.data.keyVersion <= (conversation.current_key_version ?? 0)) {
+    return fail(c, 409, "STALE_KEY_VERSION", "Key version must be newer than the current version.");
+  }
+  const currentMembers = await listConversationMembers(c.env.DB, params.data.conversationId);
+  const expectedUserIds = Array.from(
+    new Set([...currentMembers.results.map((member) => member.user_id), parsed.data.memberUserId])
+  );
+  if (!(await assertKeyEnvelopeRecipients(c.env.DB, parsed.data.keyEnvelopes, expectedUserIds))) {
+    return fail(c, 422, "INVALID_KEY_ENVELOPES", "Key envelopes must cover active member devices.");
+  }
+  const eventId = newConversationEventId();
+  await c.env.DB.batch([
+    c.env.DB
+      .prepare(
+        `INSERT OR IGNORE INTO conversation_members (
+          conversation_id, user_id, role, temp_alias, created_at
+        ) VALUES (?, ?, ?, ?, ?)`
+      )
+      .bind(params.data.conversationId, parsed.data.memberUserId, "member", null, now),
+    ...keyVersionStatements(c.env.DB, {
     conversationId: params.data.conversationId,
     keyVersion: parsed.data.keyVersion,
     actorUserId: user.id,
     senderDeviceId: null,
     reason: "member_added",
-    currentKeyVersion: conversation.current_key_version,
     createdAt: now,
     envelopes: parsed.data.keyEnvelopes
-  });
-  if (!saved) {
-    return fail(c, 409, "STALE_KEY_VERSION", "Key version must be newer than the current version.");
-  }
-
-  await addEvent(c.env, c.env.DB, {
+  }),
+    eventStatement(c.env.DB, {
+      id: eventId,
+      conversationId: params.data.conversationId,
+      actorUserId: user.id,
+      eventType: "member_added",
+      targetUserId: parsed.data.memberUserId,
+      keyVersion: parsed.data.keyVersion,
+      createdAt: now
+    })
+  ]);
+  await broadcastConversationEvent(c.env, {
+    type: "member_added",
     conversationId: params.data.conversationId,
-    actorUserId: user.id,
-    eventType: "member_added",
-    targetUserId: parsed.data.memberUserId,
-    keyVersion: parsed.data.keyVersion,
-    createdAt: now
+    eventId,
+    timestamp: now
   });
 
   return ok(c, { keyVersion: parsed.data.keyVersion }, 201);
@@ -519,7 +651,7 @@ conversationsRoutes.delete("/:conversationId/members/:memberUserId", async (c) =
   }
 
   const user = c.get("user");
-  const conversation = await selectConversationForUser(
+  const conversation = await selectActiveConversationForUser(
     c.env.DB,
     params.data.conversationId,
     user.id
@@ -549,45 +681,63 @@ conversationsRoutes.delete("/:conversationId/members/:memberUserId", async (c) =
   const now = nowUnixMs();
   const keepHistory = parsed.data.keepHistory === true && isSelfRemoval;
   const allowRetain = conversation.allow_retain_history_on_leave !== 0;
-
-  if (keepHistory && allowRetain) {
-    await updateConversationMemberRetainHistory(
-      c.env.DB,
-      params.data.conversationId,
-      params.data.memberUserId,
-      now,
-      1
-    );
-  } else {
-    await updateConversationMemberRemovedAt(
-      c.env.DB,
-      params.data.conversationId,
-      params.data.memberUserId,
-      now
-    );
-  }
-
-  const saved = await persistKeyVersion(c.env.DB, {
-    conversationId: params.data.conversationId,
-    keyVersion: parsed.data.keyVersion,
-    actorUserId: user.id,
-    senderDeviceId: null,
-    reason: isSelfRemoval ? "member_left" : "member_removed",
-    currentKeyVersion: conversation.current_key_version,
-    createdAt: now,
-    envelopes: parsed.data.keyEnvelopes
-  });
-  if (!saved) {
+  if (parsed.data.keyVersion <= (conversation.current_key_version ?? 0)) {
     return fail(c, 409, "STALE_KEY_VERSION", "Key version must be newer than the current version.");
   }
-
-  await addEvent(c.env, c.env.DB, {
+  const currentMembers = await listConversationMembers(c.env.DB, params.data.conversationId);
+  const expectedUserIds = currentMembers.results
+    .map((member) => member.user_id)
+    .filter((memberUserId) => memberUserId !== params.data.memberUserId);
+  if (
+    parsed.data.keyEnvelopes.some(
+      (envelope) => envelope.recipientUserId === params.data.memberUserId
+    ) ||
+    !(await assertKeyEnvelopeRecipients(c.env.DB, parsed.data.keyEnvelopes, expectedUserIds))
+  ) {
+    return fail(c, 422, "INVALID_KEY_ENVELOPES", "Key envelopes must cover remaining active member devices.");
+  }
+  const eventId = newConversationEventId();
+  await c.env.DB.batch([
+    c.env.DB
+      .prepare(
+        keepHistory && allowRetain
+          ? `UPDATE conversation_members
+            SET removed_at = ?, retain_history = ?
+            WHERE conversation_id = ? AND user_id = ? AND removed_at IS NULL`
+          : `UPDATE conversation_members
+            SET removed_at = ?
+            WHERE conversation_id = ? AND user_id = ? AND removed_at IS NULL`
+      )
+      .bind(
+        now,
+        ...(keepHistory && allowRetain ? [1] : []),
+        params.data.conversationId,
+        params.data.memberUserId
+      ),
+    ...keyVersionStatements(c.env.DB, {
+      conversationId: params.data.conversationId,
+      keyVersion: parsed.data.keyVersion,
+      actorUserId: user.id,
+      senderDeviceId: null,
+      reason: isSelfRemoval ? "member_left" : "member_removed",
+      createdAt: now,
+      envelopes: parsed.data.keyEnvelopes
+    }),
+    eventStatement(c.env.DB, {
+      id: eventId,
+      conversationId: params.data.conversationId,
+      actorUserId: user.id,
+      eventType: isSelfRemoval ? "member_left" : "member_removed",
+      targetUserId: params.data.memberUserId,
+      keyVersion: parsed.data.keyVersion,
+      createdAt: now
+    })
+  ]);
+  await broadcastConversationEvent(c.env, {
+    type: isSelfRemoval ? "member_left" : "member_removed",
     conversationId: params.data.conversationId,
-    actorUserId: user.id,
-    eventType: isSelfRemoval ? "member_left" : "member_removed",
-    targetUserId: params.data.memberUserId,
-    keyVersion: parsed.data.keyVersion,
-    createdAt: now
+    eventId,
+    timestamp: now
   });
 
   return ok(c, { keyVersion: parsed.data.keyVersion, keepHistory: keepHistory && allowRetain });
@@ -601,7 +751,7 @@ conversationsRoutes.post("/:conversationId/owner", async (c) => {
   }
 
   const user = c.get("user");
-  const conversation = await selectConversationForUser(
+  const conversation = await selectActiveConversationForUser(
     c.env.DB,
     params.data.conversationId,
     user.id
@@ -627,42 +777,68 @@ conversationsRoutes.post("/:conversationId/owner", async (c) => {
   }
 
   const now = nowUnixMs();
+  if (conversation.kind === "group" && (transferKeyVersion ?? 0) <= (conversation.current_key_version ?? 0)) {
+    return fail(
+      c,
+      409,
+      "STALE_KEY_VERSION",
+      "Key version must be newer than the current version."
+    );
+  }
   if (conversation.kind === "group") {
-    const saved = await persistKeyVersion(c.env.DB, {
-      conversationId: params.data.conversationId,
-      keyVersion: transferKeyVersion ?? 0,
-      actorUserId: user.id,
-      senderDeviceId: null,
-      reason: "owner_transferred",
-      currentKeyVersion: conversation.current_key_version,
-      createdAt: now,
-      envelopes: transferKeyEnvelopes ?? []
-    });
-    if (!saved) {
-      return fail(
-        c,
-        409,
-        "STALE_KEY_VERSION",
-        "Key version must be newer than the current version."
-      );
+    const currentMembers = await listConversationMembers(c.env.DB, params.data.conversationId);
+    if (
+      !(await assertKeyEnvelopeRecipients(
+        c.env.DB,
+        transferKeyEnvelopes ?? [],
+        currentMembers.results.map((member) => member.user_id)
+      ))
+    ) {
+      return fail(c, 422, "INVALID_KEY_ENVELOPES", "Key envelopes must cover active member devices.");
     }
   }
-
-  await updateConversationMemberRole(c.env.DB, params.data.conversationId, user.id, "admin");
-  await updateConversationMemberRole(
-    c.env.DB,
-    params.data.conversationId,
-    parsed.data.newOwnerUserId,
-    "owner"
-  );
-
-  await addEvent(c.env, c.env.DB, {
+  const eventId = newConversationEventId();
+  await c.env.DB.batch([
+    ...(conversation.kind === "group"
+      ? keyVersionStatements(c.env.DB, {
+          conversationId: params.data.conversationId,
+          keyVersion: transferKeyVersion ?? 0,
+          actorUserId: user.id,
+          senderDeviceId: null,
+          reason: "owner_transferred",
+          createdAt: now,
+          envelopes: transferKeyEnvelopes ?? []
+        })
+      : []),
+    c.env.DB
+      .prepare(
+        `UPDATE conversation_members
+        SET role = ?
+        WHERE conversation_id = ? AND user_id = ? AND removed_at IS NULL`
+      )
+      .bind("admin", params.data.conversationId, user.id),
+    c.env.DB
+      .prepare(
+        `UPDATE conversation_members
+        SET role = ?
+        WHERE conversation_id = ? AND user_id = ? AND removed_at IS NULL`
+      )
+      .bind("owner", params.data.conversationId, parsed.data.newOwnerUserId),
+    eventStatement(c.env.DB, {
+      id: eventId,
+      conversationId: params.data.conversationId,
+      actorUserId: user.id,
+      eventType: "owner_transferred",
+      targetUserId: parsed.data.newOwnerUserId,
+      keyVersion: parsed.data.keyVersion ?? null,
+      createdAt: now
+    })
+  ]);
+  await broadcastConversationEvent(c.env, {
+    type: "owner_transferred",
     conversationId: params.data.conversationId,
-    actorUserId: user.id,
-    eventType: "owner_transferred",
-    targetUserId: parsed.data.newOwnerUserId,
-    keyVersion: parsed.data.keyVersion ?? null,
-    createdAt: now
+    eventId,
+    timestamp: now
   });
 
   return ok(c, { ownerUserId: parsed.data.newOwnerUserId });
@@ -676,7 +852,7 @@ conversationsRoutes.delete("/:conversationId", async (c) => {
 
   const user = c.get("user");
   const actor = await selectConversationMember(c.env.DB, params.data.conversationId, user.id);
-  const conversation = await selectConversationForUser(
+  const conversation = await selectActiveConversationForUser(
     c.env.DB,
     params.data.conversationId,
     user.id
@@ -692,15 +868,31 @@ conversationsRoutes.delete("/:conversationId", async (c) => {
   }
 
   const now = nowUnixMs();
-  await addEvent(c.env, c.env.DB, {
+  const eventId = newConversationEventId();
+  await c.env.DB.batch([
+    eventStatement(c.env.DB, {
+      id: eventId,
+      conversationId: params.data.conversationId,
+      actorUserId: user.id,
+      eventType: "conversation_dissolved",
+      targetUserId: null,
+      keyVersion: null,
+      createdAt: now
+    }),
+    c.env.DB
+      .prepare(
+        `UPDATE conversations
+        SET deleted_at = ?, updated_at = ?
+        WHERE id = ? AND deleted_at IS NULL`
+      )
+      .bind(now, now, params.data.conversationId)
+  ]);
+  await broadcastConversationEvent(c.env, {
+    type: "conversation_dissolved",
     conversationId: params.data.conversationId,
-    actorUserId: user.id,
-    eventType: "conversation_dissolved",
-    targetUserId: null,
-    keyVersion: null,
-    createdAt: now
+    eventId,
+    timestamp: now
   });
-  await updateConversationDeletedAt(c.env.DB, params.data.conversationId, now);
 
   return ok(c, { deletedAt: now });
 });
@@ -713,7 +905,7 @@ conversationsRoutes.post("/:conversationId/key-versions", async (c) => {
   }
 
   const user = c.get("user");
-  const conversation = await selectConversationForUser(
+  const conversation = await selectActiveConversationForUser(
     c.env.DB,
     params.data.conversationId,
     user.id
@@ -736,27 +928,45 @@ conversationsRoutes.post("/:conversationId/key-versions", async (c) => {
   }
 
   const now = nowUnixMs();
-  const saved = await persistKeyVersion(c.env.DB, {
-    conversationId: params.data.conversationId,
-    keyVersion: parsed.data.keyVersion,
-    actorUserId: user.id,
-    senderDeviceId: parsed.data.senderDeviceId,
-    reason: parsed.data.reason,
-    currentKeyVersion: conversation.current_key_version,
-    createdAt: now,
-    envelopes: parsed.data.keyEnvelopes
-  });
-  if (!saved) {
+  if (parsed.data.keyVersion <= (conversation.current_key_version ?? 0)) {
     return fail(c, 409, "STALE_KEY_VERSION", "Key version must be newer than the current version.");
   }
-
-  await addEvent(c.env, c.env.DB, {
+  const currentMembers = await listConversationMembers(c.env.DB, params.data.conversationId);
+  if (
+    !(await assertKeyEnvelopeRecipients(
+      c.env.DB,
+      parsed.data.keyEnvelopes,
+      currentMembers.results.map((member) => member.user_id)
+    ))
+  ) {
+    return fail(c, 422, "INVALID_KEY_ENVELOPES", "Key envelopes must cover active member devices.");
+  }
+  const eventId = newConversationEventId();
+  await c.env.DB.batch([
+    ...keyVersionStatements(c.env.DB, {
+      conversationId: params.data.conversationId,
+      keyVersion: parsed.data.keyVersion,
+      actorUserId: user.id,
+      senderDeviceId: parsed.data.senderDeviceId,
+      reason: parsed.data.reason,
+      createdAt: now,
+      envelopes: parsed.data.keyEnvelopes
+    }),
+    eventStatement(c.env.DB, {
+      id: eventId,
+      conversationId: params.data.conversationId,
+      actorUserId: user.id,
+      eventType: "key_rotated",
+      targetUserId: null,
+      keyVersion: parsed.data.keyVersion,
+      createdAt: now
+    })
+  ]);
+  await broadcastConversationEvent(c.env, {
+    type: "key_rotated",
     conversationId: params.data.conversationId,
-    actorUserId: user.id,
-    eventType: "key_rotated",
-    targetUserId: null,
-    keyVersion: parsed.data.keyVersion,
-    createdAt: now
+    eventId,
+    timestamp: now
   });
 
   return ok(c, { keyVersion: parsed.data.keyVersion }, 201);
@@ -770,7 +980,7 @@ conversationsRoutes.get("/:conversationId/key-envelopes", async (c) => {
   }
 
   const user = c.get("user");
-  const conversation = await selectConversationForUser(
+  const conversation = await selectActiveConversationForUser(
     c.env.DB,
     params.data.conversationId,
     user.id
@@ -819,7 +1029,7 @@ conversationsRoutes.get("/:conversationId/member-keys", async (c) => {
     return fail(c, 422, "VALIDATION_ERROR", "Invalid conversation id.");
   }
 
-  const conversation = await selectConversationForUser(
+  const conversation = await selectActiveConversationForUser(
     c.env.DB,
     parsed.data.conversationId,
     c.get("user").id
@@ -842,6 +1052,8 @@ conversationsRoutes.get("/:conversationId/member-keys", async (c) => {
         encryptionPublicKey: string;
         encryptionAlgorithm: string;
         publicFingerprint: string;
+        keySignature: string | null;
+        createdAt: number;
         isActive: boolean;
       }>;
     }
@@ -861,6 +1073,8 @@ conversationsRoutes.get("/:conversationId/member-keys", async (c) => {
       encryptionPublicKey: row.encryption_public_key,
       encryptionAlgorithm: row.encryption_algorithm,
       publicFingerprint: row.public_fingerprint,
+      keySignature: row.key_signature ?? null,
+      createdAt: row.created_at,
       isActive: row.is_active === 1
     });
     members.set(row.user_id, member);
@@ -877,7 +1091,7 @@ conversationsRoutes.get("/:conversationId/settings", async (c) => {
     return fail(c, 422, "VALIDATION_ERROR", "Invalid conversation id.");
   }
   const user = c.get("user");
-  const conversation = await selectConversationForUser(
+  const conversation = await selectActiveConversationForUser(
     c.env.DB,
     params.data.conversationId,
     user.id

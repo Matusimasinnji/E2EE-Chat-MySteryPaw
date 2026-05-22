@@ -161,6 +161,11 @@ class KeyBackupManager {
       if (materials.isEmpty) {
         throw const KeyBackupFormatException();
       }
+      for (final material in materials) {
+        if (!await _isValidImportedMaterial(material)) {
+          throw const KeyBackupFormatException();
+        }
+      }
 
       final activeKeyId =
           payload['activeKeyId']?.toString() ?? materials.first.record.keyId;
@@ -249,6 +254,27 @@ class KeyBackupManager {
       ed25519PrivateKey: ed25519PrivateKey,
       x25519PrivateKey: x25519PrivateKey,
     );
+  }
+
+  Future<bool> _isValidImportedMaterial(IdentityKeyMaterial material) async {
+    try {
+      final ed25519Public = await Ed25519()
+          .newKeyPairFromSeed(_base64UrlDecode(material.ed25519PrivateKey))
+          .then((keyPair) => keyPair.extractPublicKey());
+      final x25519Public = await X25519()
+          .newKeyPairFromSeed(_base64UrlDecode(material.x25519PrivateKey))
+          .then((keyPair) => keyPair.extractPublicKey());
+      final expectedIdentityPublicKey =
+          'ed25519:${_base64UrlNoPadding(ed25519Public.bytes)}';
+      final expectedEncryptionPublicKey =
+          'x25519:${_base64UrlNoPadding(x25519Public.bytes)}';
+      return material.record.identityPublicKey == expectedIdentityPublicKey &&
+          material.record.encryptionPublicKey == expectedEncryptionPublicKey &&
+          _fingerprintFromPublicKey(material.record.identityPublicKey) ==
+              material.record.fingerprint;
+    } catch (_) {
+      return false;
+    }
   }
 
   String _dateStamp(DateTime date) {

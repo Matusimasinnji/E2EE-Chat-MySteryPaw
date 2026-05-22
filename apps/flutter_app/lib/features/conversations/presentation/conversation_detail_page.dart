@@ -469,9 +469,12 @@ class _ConversationDetailPageState
     });
     _scrollToLatest();
     try {
+      final clientMessageId = 'client_${DateTime.now().microsecondsSinceEpoch}';
       final encryptedMessage =
           await ref.read(messageCryptoServiceProvider).encryptMessage(
                 plaintext: plaintext,
+                conversationId: widget.conversationId,
+                clientMessageId: clientMessageId,
                 senderUserId: senderUserId,
                 recipientUserId: recipientUserId,
                 recipientDevice: recipientDevice,
@@ -480,6 +483,7 @@ class _ConversationDetailPageState
             conversationId: widget.conversationId,
             senderDeviceId: senderDeviceId,
             encryptedMessage: encryptedMessage,
+            clientMessageId: clientMessageId,
           );
       _pendingOutgoing.removeWhere((item) => item.id == pendingId);
       ref.invalidate(messagesProvider(widget.conversationId));
@@ -556,9 +560,12 @@ class _ConversationDetailPageState
       _sending = true;
     });
     try {
+      final clientMessageId = 'client_${DateTime.now().microsecondsSinceEpoch}';
       final encryptedMessage =
           await ref.read(messageCryptoServiceProvider).encryptMessage(
                 plaintext: plaintext,
+                conversationId: widget.conversationId,
+                clientMessageId: clientMessageId,
                 senderUserId: senderUserId,
                 recipientUserId: recipientUserId,
                 recipientDevice: recipientDevice,
@@ -567,6 +574,7 @@ class _ConversationDetailPageState
             conversationId: widget.conversationId,
             senderDeviceId: senderDeviceId,
             encryptedMessage: encryptedMessage,
+            clientMessageId: clientMessageId,
           );
       if (!mounted) return;
       setState(() {
@@ -637,6 +645,7 @@ class _ConversationDetailPageState
         recipientDeviceId: senderDeviceId,
       );
       await crypto.importGroupKeyEnvelopes(envelopes: envelopes);
+      final clientMessageId = 'client_${DateTime.now().microsecondsSinceEpoch}';
       final encryptedMessage = await crypto.encryptGroupMessage(
         plaintext: plaintext,
         conversationId: conversation.id,
@@ -648,6 +657,7 @@ class _ConversationDetailPageState
         conversationId: conversation.id,
         senderDeviceId: senderDeviceId,
         encryptedMessage: encryptedMessage,
+        clientMessageId: clientMessageId,
         keyVersion: keyVersion,
       );
       _pendingOutgoing.removeWhere((item) => item.id == pendingId);
@@ -732,6 +742,7 @@ class _ConversationDetailPageState
         recipientDeviceId: senderDeviceId,
       );
       await crypto.importGroupKeyEnvelopes(envelopes: envelopes);
+      final clientMessageId = 'client_${DateTime.now().microsecondsSinceEpoch}';
       final encryptedMessage = await crypto.encryptGroupMessage(
         plaintext: plaintext,
         conversationId: conversationId,
@@ -743,6 +754,7 @@ class _ConversationDetailPageState
         conversationId: conversationId,
         senderDeviceId: senderDeviceId,
         encryptedMessage: encryptedMessage,
+        clientMessageId: clientMessageId,
         keyVersion: keyVersion,
       );
       if (!mounted) return;
@@ -982,9 +994,12 @@ class _ConversationDetailPageState
     if (device == null || peerUserId == null) {
       throw StateError('缺少对方设备密钥，无法发送附件消息');
     }
+    final clientMessageId = 'client_${DateTime.now().microsecondsSinceEpoch}';
     final encryptedMessage =
         await ref.read(messageCryptoServiceProvider).encryptMessage(
               plaintext: plaintext,
+              conversationId: widget.conversationId,
+              clientMessageId: clientMessageId,
               senderUserId: senderUserId,
               recipientUserId: peerUserId,
               recipientDevice: device,
@@ -993,6 +1008,7 @@ class _ConversationDetailPageState
           conversationId: widget.conversationId,
           senderDeviceId: senderDeviceId,
           encryptedMessage: encryptedMessage,
+          clientMessageId: clientMessageId,
         );
   }
 

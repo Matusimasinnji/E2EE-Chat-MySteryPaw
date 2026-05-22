@@ -1,10 +1,13 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart' show sha256;
+import 'package:cryptography/cryptography.dart';
 import 'package:dio/dio.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../app/app_version.dart';
@@ -14,7 +17,9 @@ import '../../../config/update_config.dart';
 import '../../../core/auth/session_controller.dart';
 import '../../../core/network/dio_factory.dart';
 import '../../../core/sync/message_sync_controller.dart';
+import '../../../core/sync/sync_settings.dart';
 import '../../../features/auth/data/auth_repository.dart';
+import '../../../features/conversations/data/conversation_cache_repository.dart';
 import '../../../features/keys/data/device_key_repository.dart';
 
 class SettingsPage extends ConsumerWidget {
@@ -25,12 +30,17 @@ class SettingsPage extends ConsumerWidget {
     var downloadUrl = UpdateConfig.apkDownloadUrl;
     var fileName = _fileNameFromUrl(downloadUrl);
     var notes = '';
+    var expectedSha256 = '';
     try {
       if (UpdateConfig.manifestUrl.isNotEmpty) {
+        _requireHttps(UpdateConfig.manifestUrl);
         final response =
             await ref.read(dioProvider).get<Object?>(UpdateConfig.manifestUrl);
         final data = response.data;
         if (data is Map<String, dynamic>) {
+          if (!await _verifyUpdateManifest(data)) {
+            throw const FormatException('Invalid update manifest signature.');
+          }
           latestVersion = data['latestVersion']?.toString() ??
               data['version']?.toString() ??
               latestVersion;
@@ -40,7 +50,12 @@ class SettingsPage extends ConsumerWidget {
           fileName =
               data['fileName']?.toString() ?? _fileNameFromUrl(downloadUrl);
           notes = data['notes']?.toString() ?? '';
+          expectedSha256 = data['sha256']?.toString() ?? '';
         }
+      }
+      _requireHttps(downloadUrl);
+      if (expectedSha256.isEmpty) {
+        throw const FormatException('Update manifest is missing SHA-256.');
       }
     } catch (_) {
       if (context.mounted) {
@@ -90,7 +105,13 @@ class SettingsPage extends ConsumerWidget {
         false;
 
     if (shouldDownload && context.mounted) {
-      await _downloadUpdateApk(context, ref, downloadUrl, fileName);
+      await _downloadUpdateApk(
+        context,
+        ref,
+        downloadUrl,
+        fileName,
+        expectedSha256,
+      );
     }
   }
 
@@ -99,6 +120,7 @@ class SettingsPage extends ConsumerWidget {
     WidgetRef ref,
     String downloadUrl,
     String fileName,
+    String expectedSha256,
   ) async {
     final apkName = fileName.trim().isEmpty ? 'nikua-update.apk' : fileName;
     try {
@@ -112,6 +134,14 @@ class SettingsPage extends ConsumerWidget {
       final data = response.data;
       if (data == null || data.isEmpty) {
         throw const FormatException('Empty APK response.');
+      }
+      final actualSha256 = sha256
+          .convert(data)
+          .bytes
+          .map((byte) => byte.toRadixString(16).padLeft(2, '0'))
+          .join();
+      if (actualSha256.toLowerCase() != expectedSha256.toLowerCase()) {
+        throw const FormatException('APK SHA-256 verification failed.');
       }
       final savedPath = await FilePicker.platform.saveFile(
         dialogTitle: '保存更新 APK',
@@ -128,13 +158,57 @@ class SettingsPage extends ConsumerWidget {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('更新 APK 已保存，请从系统文件管理器安装')),
       );
-    } catch (_) {
-      if (!context.mounted) return;
-      await Clipboard.setData(ClipboardData(text: downloadUrl));
+    } on FormatException catch (error) {
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('下载失败，已复制 APK 地址')),
+        SnackBar(content: Text(error.message)),
       );
+    } catch (_) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Download failed.')),
+      );
+    }
+  }
+
+  Future<bool> _verifyUpdateManifest(Map<String, dynamic> manifest) async {
+    final publicKey = UpdateConfig.manifestPublicKey;
+    final signatureText = manifest['signature']?.toString();
+    if (publicKey.isEmpty || signatureText == null || signatureText.isEmpty) {
+      return false;
+    }
+    final latestVersion = manifest['latestVersion']?.toString() ??
+        manifest['version']?.toString() ??
+        '';
+    final apkUrl = manifest['apkUrl']?.toString() ??
+        manifest['downloadUrl']?.toString() ??
+        '';
+    final sha = manifest['sha256']?.toString() ?? '';
+    final payload = manifest['signaturePayload']?.toString() ??
+        '$latestVersion\n$apkUrl\n$sha';
+    final encodedKey = publicKey.startsWith('ed25519:')
+        ? publicKey.substring('ed25519:'.length)
+        : publicKey;
+    try {
+      return Ed25519().verify(
+        utf8.encode(payload),
+        signature: Signature(
+          base64Url.decode(base64Url.normalize(signatureText)),
+          publicKey: SimplePublicKey(
+            base64Url.decode(base64Url.normalize(encodedKey)),
+            type: KeyPairType.ed25519,
+          ),
+        ),
+      );
+    } catch (_) {
+      return false;
+    }
+  }
+
+  void _requireHttps(String url) {
+    final uri = Uri.tryParse(url);
+    if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) {
+      throw const FormatException('Update downloads require HTTPS.');
     }
   }
 
@@ -166,6 +240,7 @@ class SettingsPage extends ConsumerWidget {
   }
 
   Future<void> _logout(BuildContext context, WidgetRef ref) async {
+    final userId = ref.read(sessionControllerProvider).user?.id;
     final deleteLocal = await showDialog<bool>(
           context: context,
           builder: (context) => AlertDialog(
@@ -189,6 +264,9 @@ class SettingsPage extends ConsumerWidget {
     } finally {
       await ref.read(sessionCookieStoreProvider).clear();
       ref.read(messageSyncControllerProvider.notifier).stop();
+      if (userId != null) {
+        await ref.read(conversationCacheRepositoryProvider).clearAll(userId);
+      }
       if (deleteLocal) {
         try {
           await ref.read(deviceKeyRepositoryProvider).deleteLocalIdentityKey();
@@ -207,6 +285,7 @@ class SettingsPage extends ConsumerWidget {
     final syncState = ref.watch(messageSyncControllerProvider);
     final apiBaseUrl = ref.watch(apiBaseUrlControllerProvider);
     final user = session.user;
+    final syncSettings = ref.watch(syncSettingsRepositoryProvider);
 
     return Scaffold(
       appBar: AppBar(
@@ -283,11 +362,9 @@ class SettingsPage extends ConsumerWidget {
                   ),
                   DropdownButtonFormField<int>(
                     key: ValueKey(syncState.pollingIntervalSeconds),
-                    initialValue: syncState.pollingIntervalSeconds,
+                    value: syncState.pollingIntervalSeconds,
                     decoration: const InputDecoration(labelText: '轮询频率'),
                     items: const [
-                      DropdownMenuItem(value: 5, child: Text('5 秒')),
-                      DropdownMenuItem(value: 10, child: Text('10 秒')),
                       DropdownMenuItem(value: 30, child: Text('30 秒')),
                       DropdownMenuItem(value: 60, child: Text('60 秒')),
                     ],
@@ -303,6 +380,39 @@ class SettingsPage extends ConsumerWidget {
                             );
                           }
                         : null,
+                  ),
+                  FutureBuilder<SyncSettings>(
+                    future: syncSettings.load(),
+                    builder: (context, snapshot) {
+                      final mode = snapshot.data?.plaintextCacheMode ??
+                          PlaintextCacheMode.none;
+                      return DropdownButtonFormField<PlaintextCacheMode>(
+                        value: mode,
+                        decoration: const InputDecoration(
+                          labelText: 'Plaintext cache',
+                        ),
+                        items: const [
+                          DropdownMenuItem(
+                            value: PlaintextCacheMode.none,
+                            child: Text('Do not cache plaintext'),
+                          ),
+                          DropdownMenuItem(
+                            value: PlaintextCacheMode.fifteenMinutes,
+                            child: Text('Cache for 15 minutes'),
+                          ),
+                          DropdownMenuItem(
+                            value: PlaintextCacheMode.session,
+                            child: Text('Cache until app exit'),
+                          ),
+                        ],
+                        onChanged: (value) {
+                          if (value == null) return;
+                          unawaited(ref
+                              .read(messageSyncControllerProvider.notifier)
+                              .setPlaintextCacheMode(value));
+                        },
+                      );
+                    },
                   ),
                   const SizedBox(height: 12),
                   Wrap(

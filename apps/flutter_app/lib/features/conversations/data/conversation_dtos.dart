@@ -54,7 +54,7 @@ class UserSearchResult {
   factory UserSearchResult.fromJson(Map<String, dynamic> json) {
     return UserSearchResult(
       id: json['id'].toString(),
-      email: json['email'].toString(),
+      email: json['email']?.toString() ?? '',
       displayName: json['displayName'].toString(),
       contactCode: json['contactCode']?.toString(),
       isGuest: json['isGuest'] == true,
@@ -156,6 +156,8 @@ class DevicePublicKeys {
     required this.encryptionPublicKey,
     required this.encryptionAlgorithm,
     required this.publicFingerprint,
+    this.keySignature,
+    this.createdAt,
     this.isActive = true,
   });
 
@@ -168,6 +170,8 @@ class DevicePublicKeys {
       encryptionPublicKey: json['encryptionPublicKey'].toString(),
       encryptionAlgorithm: json['encryptionAlgorithm'].toString(),
       publicFingerprint: json['publicFingerprint']?.toString() ?? '',
+      keySignature: json['keySignature']?.toString(),
+      createdAt: int.tryParse(json['createdAt'].toString()),
       isActive: json['isActive'] != false,
     );
   }
@@ -179,6 +183,8 @@ class DevicePublicKeys {
   final String encryptionPublicKey;
   final String encryptionAlgorithm;
   final String publicFingerprint;
+  final String? keySignature;
+  final int? createdAt;
   final bool isActive;
 }
 
@@ -354,6 +360,7 @@ class SyncPayload {
     required this.conversations,
     required this.messages,
     required this.hasMore,
+    this.nextCursor = const {},
     this.events = const [],
   });
 
@@ -361,6 +368,7 @@ class SyncPayload {
     final conversations = json['conversations'];
     final messages = json['messages'];
     final events = json['events'];
+    final nextCursor = json['nextCursor'];
     return SyncPayload(
       serverTime: int.tryParse(json['serverTime'].toString()) ?? 0,
       conversations: conversations is List
@@ -382,6 +390,14 @@ class SyncPayload {
               .toList(growable: false)
           : const [],
       hasMore: json['hasMore'] == true,
+      nextCursor: nextCursor is Map
+          ? nextCursor.map(
+              (key, value) => MapEntry(
+                key.toString(),
+                int.tryParse(value.toString()) ?? 0,
+              ),
+            )
+          : const {},
     );
   }
 
@@ -390,4 +406,5 @@ class SyncPayload {
   final List<CiphertextMessage> messages;
   final List<ConversationEvent> events;
   final bool hasMore;
+  final Map<String, int> nextCursor;
 }

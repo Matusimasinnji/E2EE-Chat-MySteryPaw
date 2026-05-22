@@ -1,4 +1,5 @@
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'app_config.dart';
@@ -37,8 +38,19 @@ class ApiBaseUrlController extends StateNotifier<String> {
   String _normalize(String value) {
     final trimmed = value.trim();
     final uri = Uri.tryParse(trimmed);
+    final isLocalDebugHost = uri?.host == 'localhost' ||
+        uri?.host == '127.0.0.1' ||
+        uri?.host == '10.0.2.2';
     if (uri == null || !uri.hasScheme || uri.host.isEmpty) {
-      throw const FormatException('请输入有效的 API 地址');
+      throw const FormatException('Invalid API URL.');
+    }
+    if (kReleaseMode && uri.scheme != 'https') {
+      throw const FormatException('Release builds only allow HTTPS API servers.');
+    }
+    if (!kReleaseMode &&
+        uri.scheme != 'https' &&
+        !(uri.scheme == 'http' && isLocalDebugHost)) {
+      throw const FormatException('HTTP API servers are only allowed for local debug hosts.');
     }
     return trimmed.endsWith('/')
         ? trimmed.substring(0, trimmed.length - 1)

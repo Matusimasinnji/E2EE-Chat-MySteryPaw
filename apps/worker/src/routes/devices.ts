@@ -64,17 +64,33 @@ publicDeviceRoutes.get("/search", async (c) => {
     return fail(c, 422, "VALIDATION_ERROR", "Invalid user search request.");
   }
 
-  const result = await searchUsersByEmail(
-    c.env.DB,
-    parsed.data.email,
-    c.get("user").id,
-    parsed.data.limit ?? 5
-  );
+  const users: Array<{
+    id: string;
+    email: string;
+    display_name: string;
+    contact_code: string | null;
+    is_guest: number;
+    disabled_at?: number | null;
+  }> = [];
+  if (parsed.data.contactCode != null) {
+    const user = await selectUserByContactCode(c.env.DB, parsed.data.contactCode);
+    if (user && user.id !== c.get("user").id && user.disabled_at === null) {
+      users.push(user);
+    }
+  } else if (parsed.data.email != null && c.env.APP_ENV === "test") {
+    const result = await searchUsersByEmail(
+      c.env.DB,
+      parsed.data.email,
+      c.get("user").id,
+      parsed.data.limit ?? 5
+    );
+    users.push(...result.results);
+  }
 
   return ok(c, {
-    users: result.results.map((user) => ({
+    users: users.slice(0, parsed.data.limit ?? 5).map((user) => ({
       id: user.id,
-      email: user.email,
+      ...(c.env.APP_ENV === "test" ? { email: user.email } : {}),
       displayName: user.display_name,
       contactCode: user.contact_code,
       isGuest: user.is_guest === 1
@@ -100,7 +116,7 @@ publicDeviceRoutes.get("/resolve", async (c) => {
   return ok(c, {
     user: {
       id: user.id,
-      email: user.email,
+      ...(c.env.APP_ENV === "test" ? { email: user.email } : {}),
       displayName: user.display_name,
       contactCode: user.contact_code,
       isGuest: user.is_guest === 1

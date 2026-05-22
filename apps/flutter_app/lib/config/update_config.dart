@@ -8,6 +8,11 @@ class UpdateConfig {
 
   static const apkDownloadUrl = String.fromEnvironment(
     'APP_UPDATE_APK_URL',
-    defaultValue: 'https://example.com/nikua-latest.apk',
+    defaultValue: '',
+  );
+
+  static const manifestPublicKey = String.fromEnvironment(
+    'APP_UPDATE_MANIFEST_PUBLIC_KEY',
+    defaultValue: '',
   );
 }

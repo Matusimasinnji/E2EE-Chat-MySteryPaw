@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import '../../../core/sync/sync_settings.dart';
 import 'conversation_dtos.dart';
 
 final conversationCacheRepositoryProvider =
@@ -11,10 +12,16 @@ final conversationCacheRepositoryProvider =
 });
 
 class ConversationCacheRepository {
-  ConversationCacheRepository({FlutterSecureStorage? storage})
-      : _storage = storage ?? const FlutterSecureStorage();
+  ConversationCacheRepository({
+    FlutterSecureStorage? storage,
+    SyncSettingsRepository? settingsRepository,
+  })  : _storage = storage ?? const FlutterSecureStorage(),
+        _settingsRepository = settingsRepository ??
+            SyncSettingsRepository(store: SecureSyncSettingsStore());
 
   final FlutterSecureStorage _storage;
+  final SyncSettingsRepository _settingsRepository;
+  final Map<String, Map<String, String>> _sessionPlaintext = {};
 
   String _conversationsKey(String userId) => 'chatCache.$userId.conversations';
   String _messagesKey(String userId, String conversationId) =>
@@ -79,7 +86,7 @@ class ConversationCacheRepository {
     );
   }
 
-  Future<Map<String, String>> readPlaintextIndex(
+  Future<Map<String, Map<String, Object?>>> _readPlaintextEntries(
     String userId,
     String conversationId,
   ) async {
@@ -87,7 +94,30 @@ class ConversationCacheRepository {
     if (raw == null || raw.isEmpty) return const {};
     final decoded = jsonDecode(raw);
     if (decoded is! Map<String, dynamic>) return const {};
-    return decoded.map((key, value) => MapEntry(key, value.toString()));
+    return decoded.map((key, value) {
+      if (value is Map<String, dynamic>) {
+        return MapEntry(key, Map<String, Object?>.from(value));
+      }
+      return MapEntry(key, <String, Object?>{
+        'text': value.toString(),
+        'writtenAt': 0,
+      });
+    });
+  }
+
+  Future<Map<String, String>> readPlaintextIndex(
+    String userId,
+    String conversationId,
+  ) async {
+    final entries = await _readPlaintextEntries(userId, conversationId);
+    final result = <String, String>{};
+    for (final entry in entries.entries) {
+      final text = entry.value['text']?.toString();
+      if (text != null) {
+        result[entry.key] = text;
+      }
+    }
+    return result;
   }
 
   Future<String?> readPlaintext(
@@ -95,7 +125,31 @@ class ConversationCacheRepository {
     String conversationId,
     String messageId,
   ) async {
-    return (await readPlaintextIndex(userId, conversationId))[messageId];
+    final settings = await _settingsRepository.load();
+    final sessionKey = '$userId:$conversationId';
+    if (settings.plaintextCacheMode == PlaintextCacheMode.session) {
+      return _sessionPlaintext[sessionKey]?[messageId];
+    }
+    if (settings.plaintextCacheMode == PlaintextCacheMode.none) {
+      return null;
+    }
+    final index = Map<String, Map<String, Object?>>.of(
+      await _readPlaintextEntries(userId, conversationId),
+    );
+    final entry = index[messageId];
+    final writtenAt = int.tryParse(entry?['writtenAt']?.toString() ?? '') ?? 0;
+    if (entry == null ||
+        writtenAt <= 0 ||
+        DateTime.now().millisecondsSinceEpoch - writtenAt >
+            const Duration(minutes: 15).inMilliseconds) {
+      index.remove(messageId);
+      await _storage.write(
+        key: _plaintextKey(userId, conversationId),
+        value: jsonEncode(index),
+      );
+      return null;
+    }
+    return entry['text']?.toString();
   }
 
   Future<void> writePlaintext(
@@ -104,10 +158,22 @@ class ConversationCacheRepository {
     String messageId,
     String plaintext,
   ) async {
-    final index = Map<String, String>.of(
-      await readPlaintextIndex(userId, conversationId),
+    final settings = await _settingsRepository.load();
+    final sessionKey = '$userId:$conversationId';
+    if (settings.plaintextCacheMode == PlaintextCacheMode.none) {
+      return;
+    }
+    if (settings.plaintextCacheMode == PlaintextCacheMode.session) {
+      (_sessionPlaintext[sessionKey] ??= {})[messageId] = plaintext;
+      return;
+    }
+    final index = Map<String, Map<String, Object?>>.of(
+      await _readPlaintextEntries(userId, conversationId),
     );
-    index[messageId] = plaintext;
+    index[messageId] = {
+      'text': plaintext,
+      'writtenAt': DateTime.now().millisecondsSinceEpoch,
+    };
     await _storage.write(
       key: _plaintextKey(userId, conversationId),
       value: jsonEncode(index),
@@ -119,8 +185,9 @@ class ConversationCacheRepository {
     String conversationId,
     String messageId,
   ) async {
-    final index = Map<String, String>.of(
-      await readPlaintextIndex(userId, conversationId),
+    _sessionPlaintext['$userId:$conversationId']?.remove(messageId);
+    final index = Map<String, Map<String, Object?>>.of(
+      await _readPlaintextEntries(userId, conversationId),
     );
     index.remove(messageId);
     await _storage.write(
@@ -170,6 +237,7 @@ class ConversationCacheRepository {
     );
     await _storage.delete(key: _messagesKey(userId, conversationId));
     await _storage.delete(key: _plaintextKey(userId, conversationId));
+    _sessionPlaintext.remove('$userId:$conversationId');
   }
 
   Future<void> clearAll(String userId) async {
@@ -177,6 +245,7 @@ class ConversationCacheRepository {
     for (final conversation in conversations) {
       await _storage.delete(key: _messagesKey(userId, conversation.id));
       await _storage.delete(key: _plaintextKey(userId, conversation.id));
+      _sessionPlaintext.remove('$userId:${conversation.id}');
     }
     await _storage.delete(key: _conversationsKey(userId));
     await _storage.delete(key: _hiddenKey(userId));

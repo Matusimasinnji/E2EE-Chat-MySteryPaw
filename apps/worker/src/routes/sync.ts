@@ -93,15 +93,23 @@ syncRoutes.get("/", async (c) => {
   const conversationRows = conversations.results.slice(0, limit);
   const messageRows = messages.results.slice(0, limit);
   const eventRows = events.results.slice(0, limit);
+  const hasMore =
+    conversations.results.length > limit ||
+    messages.results.length > limit ||
+    events.results.length > limit;
+  const maxCursor = <T>(rows: T[], value: (row: T) => number) =>
+    rows.reduce((cursor, row) => Math.max(cursor, value(row)), since);
 
   return ok(c, {
     serverTime: nowUnixMs(),
+    nextCursor: {
+      conversations: maxCursor(conversationRows, (row) => row.updated_at),
+      messages: maxCursor(messageRows, (row) => row.created_at),
+      events: maxCursor(eventRows, (row) => row.created_at)
+    },
     conversations: conversationRows.map(toConversation),
     messages: messageRows.map(toMessage),
     events: eventRows.map(toEvent),
-    hasMore:
-      conversations.results.length > limit ||
-      messages.results.length > limit ||
-      events.results.length > limit
+    hasMore
   });
 });

@@ -10,7 +10,7 @@ import {
   insertAttachment,
   selectCompletedAttachmentForMember,
   selectAttachmentForUser,
-  selectConversationForUser
+  selectActiveConversationForUser
 } from "../db/queries";
 import {
   buildAttachmentObjectKey,
@@ -31,7 +31,7 @@ attachmentsRoutes.post("/create-upload-url", async (c) => {
 
   const user = c.get("user");
   const input = parsed.data;
-  const conversation = await selectConversationForUser(c.env.DB, input.conversationId, user.id);
+  const conversation = await selectActiveConversationForUser(c.env.DB, input.conversationId, user.id);
   if (!conversation) {
     return fail(c, 404, "CONVERSATION_NOT_FOUND", "Conversation was not found.");
   }
@@ -76,7 +76,7 @@ attachmentsRoutes.post("/complete", async (c) => {
 
   const user = c.get("user");
   const input = parsed.data;
-  const conversation = await selectConversationForUser(c.env.DB, input.conversationId, user.id);
+  const conversation = await selectActiveConversationForUser(c.env.DB, input.conversationId, user.id);
   if (!conversation) {
     return fail(c, 404, "CONVERSATION_NOT_FOUND", "Conversation was not found.");
   }

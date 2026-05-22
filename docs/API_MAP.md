@@ -174,3 +174,10 @@
 | string (JSON) | TEXT | 需序列化/反序列化的字段 |
 | string (ciphertext) | TEXT | base64url 编码 |
 | string (key) | TEXT | base64url 或 `{alg}:{base64url}` 格式 |
+
+## Current implementation notes (2026-05-22)
+
+- `/users/search` is contact-code-first and production responses omit email by default; `/users/resolve?kind=email` is retained for debug/protected flows.
+- `/sync` now includes per-stream `nextCursor` and clients should not advance a final cursor while `hasMore` remains true.
+- `/keys/prekeys/consume` consumes one prekey by marking `used_at` before returning it; bulk public prekey reads are legacy/debug only.
+- WebSocket room access requires active membership; retained-history members use historical REST reads only.

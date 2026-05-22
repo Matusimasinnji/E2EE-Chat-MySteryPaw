@@ -63,6 +63,8 @@ class MessageCryptoService {
 
   Future<EncryptedMessage> encryptMessage({
     required String plaintext,
+    String? conversationId,
+    String? clientMessageId,
     required String senderUserId,
     required String recipientUserId,
     required DevicePublicKeys recipientDevice,
@@ -77,9 +79,13 @@ class MessageCryptoService {
     final recipientPublicKey =
         _x25519PublicKeyFromText(recipientDevice.encryptionPublicKey);
     final createdAt = DateTime.now().millisecondsSinceEpoch;
+    final nonce = _cipher.newNonce();
     final header = <String, Object>{
       'version': version,
       'algorithm': algorithm,
+      if (conversationId != null) 'conversationId': conversationId,
+      if (clientMessageId != null) 'clientMessageId': clientMessageId,
+      'nonce': _base64UrlNoPadding(nonce),
       'senderUserId': senderUserId,
       'senderDeviceId': senderDeviceId,
       'senderKeyId': material.record.keyId,
@@ -100,7 +106,6 @@ class MessageCryptoService {
         recipientDeviceId: recipientDevice.deviceId,
       );
       try {
-        final nonce = _cipher.newNonce();
         final secretBox = await _cipher.encrypt(
           utf8.encode(plaintext),
           secretKey: messageKey,
@@ -174,6 +179,12 @@ class MessageCryptoService {
         recipientDeviceId == null ||
         senderPublicKey == null ||
         recipientPublicKey == null) {
+      return const DecryptedMessage.failed();
+    }
+    if (header['conversationId']?.toString() != message.conversationId ||
+        header['senderUserId']?.toString() != message.senderUserId ||
+        header['senderDeviceId']?.toString() != message.senderDeviceId ||
+        header['nonce']?.toString() != message.nonce) {
       return const DecryptedMessage.failed();
     }
     if (currentUserId != senderUserId && currentUserId != recipientUserId) {
@@ -406,11 +417,19 @@ class MessageCryptoService {
   }) async {
     final conversationId = header['conversationId']?.toString();
     final senderUserId = header['senderUserId']?.toString();
+    final senderDeviceId = header['senderDeviceId']?.toString();
     final keyVersion = int.tryParse(header['keyVersion'].toString());
     if (conversationId == null ||
         conversationId != message.conversationId ||
         senderUserId == null ||
+        senderDeviceId == null ||
         keyVersion == null) {
+      return const DecryptedMessage.failed();
+    }
+    if (senderUserId != message.senderUserId ||
+        senderDeviceId != message.senderDeviceId ||
+        keyVersion != message.keyVersion ||
+        header['nonce']?.toString() != message.nonce) {
       return const DecryptedMessage.failed();
     }
     if (currentUserId != senderUserId &&

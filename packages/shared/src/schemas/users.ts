@@ -2,10 +2,12 @@ import { z } from "zod";
 
 export const searchUsersQuerySchema = z
   .object({
-    email: z.string().trim().min(3).max(320).toLowerCase(),
+    contactCode: z.string().trim().min(3).max(64).toUpperCase().optional(),
+    email: z.string().trim().min(3).max(320).toLowerCase().optional(),
     limit: z.coerce.number().int().min(1).max(10).optional()
   })
-  .strict();
+  .strict()
+  .refine((input) => input.contactCode != null || input.email != null);
 
 export const resolveUserQuerySchema = z
   .object({

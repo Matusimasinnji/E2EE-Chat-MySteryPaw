@@ -31,6 +31,7 @@ type ConversationMemberRecord = {
   user_id: string;
   role: string;
   temp_alias: number | null;
+  retain_history?: number;
   created_at: number;
   removed_at: number | null;
 };
@@ -295,12 +296,8 @@ class TestStatement {
 
     if (sql.includes("SELECT conversations.*") && sql.includes("conversations.updated_at >")) {
       const userId = asString(this.values[0]);
-      const since = sql.includes("messages.deleted_at")
-        ? asNumber(this.values[2])
-        : asNumber(this.values[1]);
-      const limit = sql.includes("messages.deleted_at")
-        ? asNumber(this.values[3])
-        : asNumber(this.values[2]);
+      const since = asNumber(this.values.length >= 5 ? this.values[2] : this.values[1]);
+      const limit = asNumber(this.values[this.values.length - 1]);
       const rows = this.db.conversationMembers
         .filter((member) => member.user_id === userId && member.removed_at === null)
         .flatMap((member) => {
@@ -475,6 +472,41 @@ class TestStatement {
       );
     }
 
+    if (sql.includes("FROM users INNER JOIN devices")) {
+      const userIds = new Set(this.values.map((value) => asString(value)));
+      const rows = this.db.users
+        .filter((user) => userIds.has(user.id) && user.disabled_at === null)
+        .flatMap((user) =>
+          this.db.devices
+            .filter((device) => device.user_id === user.id && device.revoked_at === null)
+            .flatMap((device) => {
+              const deviceKey = this.db.deviceKeys.find(
+                (item) =>
+                  item.device_id === device.id && item.is_active === 1 && item.revoked_at === null
+              );
+              return deviceKey
+                ? [
+                    {
+                      user_id: user.id,
+                      display_name: user.display_name,
+                      key_id: deviceKey.id,
+                      device_id: device.id,
+                      identity_public_key: deviceKey.identity_public_key,
+                      identity_algorithm: deviceKey.identity_algorithm,
+                      encryption_public_key: deviceKey.encryption_public_key,
+                      encryption_algorithm: deviceKey.encryption_algorithm,
+                      public_fingerprint: deviceKey.public_fingerprint,
+                      key_signature: deviceKey.key_signature ?? null,
+                      is_active: deviceKey.is_active,
+                      created_at: deviceKey.created_at
+                    } satisfies ConversationMemberKeyRow
+                  ]
+                : [];
+            })
+        );
+      return result(rows as T[]);
+    }
+
     if (sql.includes("SELECT users.id AS user_id")) {
       const conversationId = asString(this.values[0]);
       const rows = this.db.conversationMembers
@@ -508,7 +540,9 @@ class TestStatement {
                   encryption_public_key: deviceKey.encryption_public_key,
                   encryption_algorithm: deviceKey.encryption_algorithm,
                   public_fingerprint: deviceKey.public_fingerprint,
-                  is_active: deviceKey.is_active
+                  key_signature: deviceKey.key_signature ?? null,
+                  is_active: deviceKey.is_active,
+                  created_at: deviceKey.created_at
                 } satisfies ConversationMemberKeyRow
               ];
             });
@@ -574,8 +608,10 @@ class TestStatement {
         encryption_public_key: asString(this.values[5]),
         encryption_algorithm: asString(this.values[6]),
         public_fingerprint: asString(this.values[7]),
+        key_signature:
+          this.values.length > 9 ? asNullableString(this.values[8]) : null,
         is_active: 1,
-        created_at: asNumber(this.values[8]),
+        created_at: asNumber(this.values.length > 9 ? this.values[9] : this.values[8]),
         revoked_at: null
       } satisfies DeviceKeyRow;
       this.db.deviceKeys.push(next);
@@ -607,13 +643,17 @@ class TestStatement {
           user_id: userId,
           role: asString(this.values[2]),
           temp_alias: asNullableNumber(this.values[3]),
+          retain_history: 0,
           created_at: asNumber(this.values[4]),
           removed_at: null
         });
       }
     }
 
-    if (sql.includes("INSERT OR IGNORE INTO conversation_key_versions")) {
+    if (
+      sql.includes("INSERT OR IGNORE INTO conversation_key_versions") ||
+      sql.includes("INSERT INTO conversation_key_versions")
+    ) {
       this.db.keyVersions.push({
         conversation_id: asString(this.values[0]),
         version: asNumber(this.values[1]),
@@ -693,7 +733,21 @@ class TestStatement {
       });
     }
 
-    if (sql.includes("UPDATE conversations SET updated_at")) {
+    if (sql.includes("UPDATE conversations") && sql.includes("first_message_at")) {
+      const updatedAt = asNumber(this.values[0]);
+      const firstMessageAt = asNumber(this.values[1]);
+      const lastMessageAt = asNumber(this.values[2]);
+      const conversationId = asString(this.values[3]);
+      const conversation = this.db.conversations.find((item) => item.id === conversationId);
+      if (conversation && conversation.deleted_at === null) {
+        conversation.updated_at = updatedAt;
+        conversation.first_message_at ??= firstMessageAt;
+        conversation.last_message_at = lastMessageAt;
+        conversation.message_count = (conversation.message_count ?? 0) + 1;
+      }
+    }
+
+    if (sql.includes("UPDATE conversations SET updated_at") && !sql.includes("first_message_at")) {
       const updatedAt = asNumber(this.values[0]);
       const conversationId = asString(this.values[1]);
       const conversation = this.db.conversations.find((item) => item.id === conversationId);
@@ -873,15 +927,33 @@ export class TestD1Database {
     return new TestStatement(this, sql);
   }
 
+  async batch<T = unknown>(statements: Array<{ run: () => Promise<D1Result<T>> }>) {
+    const results = [];
+    for (const statement of statements) {
+      results.push(await statement.run());
+    }
+    return results as D1Result<T>[];
+  }
+
   asBinding(): D1Database {
-    return { prepare: (sql: string) => this.prepare(sql) } as unknown as D1Database;
+    return {
+      prepare: (sql: string) => this.prepare(sql),
+      batch: (statements: Array<{ run: () => Promise<D1Result<unknown>> }>) =>
+        this.batch(statements)
+    } as unknown as D1Database;
   }
 }
 
 export const createTestEnv = (db: TestD1Database) => ({
   DB: db.asBinding(),
   ATTACHMENTS_BUCKET: {} as R2Bucket,
-  CHAT_ROOMS: {} as DurableObjectNamespace,
+  CHAT_ROOMS: {
+    idFromName: (name: string) => ({ name }) as unknown as DurableObjectId,
+    get: () =>
+      ({
+        fetch: async () => new Response(null, { status: 204 })
+      }) as unknown as DurableObjectStub
+  } as unknown as DurableObjectNamespace,
   APP_ENV: "test",
   ALLOWED_ORIGINS: "http://localhost:8081,http://127.0.0.1:8081",
   COOKIE_SECURE: "false",

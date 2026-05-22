@@ -195,6 +195,7 @@ meRoutes.post("/device-keys", async (c) => {
       encryptionPublicKey: parsed.data.encryptionPublicKey,
       encryptionAlgorithm: parsed.data.encryptionAlgorithm,
       publicFingerprint: parsed.data.publicFingerprint,
+      keySignature: parsed.data.keySignature ?? null,
       createdAt: parsed.data.createdAt
     });
   }

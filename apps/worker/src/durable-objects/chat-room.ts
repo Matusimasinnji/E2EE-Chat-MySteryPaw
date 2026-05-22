@@ -5,18 +5,20 @@ const MAX_WS_MESSAGE_BYTES = 16 * 1024;
 const INTERNAL_BROADCAST_PATH = "/internal/broadcast";
 
 export class ChatRoom extends DurableObject<Bindings> {
-  private readonly socketsByUserId = new Map<string, WebSocket>();
+  private readonly socketsByUserId = new Map<string, Set<WebSocket>>();
 
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
     if (request.method === "POST" && url.pathname === INTERNAL_BROADCAST_PATH) {
       const payload = await request.json<Record<string, unknown>>();
       const message = JSON.stringify(payload);
-      for (const socket of this.socketsByUserId.values()) {
-        try {
-          socket.send(message);
-        } catch {
-          // ignore stale sockets
+      for (const sockets of this.socketsByUserId.values()) {
+        for (const socket of sockets) {
+          try {
+            socket.send(message);
+          } catch {
+            sockets.delete(socket);
+          }
         }
       }
       return new Response(null, { status: 204 });
@@ -34,15 +36,9 @@ export class ChatRoom extends DurableObject<Bindings> {
     const client = pair[0];
     const server = pair[1];
 
-    const previous = this.socketsByUserId.get(userId);
-    if (previous) {
-      try {
-        previous.close(1000, "Replaced by newer connection");
-      } catch {
-        // ignore
-      }
-    }
-    this.socketsByUserId.set(userId, server);
+    const sockets = this.socketsByUserId.get(userId) ?? new Set<WebSocket>();
+    sockets.add(server);
+    this.socketsByUserId.set(userId, sockets);
 
     server.accept();
     server.addEventListener("message", (event) => {
@@ -62,13 +58,15 @@ export class ChatRoom extends DurableObject<Bindings> {
     });
     server.addEventListener("close", () => {
       const active = this.socketsByUserId.get(userId);
-      if (active === server) {
+      active?.delete(server);
+      if (active && active.size === 0) {
         this.socketsByUserId.delete(userId);
       }
     });
     server.addEventListener("error", () => {
       const active = this.socketsByUserId.get(userId);
-      if (active === server) {
+      active?.delete(server);
+      if (active && active.size === 0) {
         this.socketsByUserId.delete(userId);
       }
     });

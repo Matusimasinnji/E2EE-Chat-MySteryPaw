@@ -234,3 +234,12 @@ packages/
         └── 0004_group_and_temporary_rooms.sql # 群组: key_versions, key_envelopes,
                                             # events, temporary_rooms; conversations/messages 新列
 ```
+
+## Current implementation notes (2026-05-22)
+
+- D1 migrations are applied with `wrangler d1 migrations apply`, not by executing only `0001_initial.sql`.
+- Migrations now include `0005_exit_with_history.sql` and `0006_schema_repair.sql` for retain-history, key signatures, prekey consume index, message idempotency, and conversation message counters.
+- `local_message_store_impl.dart` is currently an in-memory implementation, not a sqflite-backed store.
+- WebSocket is event notification/heartbeat plus room coordination; it is not a complete realtime message sync protocol.
+- The E2EE layer is still an MVP, not Signal/Double Ratchet/MLS. Device key signatures now provide a minimal trust foundation, while Safety Number/QR confirmation remains future work.
+- Attachment encryption is not complete: `CryptoAdapter.encryptAttachment` and `CryptoAdapter.decryptAttachment` are still unimplemented.

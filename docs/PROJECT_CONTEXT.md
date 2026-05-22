@@ -291,3 +291,10 @@ sqflite 本地消息缓存（LocalMessageStore）。
 - Web: 使用 HttpOnly cookie，禁止 localStorage
 - 原生: 敏感数据使用 secure storage adapter
 - Durable Objects 仅用于房间级协调，不用于全局在线状态
+
+## Current implementation notes (2026-05-22)
+
+- Local message persistence is currently cache-oriented/in-memory in parts of the Flutter app; it is not a completed sqflite store.
+- WebSocket is event notification and heartbeat infrastructure, not a complete realtime message transport.
+- E2EE is an MVP and not Signal, Double Ratchet, X3DH, or MLS. Device `keySignature` support was added as a minimal public-key trust baseline; Safety Number / QR confirmation is still future work.
+- Attachment metadata and R2 presigned URL flow exist, but attachment payload encryption remains unfinished in the Flutter crypto adapter.

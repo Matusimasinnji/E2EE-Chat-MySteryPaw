@@ -1,36 +1,57 @@
-import 'package:cookie_jar/cookie_jar.dart';
 import 'package:dio/dio.dart';
-import 'package:dio_cookie_manager/dio_cookie_manager.dart';
-import 'package:path/path.dart' as path;
-import 'package:path_provider/path_provider.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'session_cookie_store_base.dart';
 
 Future<SessionCookieStore> createSessionCookieStore() async {
-  final directory = await getApplicationSupportDirectory();
-  final storagePath = path.join(directory.path, 'cookies');
-  return NativeSessionCookieStore(
-    PersistCookieJar(storage: FileStorage(storagePath)),
-    storagePath: storagePath,
-  );
+  return NativeSessionCookieStore();
 }
 
 class NativeSessionCookieStore implements SessionCookieStore {
-  NativeSessionCookieStore(this.cookieJar, {required this.storagePath});
+  NativeSessionCookieStore({FlutterSecureStorage? storage})
+      : _storage = storage ?? const FlutterSecureStorage();
 
-  final CookieJar cookieJar;
-  final String storagePath;
+  static const _cookieStorageKey = 'e2ee.session.cookie';
+  final FlutterSecureStorage _storage;
 
   @override
   void addInterceptors(Dio dio) {
-    dio.interceptors.add(CookieManager(cookieJar));
+    dio.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (options, handler) async {
+          final cookie = await _storage.read(key: _cookieStorageKey);
+          if (cookie != null && cookie.isNotEmpty) {
+            options.headers['Cookie'] = cookie;
+          }
+          handler.next(options);
+        },
+        onResponse: (response, handler) async {
+          final setCookies = response.headers['set-cookie'] ?? const [];
+          String? sessionCookie;
+          for (final value in setCookies) {
+            final cookie = value.split(';').first.trim();
+            if (cookie.startsWith('$sessionCookieName=')) {
+              sessionCookie = cookie;
+            }
+          }
+          if (sessionCookie != null) {
+            if (sessionCookie.endsWith('=')) {
+              await _storage.delete(key: _cookieStorageKey);
+            } else {
+              await _storage.write(key: _cookieStorageKey, value: sessionCookie);
+            }
+          }
+          handler.next(response);
+        },
+      ),
+    );
   }
 
   @override
   Future<void> clear() {
-    return cookieJar.deleteAll();
+    return _storage.delete(key: _cookieStorageKey);
   }
 
   @override
-  String get storageDescription => storagePath;
+  String get storageDescription => 'secure storage session cookie';
 }

@@ -318,3 +318,10 @@ TURNSTILE_ENABLED=true
 8. 实现 R2 安全上传 URL。
 9. 扩展 Durable Object 房间广播和 session expiry check。
 10. 增加端到端集成测试与移动端构建 CI。
+
+## Current implementation notes (2026-05-22)
+
+- Run D1 migrations with `wrangler d1 migrations apply` so `0001_initial.sql` through `0006_schema_repair.sql` execute in order.
+- WebSocket currently delivers room events/heartbeats and should be paired with `/sync`; it is not a full realtime sync replacement.
+- This E2EE scaffold remains below Signal/MLS security. `keySignature` adds a minimal signed device-key binding, but full Safety Number / QR verification remains future work.
+- Attachment crypto is still incomplete in `CryptoAdapter.encryptAttachment` / `decryptAttachment`.

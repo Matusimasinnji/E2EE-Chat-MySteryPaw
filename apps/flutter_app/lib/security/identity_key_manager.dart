@@ -690,6 +690,95 @@ class IdentityKeyManager {
     return _store.readAllMaterials();
   }
 
+  String canonicalDeviceKeyPayload({
+    required String keyId,
+    required String? deviceId,
+    required String identityPublicKey,
+    required String encryptionPublicKey,
+    required String identityAlgorithm,
+    required String encryptionAlgorithm,
+    required int createdAt,
+  }) =>
+      [
+        keyId,
+        deviceId ?? '',
+        identityPublicKey,
+        encryptionPublicKey,
+        identityAlgorithm,
+        encryptionAlgorithm,
+        createdAt.toString(),
+      ].join('\n');
+
+  Future<String> signDeviceKeyUpload({
+    required IdentityKeyMaterial material,
+    required String? deviceId,
+  }) async {
+    final publicKey = SimplePublicKey(
+      _decodeKeyText(material.record.identityPublicKey, 'ed25519:'),
+      type: KeyPairType.ed25519,
+    );
+    final keyPair = SimpleKeyPairData(
+      _base64UrlDecode(material.ed25519PrivateKey),
+      publicKey: publicKey,
+      type: KeyPairType.ed25519,
+    );
+    try {
+      final payload = canonicalDeviceKeyPayload(
+        keyId: material.record.keyId,
+        deviceId: deviceId,
+        identityPublicKey: material.record.identityPublicKey,
+        encryptionPublicKey: material.record.encryptionPublicKey,
+        identityAlgorithm: 'Ed25519',
+        encryptionAlgorithm: 'X25519',
+        createdAt: material.record.createdAt,
+      );
+      final signature =
+          await _signingAlgorithm.sign(utf8.encode(payload), keyPair: keyPair);
+      return _base64UrlNoPadding(signature.bytes);
+    } finally {
+      keyPair.destroy();
+    }
+  }
+
+  Future<bool> verifyDeviceKeySignature({
+    required String keyId,
+    required String? deviceId,
+    required String identityPublicKey,
+    required String encryptionPublicKey,
+    required String identityAlgorithm,
+    required String encryptionAlgorithm,
+    required int createdAt,
+    required String keySignature,
+    required String publicFingerprint,
+  }) async {
+    if (identityAlgorithm != 'Ed25519' || encryptionAlgorithm != 'X25519') {
+      return false;
+    }
+    final identityPublicKeyBytes = _decodeKeyText(identityPublicKey, 'ed25519:');
+    if (_fingerprint(identityPublicKeyBytes) != publicFingerprint) {
+      return false;
+    }
+    final payload = canonicalDeviceKeyPayload(
+      keyId: keyId,
+      deviceId: deviceId,
+      identityPublicKey: identityPublicKey,
+      encryptionPublicKey: encryptionPublicKey,
+      identityAlgorithm: identityAlgorithm,
+      encryptionAlgorithm: encryptionAlgorithm,
+      createdAt: createdAt,
+    );
+    return _signingAlgorithm.verify(
+      utf8.encode(payload),
+      signature: Signature(
+        _base64UrlDecode(keySignature),
+        publicKey: SimplePublicKey(
+          identityPublicKeyBytes,
+          type: KeyPairType.ed25519,
+        ),
+      ),
+    );
+  }
+
   Future<IdentityKeyRecord> generateAndStore() async {
     final signingKeyPair = await _signingAlgorithm.newKeyPair();
     final encryptionKeyPair = await _encryptionAlgorithm.newKeyPair();
@@ -818,6 +907,11 @@ class IdentityKeyManager {
         .map((byte) => byte.toRadixString(16).padLeft(2, '0'))
         .join(':')
         .toUpperCase();
+  }
+
+  List<int> _decodeKeyText(String value, String prefix) {
+    final encoded = value.startsWith(prefix) ? value.substring(prefix.length) : value;
+    return _base64UrlDecode(encoded);
   }
 }
 

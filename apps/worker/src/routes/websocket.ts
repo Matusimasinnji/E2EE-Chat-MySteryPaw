@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { conversationIdParamSchema } from "@e2ee-chat/shared";
 import type { AppEnv } from "../env";
-import { selectConversationForUser } from "../db/queries";
+import { selectActiveConversationForUser } from "../db/queries";
 import { fail } from "../utils/json";
 
 export const websocketRoutes = new Hono<AppEnv>();
@@ -12,7 +12,7 @@ websocketRoutes.get("/rooms/:conversationId", async (c) => {
     return fail(c, 422, "VALIDATION_ERROR", "Invalid conversation id.");
   }
 
-  const conversation = await selectConversationForUser(
+  const conversation = await selectActiveConversationForUser(
     c.env.DB,
     parsed.data.conversationId,
     c.get("user").id

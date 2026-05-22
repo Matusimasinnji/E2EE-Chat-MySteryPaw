@@ -12,6 +12,7 @@ export const uploadDeviceKeysRequestSchema = z
     encryptionPublicKey: publicKeySchema,
     encryptionAlgorithm: z.literal("X25519"),
     publicFingerprint: z.string().trim().min(8).max(256),
+    keySignature: z.string().trim().min(16).max(4096).optional(),
     createdAt: z.number().int().positive()
   })
   .strict();

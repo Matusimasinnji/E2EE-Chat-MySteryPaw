@@ -8,20 +8,20 @@ import {
 import { DEFAULT_PAGE_SIZE } from "@e2ee-chat/config";
 import type { AppEnv } from "../env";
 import {
-  insertMessage,
   listMessagesForConversation,
   recallMessage,
   selectConversationMember,
   selectConversationForUser,
   selectActiveConversationForUser,
   selectDeviceForUser,
+  selectMessageByClientMessageId,
   selectMessageForConversationMember,
   selectTemporaryRoomByConversation,
   updateConversationTimestamp
 } from "../db/queries";
 import { assertSafeEncryptedHeader } from "../services/crypto-safe";
 import { broadcastConversationEvent } from "../services/ws-events";
-import { newMessageId } from "../utils/ids";
+import { newConversationEventId, newMessageId } from "../utils/ids";
 import { fail, HttpError, ok, readJson } from "../utils/json";
 import { nowUnixMs } from "../utils/time";
 
@@ -65,6 +65,10 @@ messagesRoutes.post("/", async (c) => {
   } catch {
     throw new HttpError(422, "INVALID_HEADER_JSON", "Message header_json must be a JSON object.");
   }
+  const header = JSON.parse(input.headerJson) as Record<string, unknown>;
+  if (header.kind === "development-placeholder" && c.env.APP_ENV === "production") {
+    return fail(c, 422, "DEVELOPMENT_PLACEHOLDER_DISABLED", "Development placeholder messages are disabled.");
+  }
 
   const user = c.get("user");
   const conversation = await selectActiveConversationForUser(c.env.DB, input.conversationId, user.id);
@@ -92,6 +96,17 @@ messagesRoutes.post("/", async (c) => {
   }
 
   const createdAt = nowUnixMs();
+  if (input.clientMessageId) {
+    const existing = await selectMessageByClientMessageId(
+      c.env.DB,
+      input.conversationId,
+      user.id,
+      input.clientMessageId
+    );
+    if (existing) {
+      return ok(c, { message: toMessage(existing) });
+    }
+  }
   const message = {
     id: newMessageId(),
     conversation_id: input.conversationId,
@@ -106,8 +121,54 @@ messagesRoutes.post("/", async (c) => {
     deleted_at: null
   };
 
-  await insertMessage(c.env.DB, message);
-  await updateConversationTimestamp(c.env.DB, input.conversationId, createdAt);
+  const eventId = newConversationEventId();
+  await c.env.DB.batch([
+    c.env.DB
+      .prepare(
+        `INSERT INTO messages (
+          id, conversation_id, client_message_id, sender_user_id, sender_device_id,
+          ciphertext, nonce, header_json, key_version, created_at, deleted_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .bind(
+        message.id,
+        message.conversation_id,
+        message.client_message_id,
+        message.sender_user_id,
+        message.sender_device_id,
+        message.ciphertext,
+        message.nonce,
+        message.header_json,
+        message.key_version,
+        message.created_at,
+        message.deleted_at
+      ),
+    c.env.DB
+      .prepare(
+        `UPDATE conversations
+        SET updated_at = ?,
+            first_message_at = COALESCE(first_message_at, ?),
+            last_message_at = ?,
+            message_count = message_count + 1
+        WHERE id = ? AND deleted_at IS NULL`
+      )
+      .bind(createdAt, createdAt, createdAt, input.conversationId),
+    c.env.DB
+      .prepare(
+        `INSERT INTO conversation_events (
+          id, conversation_id, actor_user_id, event_type, target_user_id, key_version, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?)`
+      )
+      .bind(
+        eventId,
+        input.conversationId,
+        user.id,
+        "message_created",
+        null,
+        message.key_version,
+        createdAt
+      )
+  ]);
   await broadcastConversationEvent(c.env, {
     type: "message_created",
     conversationId: input.conversationId,

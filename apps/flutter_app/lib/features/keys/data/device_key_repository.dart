@@ -12,7 +12,7 @@ import '../../../security/key_backup_models.dart';
 final identityKeyStoreProvider = Provider<IdentityKeyStore>((ref) {
   final session = ref.watch(sessionControllerProvider);
   if (!session.isAuthenticated || session.user?.id == null) {
-    throw const AppError('请先登录');
+    throw const AppError('Please sign in first.');
   }
   return SecureIdentityKeyStore(userId: session.user!.id);
 });
@@ -24,7 +24,7 @@ final identityKeyManagerProvider = Provider<IdentityKeyManager>((ref) {
 final groupKeyStoreProvider = Provider<GroupKeyStore>((ref) {
   final session = ref.watch(sessionControllerProvider);
   if (!session.isAuthenticated || session.user?.id == null) {
-    throw const AppError('璇峰厛鐧诲綍');
+    throw const AppError('Please sign in first.');
   }
   return SecureGroupKeyStore(userId: session.user!.id);
 });
@@ -71,11 +71,16 @@ class DeviceKeyRepository {
   }
 
   Future<IdentityKeyRecord> uploadPublicIdentityKey() async {
-    final record = await _identityKeyManager.read();
-    if (record == null) {
-      throw const AppError('请先生成本地设备密钥');
+    final material = await _identityKeyManager.readMaterial();
+    final record = material?.record;
+    if (material == null || record == null) {
+      throw const AppError('Generate local device keys first.');
     }
 
+    final keySignature = await _identityKeyManager.signDeviceKeyUpload(
+      material: material,
+      deviceId: record.serverDeviceId,
+    );
     final response = await _apiClient.postJson(
       '/me/device-keys',
       body: {
@@ -87,20 +92,17 @@ class DeviceKeyRepository {
         if (record.serverDeviceId?.isNotEmpty == true)
           'deviceId': record.serverDeviceId,
         'publicFingerprint': record.fingerprint,
+        'keySignature': keySignature,
         'createdAt': record.createdAt,
       },
     );
 
-    // If upload failed with old serverDeviceId, retry without it
     if (!response.ok && record.serverDeviceId != null) {
       final errorMessage = response.error?.message ?? '';
-      if (errorMessage.contains('未找到') ||
-          errorMessage.contains('不存在') ||
-          errorMessage.contains('not found')) {
-        // Clear the old serverDeviceId and retry
+      if (errorMessage.contains('not found') ||
+          errorMessage.contains('does not exist') ||
+          errorMessage.contains('missing device')) {
         await _identityKeyManager.clearServerDeviceId();
-
-        // Retry upload without deviceId
         final retryResponse = await _apiClient.postJson(
           '/me/device-keys',
           body: {
@@ -110,22 +112,27 @@ class DeviceKeyRepository {
             'encryptionAlgorithm': 'X25519',
             'keyId': record.keyId,
             'publicFingerprint': record.fingerprint,
+            'keySignature': await _identityKeyManager.signDeviceKeyUpload(
+              material: material,
+              deviceId: null,
+            ),
             'createdAt': record.createdAt,
           },
         );
 
         if (!retryResponse.ok) {
-          throw retryResponse.error?.toAppError() ?? const AppError('无法上传设备公钥');
+          throw retryResponse.error?.toAppError() ??
+              const AppError('Unable to upload device public key.');
         }
 
         final device = retryResponse.data?['device'];
         if (device is! Map<String, dynamic>) {
-          throw const AppError('服务器响应格式错误');
+          throw const AppError('Invalid server response.');
         }
 
         final deviceId = device['id']?.toString();
         if (deviceId == null || deviceId.isEmpty) {
-          throw const AppError('服务器未返回 device id');
+          throw const AppError('Server did not return device id.');
         }
 
         return _identityKeyManager.markUploaded(deviceId);
@@ -133,17 +140,18 @@ class DeviceKeyRepository {
     }
 
     if (!response.ok) {
-      throw response.error?.toAppError() ?? const AppError('无法上传设备公钥');
+      throw response.error?.toAppError() ??
+          const AppError('Unable to upload device public key.');
     }
 
     final device = response.data?['device'];
     if (device is! Map<String, dynamic>) {
-      throw const AppError('服务器响应格式错误');
+      throw const AppError('Invalid server response.');
     }
 
     final deviceId = device['id']?.toString();
     if (deviceId == null || deviceId.isEmpty) {
-      throw const AppError('服务器未返回 device id');
+      throw const AppError('Server did not return device id.');
     }
 
     return _identityKeyManager.markUploaded(deviceId);

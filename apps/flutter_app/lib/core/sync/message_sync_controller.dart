@@ -114,10 +114,12 @@ class MessageSyncController extends StateNotifier<SyncState>
   }
 
   Future<void> setInterval(Duration? interval) async {
+    final current = await _loadSettings();
     final settings = SyncSettings(
       autoSyncEnabled: interval != null,
       pollingIntervalSeconds:
           interval?.inSeconds ?? state.pollingIntervalSeconds,
+      plaintextCacheMode: current.plaintextCacheMode,
     );
     await _saveSettings(settings);
     state = state.copyWith(
@@ -130,6 +132,11 @@ class MessageSyncController extends StateNotifier<SyncState>
     if (settings.autoSyncEnabled && _foreground && _isAuthenticated()) {
       unawaited(syncNow());
     }
+  }
+
+  Future<void> setPlaintextCacheMode(PlaintextCacheMode mode) async {
+    final current = await _loadSettings();
+    await _saveSettings(current.copyWith(plaintextCacheMode: mode));
   }
 
   Future<void> syncNow() {
@@ -157,17 +164,41 @@ class MessageSyncController extends StateNotifier<SyncState>
   Future<void> _syncNow() async {
     state = state.copyWith(isSyncing: true);
     try {
-      final payload = await _syncRequest(since: state.lastServerTime);
+      var cursor = state.lastServerTime;
+      var totalConversations = 0;
+      var totalMessages = 0;
+      SyncPayload? payload;
+      for (var page = 0; page < 20; page += 1) {
+        payload = await _syncRequest(since: cursor);
+        totalConversations += payload.conversations.length;
+        totalMessages += payload.messages.length;
+        if (!payload.hasMore) break;
+        final nextValues = payload.nextCursor.values
+            .where((value) => value > cursor)
+            .toList(growable: false);
+        if (nextValues.isEmpty) break;
+        nextValues.sort();
+        cursor = nextValues.first;
+      }
       if (!_isAuthenticated() || _disposed) {
         return;
       }
-      if (!_foreground && payload.messages.isNotEmpty) {
-        unawaited(_notifyNewMessages?.call(payload.messages.length));
+      if (payload == null) {
+        return;
       }
+      if (!_foreground && totalMessages > 0) {
+        unawaited(_notifyNewMessages?.call(totalMessages));
+      }
+      final nextServerTime = payload.hasMore
+          ? state.lastServerTime
+          : payload.nextCursor.values.fold<int>(
+              state.lastServerTime,
+              (current, value) => value > current ? value : current,
+            );
       state = state.copyWith(
         isSyncing: false,
         lastSyncedAt: DateTime.now(),
-        lastServerTime: payload.serverTime,
+        lastServerTime: nextServerTime,
         lastResult:
             '同步完成：${payload.conversations.length} 个会话，${payload.messages.length} 条消息',
       );
@@ -201,7 +232,7 @@ class MessageSyncController extends StateNotifier<SyncState>
           effectiveInterval = const Duration(seconds: 30);
           break;
         case SyncMode.pollingFallback:
-          effectiveInterval = const Duration(seconds: 10);
+          effectiveInterval = const Duration(seconds: 30);
           break;
         case SyncMode.offline:
           effectiveInterval = null;

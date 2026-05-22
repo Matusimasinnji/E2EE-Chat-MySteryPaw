@@ -751,14 +751,14 @@ class _AddContactSheetState extends ConsumerState<_AddContactSheet> {
     try {
       final resolved =
           await ref.read(conversationRepositoryProvider).resolveUser(
-                kind: kind ?? (raw.contains('@') ? 'email' : 'contactCode'),
+                kind: kind ?? 'contactCode',
                 value: raw,
               );
       if (mounted) {
         setState(() {
           _controller.text = raw;
           _result = resolved;
-          _resolvedKind = kind ?? (raw.contains('@') ? 'email' : 'contactCode');
+          _resolvedKind = kind ?? 'contactCode';
           _resolvedValue = raw;
         });
       }

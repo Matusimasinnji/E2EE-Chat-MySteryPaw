@@ -9,8 +9,9 @@
     "cf:types": "wrangler types",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "db:migrate:local": "wrangler d1 execute e2ee-chat-local --local --file ../../packages/db/migrations/0001_initial.sql",
-    "db:migrate:remote": "wrangler d1 execute e2ee-chat-production --remote --file ../../packages/db/migrations/0001_initial.sql"
+    "db:migrate:local": "wrangler d1 migrations apply e2ee-chat-local --local",
+    "db:migrate:remote": "wrangler d1 migrations apply e2ee-chat-production --remote",
+    "db:schema:smoke": "vitest run src/tests/schema-smoke.test.ts"
   },
   "dependencies": {
     "@e2ee-chat/config": "workspace:*",

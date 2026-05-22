@@ -730,9 +730,9 @@ class _NewConversationSheetState extends ConsumerState<_NewConversationSheet> {
 
     try {
       final repository = ref.read(conversationRepositoryProvider);
-      final results = query.contains('@')
-          ? await repository.searchUsersByEmail(query)
-          : [await repository.resolveUser(kind: 'contactCode', value: query)];
+      final results = [
+        await repository.resolveUser(kind: 'contactCode', value: query)
+      ];
       if (mounted) {
         setState(() => _results = results);
       }
