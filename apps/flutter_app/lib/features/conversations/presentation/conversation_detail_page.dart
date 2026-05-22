@@ -224,8 +224,6 @@ class _ConversationDetailPageState
               reconnectFailed: true,
             );
         _scheduleReconnect();
-      }, onDone: () {
-        _scheduleReconnect();
       });
       _wsHeartbeatTimer = Timer.periodic(const Duration(seconds: 20), (_) {
         try {
