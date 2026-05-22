@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter_app/features/conversations/data/conversation_dtos.dart';
+import 'package:flutter_app/security/group_key_store.dart';
 import 'package:flutter_app/security/identity_key_manager.dart';
 import 'package:flutter_app/security/message_crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -113,6 +114,31 @@ class FakeIdentityKeyStore implements IdentityKeyStore {
 
   @override
   Future<void> deleteLegacyKeyWithoutBinding() async {}
+}
+
+class InMemoryGroupKeyStore implements GroupKeyStore {
+  final Map<String, GroupKeyRecord> _records = <String, GroupKeyRecord>{};
+
+  String _key(String conversationId, int keyVersion) =>
+      '$conversationId::$keyVersion';
+
+  @override
+  Future<void> write(GroupKeyRecord record) async {
+    _records[_key(record.conversationId, record.keyVersion)] = record;
+  }
+
+  @override
+  Future<GroupKeyRecord?> read({
+    required String conversationId,
+    required int keyVersion,
+  }) async {
+    return _records[_key(conversationId, keyVersion)];
+  }
+
+  @override
+  Future<void> deleteConversation(String conversationId) async {
+    _records.removeWhere((key, _) => key.startsWith('$conversationId::'));
+  }
 }
 
 DevicePublicKeys publicDevice(IdentityKeyRecord record, String deviceId) {
@@ -304,5 +330,148 @@ void main() {
 
     expect(decrypted.isPlaceholder, isTrue);
     expect(decrypted.text, '开发占位密文消息');
+  });
+
+  test('tampering message header conversationId/sender/nonce fails closed',
+      () async {
+    final aliceManager = IdentityKeyManager(store: FakeIdentityKeyStore());
+    final bobManager = IdentityKeyManager(store: FakeIdentityKeyStore());
+    await aliceManager.generateAndStore();
+    await aliceManager.markUploaded('alice_device');
+    await bobManager.generateAndStore();
+    await bobManager.markUploaded('bob_device');
+
+    final bobRecord = (await bobManager.read())!;
+    final encrypted =
+        await MessageCryptoService(identityKeyManager: aliceManager)
+            .encryptMessage(
+      plaintext: 'payload',
+      conversationId: 'conv_1',
+      senderUserId: 'alice_user',
+      recipientUserId: 'bob_user',
+      recipientDevice: publicDevice(bobRecord, 'bob_device'),
+    );
+
+    final baseMessage = CiphertextMessage(
+      id: 'msg_1',
+      conversationId: 'conv_1',
+      senderUserId: 'alice_user',
+      senderDeviceId: 'alice_device',
+      ciphertext: encrypted.ciphertext,
+      nonce: encrypted.nonce,
+      headerJson: encrypted.headerJson,
+      createdAt: DateTime.fromMillisecondsSinceEpoch(1),
+    );
+    final bobCrypto = MessageCryptoService(identityKeyManager: bobManager);
+
+    final wrongConversation = await bobCrypto.decryptMessage(
+      message: CiphertextMessage(
+        id: baseMessage.id,
+        conversationId: 'conv_tampered',
+        senderUserId: baseMessage.senderUserId,
+        senderDeviceId: baseMessage.senderDeviceId,
+        ciphertext: baseMessage.ciphertext,
+        nonce: baseMessage.nonce,
+        headerJson: baseMessage.headerJson,
+        createdAt: baseMessage.createdAt,
+        keyVersion: baseMessage.keyVersion,
+        deletedAt: baseMessage.deletedAt,
+      ),
+      currentUserId: 'bob_user',
+    );
+    final wrongSender = await bobCrypto.decryptMessage(
+      message: CiphertextMessage(
+        id: baseMessage.id,
+        conversationId: baseMessage.conversationId,
+        senderUserId: 'mallory_user',
+        senderDeviceId: baseMessage.senderDeviceId,
+        ciphertext: baseMessage.ciphertext,
+        nonce: baseMessage.nonce,
+        headerJson: baseMessage.headerJson,
+        createdAt: baseMessage.createdAt,
+        keyVersion: baseMessage.keyVersion,
+        deletedAt: baseMessage.deletedAt,
+      ),
+      currentUserId: 'bob_user',
+    );
+    final wrongDevice = await bobCrypto.decryptMessage(
+      message: CiphertextMessage(
+        id: baseMessage.id,
+        conversationId: baseMessage.conversationId,
+        senderUserId: baseMessage.senderUserId,
+        senderDeviceId: 'mallory_device',
+        ciphertext: baseMessage.ciphertext,
+        nonce: baseMessage.nonce,
+        headerJson: baseMessage.headerJson,
+        createdAt: baseMessage.createdAt,
+        keyVersion: baseMessage.keyVersion,
+        deletedAt: baseMessage.deletedAt,
+      ),
+      currentUserId: 'bob_user',
+    );
+    final wrongNonce = await bobCrypto.decryptMessage(
+      message: CiphertextMessage(
+        id: baseMessage.id,
+        conversationId: baseMessage.conversationId,
+        senderUserId: baseMessage.senderUserId,
+        senderDeviceId: baseMessage.senderDeviceId,
+        ciphertext: baseMessage.ciphertext,
+        nonce: 'tampered_nonce',
+        headerJson: baseMessage.headerJson,
+        createdAt: baseMessage.createdAt,
+        keyVersion: baseMessage.keyVersion,
+        deletedAt: baseMessage.deletedAt,
+      ),
+      currentUserId: 'bob_user',
+    );
+
+    expect(wrongConversation.failed, isTrue);
+    expect(wrongSender.failed, isTrue);
+    expect(wrongDevice.failed, isTrue);
+    expect(wrongNonce.failed, isTrue);
+  });
+
+  test('group message decrypt fails when message keyVersion mismatches header',
+      () async {
+    final manager = IdentityKeyManager(store: FakeIdentityKeyStore());
+    await manager.generateAndStore();
+    await manager.markUploaded('alice_device');
+    final store = InMemoryGroupKeyStore();
+    final crypto = MessageCryptoService(
+      identityKeyManager: manager,
+      groupKeyStore: store,
+    );
+    await store.write(
+      GroupKeyRecord(
+        conversationId: 'conv_group',
+        keyVersion: 2,
+        keyBytes: base64Url.encode(List<int>.filled(32, 7)).replaceAll('=', ''),
+        createdAt: 1,
+      ),
+    );
+
+    final encrypted = await crypto.encryptGroupMessage(
+      plaintext: 'group payload',
+      conversationId: 'conv_group',
+      senderUserId: 'alice_user',
+      senderDeviceId: 'alice_device',
+      keyVersion: 2,
+    );
+    final decrypted = await crypto.decryptMessage(
+      message: CiphertextMessage(
+        id: 'msg_1',
+        conversationId: 'conv_group',
+        senderUserId: 'alice_user',
+        senderDeviceId: 'alice_device',
+        ciphertext: encrypted.ciphertext,
+        nonce: encrypted.nonce,
+        headerJson: encrypted.headerJson,
+        keyVersion: 1,
+        createdAt: DateTime.fromMillisecondsSinceEpoch(1),
+      ),
+      currentUserId: 'alice_user',
+    );
+
+    expect(decrypted.failed, isTrue);
   });
 }

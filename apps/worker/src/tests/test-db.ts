@@ -171,12 +171,16 @@ class TestStatement {
     if (sql.includes("SELECT conversations.*")) {
       const conversationId = asString(this.values[0]);
       const userId = asString(this.values[1]);
-      const member = this.db.conversationMembers.find(
-        (item) =>
-          item.conversation_id === conversationId &&
-          item.user_id === userId &&
-          item.removed_at === null
-      );
+      const allowsRetainedHistory = sql.includes("retain_history = 1");
+      const member = this.db.conversationMembers.find((item) => {
+        if (item.conversation_id !== conversationId || item.user_id !== userId) {
+          return false;
+        }
+        if (item.removed_at === null) {
+          return true;
+        }
+        return allowsRetainedHistory && item.retain_history === 1;
+      });
       if (!member) {
         return null;
       }
@@ -361,7 +365,9 @@ class TestStatement {
               message.conversation_id === conversationId &&
               message.deleted_at === null &&
               membership !== undefined &&
-              message.created_at >= membership.created_at
+              message.created_at >= membership.created_at &&
+              (membership.removed_at === null ||
+                (membership.retain_history === 1 && message.created_at <= membership.removed_at))
           )
           .sort((a, b) => a.created_at - b.created_at)
           .slice(0, limit) as T[]
@@ -465,7 +471,9 @@ class TestStatement {
             (event) =>
               event.conversation_id === conversationId &&
               membership !== undefined &&
-              event.created_at >= membership.created_at
+              event.created_at >= membership.created_at &&
+              (membership.removed_at === null ||
+                (membership.retain_history === 1 && event.created_at <= membership.removed_at))
           )
           .sort((a, b) => a.created_at - b.created_at)
           .slice(0, limit) as T[]
@@ -779,8 +787,9 @@ class TestStatement {
 
     if (sql.includes("UPDATE conversation_members") && sql.includes("SET removed_at")) {
       const removedAt = asNumber(this.values[0]);
-      const conversationId = asString(this.values[1]);
-      const userId = asString(this.values[2]);
+      const hasRetainHistory = sql.includes("retain_history");
+      const conversationId = asString(this.values[hasRetainHistory ? 2 : 1]);
+      const userId = asString(this.values[hasRetainHistory ? 3 : 2]);
       const member = this.db.conversationMembers.find(
         (item) =>
           item.conversation_id === conversationId &&
@@ -789,6 +798,9 @@ class TestStatement {
       );
       if (member) {
         member.removed_at = removedAt;
+        if (hasRetainHistory) {
+          member.retain_history = asNumber(this.values[1]);
+        }
       }
     }
 

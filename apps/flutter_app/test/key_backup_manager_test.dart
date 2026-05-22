@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter_app/security/identity_key_manager.dart';
 import 'package:flutter_app/security/key_backup_manager.dart';
@@ -233,6 +235,68 @@ void main() {
         password: 'backup-password-123',
       ),
       throwsA(isA<KeyBackupOverwriteRequiredException>()),
+    );
+  });
+
+  test('key backup import fails when private/public key pair mismatches',
+      () async {
+    final sourceManager = IdentityKeyManager(store: FakeIdentityKeyStore());
+    await sourceManager.generateAndStore();
+    final material = (await sourceManager.readMaterial())!;
+    final exported = await backupManager(sourceManager).exportEncryptedBackup(
+      'backup-password-123',
+    );
+    final backupJson = jsonDecode(exported.jsonText) as Map<String, dynamic>;
+    final salt = base64Url.decode(base64Url.normalize(
+      (backupJson['kdf'] as Map<String, dynamic>)['salt'].toString(),
+    ));
+    final nonce = base64Url.decode(base64Url.normalize(
+      (backupJson['cipher'] as Map<String, dynamic>)['nonce'].toString(),
+    ));
+
+    final pbkdf2 = Pbkdf2(
+      macAlgorithm: Hmac.sha256(),
+      iterations: 2,
+      bits: 256,
+    );
+    final key = await pbkdf2.deriveKeyFromPassword(
+      password: 'backup-password-123',
+      nonce: salt,
+    );
+    final payload = {
+      'activeKeyId': material.record.keyId,
+      'keys': [
+        {
+          'keyId': material.record.keyId,
+          'ed25519PrivateKey': material.ed25519PrivateKey,
+          'ed25519PublicKey': material.record.identityPublicKey,
+          'x25519PrivateKey': material.x25519PrivateKey,
+          'x25519PublicKey': 'x25519:tampered-public-key',
+          'publicFingerprint': material.record.fingerprint,
+          'createdAt': material.record.createdAt,
+        }
+      ],
+    };
+    final secretBox = await AesGcm.with256bits().encrypt(
+      utf8.encode(jsonEncode(payload)),
+      secretKey: key,
+      nonce: nonce,
+      aad: utf8.encode('key-backup-v1|e2ee-chat'),
+    );
+    key.destroy();
+    final tamperedCiphertext = base64Url
+        .encode([...secretBox.cipherText, ...secretBox.mac.bytes])
+        .replaceAll('=', '');
+    final tamperedBackup = Map<String, dynamic>.from(backupJson)
+      ..['ciphertext'] = tamperedCiphertext;
+
+    expect(
+      () => backupManager(IdentityKeyManager(store: FakeIdentityKeyStore()))
+          .importEncryptedBackup(
+        backupJson: jsonEncode(tamperedBackup),
+        password: 'backup-password-123',
+      ),
+      throwsA(isA<KeyBackupFormatException>()),
     );
   });
 }
