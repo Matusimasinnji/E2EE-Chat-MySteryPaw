@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -12,6 +11,7 @@ import '../../../config/api_base_url_controller.dart';
 import '../../../config/api_settings_dialog.dart';
 import '../../../core/auth/session_controller.dart';
 import '../../../core/network/dio_factory.dart';
+import '../../../core/platform/platform_info.dart';
 import '../../../core/sync/message_sync_controller.dart';
 import '../../auth/data/auth_repository.dart';
 import '../../conversations/data/conversation_cache_repository.dart';
@@ -194,8 +194,8 @@ class MyPage extends ConsumerWidget {
               ),
             ],
           ),
-        ) ??
-        false;
+        );
+    if (deleteLocal == null) return;
     try {
       await ref.read(authRepositoryProvider).logout();
     } finally {
@@ -249,7 +249,7 @@ class MyPage extends ConsumerWidget {
   }
 
   void _installApk(String apkPath) {
-    if (!Platform.isAndroid) return;
+    if (!PlatformInfo.isAndroid) return;
     try {
       UpdateService().installApk(apkPath);
     } catch (e) {
@@ -497,7 +497,7 @@ class MyPage extends ConsumerWidget {
                   }
                 },
               ),
-              if (Platform.isAndroid)
+              if (PlatformInfo.isAndroid)
                 ListTile(
                   leading: const Icon(Icons.system_update),
                   title: const Text('检查更新'),

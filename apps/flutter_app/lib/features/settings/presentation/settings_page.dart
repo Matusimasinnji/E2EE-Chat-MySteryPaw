@@ -101,10 +101,9 @@ class SettingsPage extends ConsumerWidget {
               ),
             ],
           ),
-        ) ??
-        false;
+        );
 
-    if (shouldDownload && context.mounted) {
+    if (shouldDownload == true && context.mounted) {
       await _downloadUpdateApk(
         context,
         ref,
@@ -257,8 +256,10 @@ class SettingsPage extends ConsumerWidget {
               ),
             ],
           ),
-        ) ??
-        false;
+        );
+    if (deleteLocal == null) {
+      return;
+    }
     try {
       await ref.read(authRepositoryProvider).logout();
     } finally {

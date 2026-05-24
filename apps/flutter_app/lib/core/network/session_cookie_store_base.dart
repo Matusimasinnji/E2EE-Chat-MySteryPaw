@@ -5,6 +5,8 @@ const sessionCookieName = 'e2ee_session';
 abstract class SessionCookieStore {
   void addInterceptors(Dio dio);
 
+  Future<String?> readSessionToken();
+
   Future<void> clear();
 
   String get storageDescription;
@@ -15,6 +17,9 @@ class NoopSessionCookieStore implements SessionCookieStore {
 
   @override
   void addInterceptors(Dio dio) {}
+
+  @override
+  Future<String?> readSessionToken() async => null;
 
   @override
   Future<void> clear() async {}

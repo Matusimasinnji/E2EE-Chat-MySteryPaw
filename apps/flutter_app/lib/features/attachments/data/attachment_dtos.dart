@@ -3,6 +3,7 @@ import 'dart:convert';
 enum AttachmentKind {
   file('file'),
   image('image'),
+  video('video'),
   sticker('sticker');
 
   const AttachmentKind(this.value);

@@ -2,16 +2,19 @@ import 'package:flutter/material.dart';
 // google_fonts removed for compatibility with current build environment.
 
 ThemeData buildAppTheme({Brightness brightness = Brightness.light}) {
-  // Design tokens derived from provided HTML CSS variables
+  final isDark = brightness == Brightness.dark;
   const primary = Color(0xFF545F72);
-  const primaryContainer = Color(0xFFD8E3FA);
-  const onPrimary = Color(0xFFF6F7FF);
-  const surface = Color(0xFFF5FAFF);
-  const surfaceLow = Color(0xFFECF5FC);
-  const surfaceCard = Color(0xFFFFFFFF);
-  const onSurface = Color(0xFF23353F);
-  // keep tokens minimal to avoid unused warnings
-  const secondary = Color(0xFF516075);
+  final primaryContainer =
+      isDark ? const Color(0xFF334155) : const Color(0xFFD8E3FA);
+  final onPrimary = isDark ? const Color(0xFFE6EDF7) : const Color(0xFFF6F7FF);
+  final surface = isDark ? const Color(0xFF0F1720) : const Color(0xFFF5FAFF);
+  final surfaceLow =
+      isDark ? const Color(0xFF1A2632) : const Color(0xFFECF5FC);
+  final surfaceCard =
+      isDark ? const Color(0xFF17212B) : const Color(0xFFFFFFFF);
+  final onSurface =
+      isDark ? const Color(0xFFE6EDF5) : const Color(0xFF23353F);
+  final secondary = isDark ? const Color(0xFF9DB1C8) : const Color(0xFF516075);
   const error = Color(0xFFBA1A1A);
 
   final colorScheme =
@@ -26,7 +29,8 @@ ThemeData buildAppTheme({Brightness brightness = Brightness.light}) {
     primaryContainer: primaryContainer,
   );
 
-  final baseTextTheme = (brightness == Brightness.dark ? ThemeData.dark() : ThemeData.light()).textTheme;
+  final baseTextTheme =
+      (isDark ? ThemeData.dark() : ThemeData.light()).textTheme;
   final textTheme = baseTextTheme.apply(
     bodyColor: onSurface,
     displayColor: onSurface,
@@ -48,7 +52,11 @@ ThemeData buildAppTheme({Brightness brightness = Brightness.light}) {
       elevation: 0,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
-        side: const BorderSide(color: Color.fromRGBO(162, 180, 193, 0.18)),
+        side: BorderSide(
+          color: isDark
+              ? const Color.fromRGBO(130, 151, 168, 0.28)
+              : const Color.fromRGBO(162, 180, 193, 0.18),
+        ),
       ),
       margin: EdgeInsets.zero,
     ),
@@ -75,7 +83,11 @@ ThemeData buildAppTheme({Brightness brightness = Brightness.light}) {
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
         foregroundColor: secondary,
-        side: const BorderSide(color: Color.fromRGBO(162, 180, 193, 0.8)),
+        side: BorderSide(
+          color: isDark
+              ? const Color.fromRGBO(130, 151, 168, 0.8)
+              : const Color.fromRGBO(162, 180, 193, 0.8),
+        ),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
         padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
         textStyle:
@@ -94,12 +106,18 @@ ThemeData buildAppTheme({Brightness brightness = Brightness.light}) {
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(10),
-          borderSide:
-              const BorderSide(color: Color.fromRGBO(162, 180, 193, 0.6))),
+          borderSide: BorderSide(
+            color: isDark
+                ? const Color.fromRGBO(130, 151, 168, 0.6)
+                : const Color.fromRGBO(162, 180, 193, 0.6),
+          )),
       enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(10),
-          borderSide:
-              const BorderSide(color: Color.fromRGBO(162, 180, 193, 0.6))),
+          borderSide: BorderSide(
+            color: isDark
+                ? const Color.fromRGBO(130, 151, 168, 0.6)
+                : const Color.fromRGBO(162, 180, 193, 0.6),
+          )),
       focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(10),
           borderSide: BorderSide(color: primary, width: 1.5)),

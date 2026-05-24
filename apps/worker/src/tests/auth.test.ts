@@ -122,6 +122,49 @@ describe("auth routes", () => {
     expect(db.users[0]?.contact_code).toBe(body.data.user.contactCode);
   });
 
+  it("allows native clients without Origin to create a guest session in production", async () => {
+    const db = new TestD1Database();
+    const response = await createApp().request(
+      "/auth/guest",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ deviceName: "Guest phone" })
+      },
+      { ...createTestEnv(db), APP_ENV: "production" }
+    );
+
+    expect(response.status).toBe(201);
+    expect(response.headers.get("Set-Cookie")).toContain("e2ee_session=");
+  });
+
+  it("still rejects browser cross-site auth requests from disallowed origins", async () => {
+    const db = new TestD1Database();
+    const response = await createApp().request(
+      "/auth/guest",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Origin: "https://evil.example",
+          "Sec-Fetch-Site": "cross-site"
+        },
+        body: JSON.stringify({ deviceName: "Guest phone" })
+      },
+      { ...createTestEnv(db), APP_ENV: "production" }
+    );
+    const body = (await response.json()) as ApiBody;
+
+    expect(response.status).toBe(403);
+    expect(body).toMatchObject({
+      ok: false,
+      error: {
+        code: "CSRF_ORIGIN_DENIED",
+        message: "Request origin is not allowed."
+      }
+    });
+  });
+
   it("rejects protected routes without a session", async () => {
     const response = await createApp().request("/me", {}, createTestEnv(new TestD1Database()));
     const body = (await response.json()) as ApiBody;

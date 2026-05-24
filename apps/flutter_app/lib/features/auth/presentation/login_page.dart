@@ -8,6 +8,8 @@ import '../../../shared/widgets/primary_button.dart';
 import '../../../shared/widgets/page_header.dart';
 import '../../../shared/widgets/app_card.dart';
 import '../../../core/errors/app_error.dart';
+import '../../onboarding/data/onboarding_repository.dart';
+import '../../onboarding/presentation/onboarding_page.dart';
 import '../data/auth_dtos.dart';
 import '../data/auth_repository.dart';
 
@@ -63,12 +65,34 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   final _passwordController = TextEditingController();
   bool _loading = false;
   String? _error;
+  bool _onboardingChecked = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _showOnboardingIfNeeded();
+    });
+  }
 
   @override
   void dispose() {
     _emailController.dispose();
     _passwordController.dispose();
     super.dispose();
+  }
+
+  Future<void> _showOnboardingIfNeeded() async {
+    if (_onboardingChecked) {
+      return;
+    }
+    _onboardingChecked = true;
+    final seen =
+        await ref.read(onboardingRepositoryProvider).hasSeenOnboarding();
+    if (!mounted || seen) {
+      return;
+    }
+    await showOnboardingDrawerSheet(context);
   }
 
   Future<void> _login() async {

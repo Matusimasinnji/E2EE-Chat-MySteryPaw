@@ -30,6 +30,7 @@ dependencies:
   flutter_svg: ^1.1.6
   share_plus: ^11.0.0
   gal: ^2.3.2
+  video_player: ^2.11.1
   flutter_local_notifications: ^19.4.2
   url_launcher: ^6.2.0
   android_intent_plus: ^6.0.0

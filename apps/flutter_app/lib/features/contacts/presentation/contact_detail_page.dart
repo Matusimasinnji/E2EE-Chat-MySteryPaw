@@ -83,9 +83,9 @@ class ContactDetailPage extends ConsumerWidget {
         .createOneToOneConversation(
           UserSearchResult(
             id: contact.id,
-            email: contact.email,
+            email: contact.effectiveEmail ?? contact.email,
             displayName: contact.title,
-            contactCode: contact.contactCode,
+            contactCode: contact.effectiveContactCode,
             isGuest: contact.isGuest,
           ),
         );
@@ -102,12 +102,18 @@ class ContactDetailPage extends ConsumerWidget {
     BuildContext context,
     ContactEntry contact,
   ) {
-    final hasContactCode =
-        contact.contactCode != null && contact.contactCode!.isNotEmpty;
+    final kind = contact.qrContactKind;
+    final value = contact.qrContactValue;
+    if (kind == null || value == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('当前联系人暂无可分享的联络码或邮箱')),
+      );
+      return Future.value();
+    }
     final payload = {
       'kind': 'e2ee-contact-v1',
-      'type': hasContactCode ? 'contactCode' : 'email',
-      'value': hasContactCode ? contact.contactCode! : contact.email,
+      'type': kind,
+      'value': value,
     };
     return showDialog<void>(
       context: context,
@@ -124,7 +130,7 @@ class ContactDetailPage extends ConsumerWidget {
             ),
             const SizedBox(height: 12),
             SelectableText(
-              hasContactCode ? '联络码：${contact.contactCode}' : contact.email,
+              kind == 'contactCode' ? '联络码：$value' : value,
             ),
           ],
         ),
@@ -201,11 +207,20 @@ class ContactDetailPage extends ConsumerWidget {
                                   contact.title,
                                   style: Theme.of(context).textTheme.titleLarge,
                                 ),
-                                const SizedBox(height: 4),
-                                Text(contact.email),
-                                if (contact.contactCode != null) ...[
+                                if (contact.effectiveEmail != null) ...[
                                   const SizedBox(height: 4),
-                                  SelectableText('联络码：${contact.contactCode}'),
+                                  Text(contact.effectiveEmail!),
+                                ],
+                                if (contact.effectiveContactCode != null) ...[
+                                  const SizedBox(height: 4),
+                                  SelectableText(
+                                    '联络码：${contact.effectiveContactCode}',
+                                  ),
+                                ],
+                                if (contact.effectiveEmail == null &&
+                                    contact.effectiveContactCode == null) ...[
+                                  const SizedBox(height: 4),
+                                  const Text('已从聊天保存，暂无联络码'),
                                 ],
                                 if (contact.preferredContactValue != null &&
                                     contact.preferredContactValue!.isNotEmpty) ...[

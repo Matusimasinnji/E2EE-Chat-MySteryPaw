@@ -8,10 +8,12 @@ import android.net.Uri
 import androidx.core.content.FileProvider
 import android.os.Build
 import android.provider.Settings
+import android.view.WindowManager
 import java.io.File
 
 class MainActivity : FlutterActivity() {
 	private val CHANNEL = "e2ee/update"
+	private val PRIVACY_CHANNEL = "e2ee/privacy"
 
 	override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
 		super.configureFlutterEngine(flutterEngine)
@@ -29,6 +31,25 @@ class MainActivity : FlutterActivity() {
 						result.success(true)
 					} catch (e: Exception) {
 						result.error("install_error", e.message, null)
+					}
+				}
+				else -> result.notImplemented()
+			}
+		}
+
+		MethodChannel(flutterEngine.dartExecutor.binaryMessenger, PRIVACY_CHANNEL).setMethodCallHandler { call, result ->
+			when (call.method) {
+				"setSecureScreen" -> {
+					val enabled = call.argument<Boolean>("enabled") ?: false
+					try {
+						if (enabled) {
+							window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+						} else {
+							window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+						}
+						result.success(true)
+					} catch (e: Exception) {
+						result.error("privacy_error", e.message, null)
 					}
 				}
 				else -> result.notImplemented()

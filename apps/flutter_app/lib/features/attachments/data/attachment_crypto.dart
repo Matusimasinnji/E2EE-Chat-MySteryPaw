@@ -43,24 +43,51 @@ final _attachmentCipher = Chacha20.poly1305Aead();
 final _secureRandom = Random.secure();
 
 int calculatePaddedSize(int originalSize) {
+  if (originalSize < 0) {
+    throw StateError('Invalid original attachment size.');
+  }
+  const kb = 1024;
+  const mb = 1024 * 1024;
+  const maxOriginalSize = 100 * mb;
   const buckets = <int>[
-    64 * 1024,
-    128 * 1024,
-    256 * 1024,
-    512 * 1024,
-    1024 * 1024,
-    2 * 1024 * 1024,
-    4 * 1024 * 1024,
+    32 * kb,
+    64 * kb,
+    96 * kb,
+    128 * kb,
+    192 * kb,
+    256 * kb,
+    384 * kb,
+    512 * kb,
+    768 * kb,
+    1 * mb,
+    1536 * kb,
+    2 * mb,
+    3 * mb,
+    4 * mb,
+    6 * mb,
+    8 * mb,
+    10 * mb,
+    12 * mb,
+    16 * mb,
+    20 * mb,
   ];
   for (final bucket in buckets) {
     if (originalSize <= bucket) return bucket;
   }
-  if (originalSize > 100 * 1024 * 1024) {
-    return 100 * 1024 * 1024;
+  if (originalSize > maxOriginalSize) {
+    throw StateError('Attachment exceeds maximum size.');
   }
-  const oneMb = 1024 * 1024;
-  return ((originalSize + oneMb - 1) ~/ oneMb) * oneMb;
+  if (originalSize <= 50 * mb) {
+    return _roundUp(originalSize, mb);
+  }
+  if (originalSize <= 80 * mb) {
+    return _roundUp(originalSize, 2 * mb);
+  }
+  return min(_roundUp(originalSize, 5 * mb), maxOriginalSize);
 }
+
+int _roundUp(int value, int quantum) =>
+    ((value + quantum - 1) ~/ quantum) * quantum;
 
 Uint8List addRandomPadding(Uint8List bytes, int paddedSize) {
   if (paddedSize < bytes.length) {

@@ -877,12 +877,20 @@ class TestStatement {
       }
     }
 
-    if (sql.includes("UPDATE device_keys SET is_active = 1")) {
-      const keyId = asString(this.values[0]);
-      const deviceId = asString(this.values[1]);
-      const userId = asString(this.values[2]);
-      const identityPublicKey = asString(this.values[3]);
-      const encryptionPublicKey = asString(this.values[4]);
+    if (
+      sql.includes("UPDATE device_keys") &&
+      (sql.includes("SET is_active = 1") || sql.includes("SET public_fingerprint"))
+    ) {
+      const hasSignatureRefresh = sql.includes("key_signature");
+      const offset = hasSignatureRefresh ? 3 : 0;
+      const publicFingerprint = hasSignatureRefresh ? asString(this.values[0]) : null;
+      const keySignature = hasSignatureRefresh ? asNullableString(this.values[1]) : null;
+      const createdAt = hasSignatureRefresh ? asNumber(this.values[2]) : null;
+      const keyId = asString(this.values[offset]);
+      const deviceId = asString(this.values[offset + 1]);
+      const userId = asString(this.values[offset + 2]);
+      const identityPublicKey = asString(this.values[offset + 3]);
+      const encryptionPublicKey = asString(this.values[offset + 4]);
       const deviceKey = this.db.deviceKeys.find(
         (item) =>
           item.id === keyId &&
@@ -892,6 +900,11 @@ class TestStatement {
           item.encryption_public_key === encryptionPublicKey
       );
       if (deviceKey) {
+        if (hasSignatureRefresh) {
+          deviceKey.public_fingerprint = publicFingerprint ?? deviceKey.public_fingerprint;
+          deviceKey.key_signature = keySignature;
+          deviceKey.created_at = createdAt ?? deviceKey.created_at;
+        }
         deviceKey.is_active = 1;
         deviceKey.revoked_at = null;
       }

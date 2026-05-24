@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -13,6 +15,9 @@ import '../../attachments/data/sticker_repository.dart';
 import '../../../core/auth/session_controller.dart';
 import '../../../config/api_base_url_controller.dart';
 import '../../../core/errors/app_error.dart';
+import '../../../core/network/authenticated_web_socket.dart';
+import '../../../core/network/dio_factory.dart';
+import '../../../core/privacy/privacy_screen_controller.dart';
 import '../../../core/network/service_connectivity.dart';
 import '../../../core/sync/message_sync_controller.dart';
 import '../../../security/identity_key_manager.dart';
@@ -73,6 +78,10 @@ final messageCryptoServiceProvider = Provider<MessageCryptoService>((ref) {
     groupKeyStore: ref.watch(groupKeyStoreProvider),
   );
 });
+
+final Set<String> _groupEnvelopeCacheKeys = <String>{};
+final Map<String, Future<void>> _groupEnvelopeInFlight =
+    <String, Future<void>>{};
 
 bool canSendEncryptedMessage({
   required String? currentUserId,
@@ -137,6 +146,11 @@ class _ConversationDetailPageState
   List<CiphertextMessage> _accumulatedMessages = [];
   bool _hasMoreOlder = true;
   bool _isLoadingHistory = false;
+  bool _privacyOverlayVisible = false;
+  bool? _lastSecureScreenPreference;
+  bool? _lastPrivacyBlurPreference;
+  bool _syncingPrivacyControls = false;
+  bool _initialGroupKeyWarmupDone = false;
   static const double _chatSettingsSheetMaxHeightFactor = 0.92; // 聊天设置抽屉高度占比，可单独在此调整
 
   @override
@@ -152,6 +166,7 @@ class _ConversationDetailPageState
             .read(conversationLocalSettingsProvider)
             .markReadNow(userId, widget.conversationId),
       );
+      unawaited(_syncPrivacyControls(userId));
     }
   }
 
@@ -173,12 +188,17 @@ class _ConversationDetailPageState
     WidgetsBinding.instance.removeObserver(this);
     unawaited(_roomSocketSub?.cancel());
     unawaited(_roomSocket?.sink.close());
+    unawaited(PrivacyScreenController.setSecureScreen(false));
     _messageController.dispose();
     _scrollController.dispose();
     super.dispose();
   }
 
   void _connectRoomWebSocket() {
+    unawaited(_connectRoomWebSocketAuthenticated());
+  }
+
+  Future<void> _connectRoomWebSocketAuthenticated() async {
     final apiBase = ref.read(apiBaseUrlControllerProvider);
     final baseUri = Uri.parse(apiBase);
     final wsScheme = baseUri.scheme == 'https' ? 'wss' : 'ws';
@@ -192,7 +212,13 @@ class _ConversationDetailPageState
       if (mounted) {
         setState(() => _wsStatus = _wsReconnectAttempt > 0 ? 'reconnecting' : 'connecting');
       }
-      final channel = WebSocketChannel.connect(wsUri);
+      final sessionToken =
+          await ref.read(sessionCookieStoreProvider).readSessionToken();
+      if (!mounted) return;
+      final channel = connectAuthenticatedWebSocket(
+        uri: wsUri,
+        sessionToken: sessionToken,
+      );
       _roomSocket = channel;
       _wsReconnectScheduled = false;
       _roomSocketSub = channel.stream.listen((event) {
@@ -209,7 +235,7 @@ class _ConversationDetailPageState
           _wsReconnectAttempt = 0;
           return;
         }
-        _debouncedInvalidateMessages();
+        _handleRoomSocketEvent(event);
       }, onError: (_) {
         ref.read(messageSyncControllerProvider.notifier).reportWebSocketHealth(
               connected: false,
@@ -256,6 +282,43 @@ class _ConversationDetailPageState
     });
   }
 
+  void _handleRoomSocketEvent(dynamic event) {
+    if (event is! String) {
+      _debouncedInvalidateMessages();
+      return;
+    }
+    Map<String, dynamic>? payload;
+    try {
+      final decoded = jsonDecode(event);
+      if (decoded is Map<String, dynamic>) {
+        payload = decoded;
+      } else if (decoded is Map) {
+        payload = decoded.map(
+          (key, value) => MapEntry(key.toString(), value),
+        );
+      }
+    } catch (_) {}
+    final type = payload?['type']?.toString();
+    switch (type) {
+      case 'message_created':
+        _debouncedInvalidateMessages();
+        return;
+      case 'key_rotated':
+      case 'member_added':
+      case 'device_added':
+        ref.invalidate(conversationEventsProvider(widget.conversationId));
+        ref.invalidate(memberKeysProvider(widget.conversationId));
+        ref.invalidate(conversationDetailProvider(widget.conversationId));
+        unawaited(_refreshGroupKeysFromState(
+          silent: true,
+          force: true,
+        ));
+        return;
+      default:
+        ref.invalidate(conversationEventsProvider(widget.conversationId));
+    }
+  }
+
   void _scheduleReconnect() {
     if (_wsReconnectScheduled) return;
     _wsReconnectScheduled = true;
@@ -283,9 +346,100 @@ class _ConversationDetailPageState
     });
   }
 
+  String _groupEnvelopeCacheKey({
+    required String conversationId,
+    required String recipientDeviceId,
+  }) {
+    return '$conversationId::$recipientDeviceId';
+  }
+
+  Future<void> _refreshGroupKeysFromState({
+    bool silent = false,
+    bool force = false,
+  }) async {
+    final conversation =
+        ref.read(conversationDetailProvider(widget.conversationId)).valueOrNull;
+    final senderDeviceId =
+        ref.read(identityKeyRecordProvider).valueOrNull?.serverDeviceId;
+    if (conversation == null ||
+        conversation.kind != 'group' ||
+        senderDeviceId == null ||
+        senderDeviceId.isEmpty) {
+      return;
+    }
+    await _refreshGroupKeys(
+      conversation: conversation,
+      senderDeviceId: senderDeviceId,
+      silent: silent,
+      force: force,
+    );
+  }
+
+  Future<void> _ensureGroupKeyEnvelopes({
+    required String conversationId,
+    required String recipientDeviceId,
+    int? expectedKeyVersion,
+    bool force = false,
+  }) async {
+    final cacheKey = _groupEnvelopeCacheKey(
+      conversationId: conversationId,
+      recipientDeviceId: recipientDeviceId,
+    );
+    if (!force) {
+      if (_groupEnvelopeCacheKeys.contains(cacheKey)) return;
+      if (expectedKeyVersion != null) {
+        final hasKey = await ref.read(messageCryptoServiceProvider).hasGroupKey(
+              conversationId: conversationId,
+              keyVersion: expectedKeyVersion,
+            );
+        if (hasKey) {
+          _groupEnvelopeCacheKeys.add(cacheKey);
+          return;
+        }
+      }
+    }
+    final inFlight = _groupEnvelopeInFlight[cacheKey];
+    if (inFlight != null) {
+      await inFlight;
+      return;
+    }
+    final future = () async {
+      final envelopes =
+          await ref.read(conversationRepositoryProvider).listGroupKeyEnvelopes(
+                conversationId: conversationId,
+                recipientDeviceId: recipientDeviceId,
+              );
+      await ref
+          .read(messageCryptoServiceProvider)
+          .importGroupKeyEnvelopes(envelopes: envelopes);
+      _groupEnvelopeCacheKeys.add(cacheKey);
+    }();
+    _groupEnvelopeInFlight[cacheKey] = future;
+    try {
+      await future;
+    } finally {
+      _groupEnvelopeInFlight.remove(cacheKey);
+    }
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      if (_lastPrivacyBlurPreference != false && mounted) {
+        setState(() => _privacyOverlayVisible = true);
+      }
+      return;
+    }
     if (state != AppLifecycleState.resumed) return;
+    if (_privacyOverlayVisible && mounted) {
+      setState(() => _privacyOverlayVisible = false);
+    }
+    final userId = ref.read(sessionControllerProvider).user?.id;
+    if (userId != null) {
+      unawaited(_syncPrivacyControls(userId));
+    }
     if (_roomSocket == null || _wsStatus == 'disconnected') {
       _scheduleReconnect();
       return;
@@ -298,6 +452,29 @@ class _ConversationDetailPageState
       });
     } catch (_) {
       _scheduleReconnect();
+    }
+  }
+
+  Future<void> _syncPrivacyControls(String userId) async {
+    if (_syncingPrivacyControls) return;
+    _syncingPrivacyControls = true;
+    try {
+      final settings = ref.read(conversationLocalSettingsProvider);
+      final secureScreen =
+          await settings.secureScreenEnabled(userId, widget.conversationId);
+      final privacyBlur =
+          await settings.privacyBlurEnabled(userId, widget.conversationId);
+      if (!mounted) return;
+      _lastPrivacyBlurPreference = privacyBlur;
+      if (!privacyBlur && _privacyOverlayVisible) {
+        setState(() => _privacyOverlayVisible = false);
+      }
+      if (_lastSecureScreenPreference != secureScreen) {
+        _lastSecureScreenPreference = secureScreen;
+        await PrivacyScreenController.setSecureScreen(secureScreen);
+      }
+    } finally {
+      _syncingPrivacyControls = false;
     }
   }
 
@@ -637,12 +814,12 @@ class _ConversationDetailPageState
     _scrollToLatest();
     try {
       final repository = ref.read(conversationRepositoryProvider);
-      final crypto = ref.read(messageCryptoServiceProvider);
-      final envelopes = await repository.listGroupKeyEnvelopes(
+      await _ensureGroupKeyEnvelopes(
         conversationId: conversation.id,
         recipientDeviceId: senderDeviceId,
+        expectedKeyVersion: keyVersion,
       );
-      await crypto.importGroupKeyEnvelopes(envelopes: envelopes);
+      final crypto = ref.read(messageCryptoServiceProvider);
       final clientMessageId = 'client_${DateTime.now().microsecondsSinceEpoch}';
       final encryptedMessage = await crypto.encryptGroupMessage(
         plaintext: plaintext,
@@ -734,12 +911,12 @@ class _ConversationDetailPageState
     });
     try {
       final repository = ref.read(conversationRepositoryProvider);
-      final crypto = ref.read(messageCryptoServiceProvider);
-      final envelopes = await repository.listGroupKeyEnvelopes(
+      await _ensureGroupKeyEnvelopes(
         conversationId: conversationId,
         recipientDeviceId: senderDeviceId,
+        expectedKeyVersion: keyVersion,
       );
-      await crypto.importGroupKeyEnvelopes(envelopes: envelopes);
+      final crypto = ref.read(messageCryptoServiceProvider);
       final clientMessageId = 'client_${DateTime.now().microsecondsSinceEpoch}';
       final encryptedMessage = await crypto.encryptGroupMessage(
         plaintext: plaintext,
@@ -965,12 +1142,12 @@ class _ConversationDetailPageState
         throw StateError('群组密钥不可用，无法发送附件消息');
       }
       final repository = ref.read(conversationRepositoryProvider);
-      final crypto = ref.read(messageCryptoServiceProvider);
-      final envelopes = await repository.listGroupKeyEnvelopes(
+      await _ensureGroupKeyEnvelopes(
         conversationId: group.id,
         recipientDeviceId: senderDeviceId,
+        expectedKeyVersion: keyVersion,
       );
-      await crypto.importGroupKeyEnvelopes(envelopes: envelopes);
+      final crypto = ref.read(messageCryptoServiceProvider);
       final encryptedMessage = await crypto.encryptGroupMessage(
         plaintext: plaintext,
         conversationId: group.id,
@@ -1032,6 +1209,22 @@ class _ConversationDetailPageState
               onTap: () {
                 Navigator.of(context).pop();
                 unawaited(_pickAndSendImage(
+                  senderUserId: senderUserId,
+                  senderDeviceId: senderDeviceId,
+                  conversation: conversation,
+                  isGroup: isGroup,
+                  isTemporary: isTemporary,
+                  recipientDevice: recipientDevice,
+                  recipientUserId: recipientUserId,
+                ));
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.videocam_outlined),
+              title: const Text('发送视频'),
+              onTap: () {
+                Navigator.of(context).pop();
+                unawaited(_pickAndSendVideo(
                   senderUserId: senderUserId,
                   senderDeviceId: senderDeviceId,
                   conversation: conversation,
@@ -1153,6 +1346,40 @@ class _ConversationDetailPageState
     );
   }
 
+  Future<void> _pickAndSendVideo({
+    required String senderUserId,
+    required String senderDeviceId,
+    required ConversationSummary? conversation,
+    required bool isGroup,
+    required bool isTemporary,
+    DevicePublicKeys? recipientDevice,
+    String? recipientUserId,
+  }) async {
+    final picked = await ImagePicker().pickVideo(source: ImageSource.gallery);
+    if (picked == null) return;
+    final bytes = await picked.readAsBytes();
+    final confirmed = await _confirmAttachmentSend(
+      title: '发送视频',
+      name: picked.name,
+      byteSize: bytes.length,
+    );
+    if (!confirmed) return;
+    await _sendAttachment(
+      kind: AttachmentKind.video,
+      bytes: bytes,
+      mimeType: _mimeFromName(picked.name, fallback: 'video/mp4'),
+      fileName: picked.name,
+      pendingText: '视频发送中...',
+      senderUserId: senderUserId,
+      senderDeviceId: senderDeviceId,
+      conversation: conversation,
+      isGroup: isGroup,
+      isTemporary: isTemporary,
+      recipientDevice: recipientDevice,
+      recipientUserId: recipientUserId,
+    );
+  }
+
   Future<bool> _confirmAttachmentSend({
     required String title,
     required String name,
@@ -1160,7 +1387,7 @@ class _ConversationDetailPageState
   }) async {
     if (byteSize > 100 * 1024 * 1024) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('文件超过100MB，不可发送')),
+        const SnackBar(content: Text('附件超过 100 MB，当前无法发送')),
       );
       return false;
     }
@@ -1370,6 +1597,9 @@ class _ConversationDetailPageState
     if (lower.endsWith('.png')) return 'image/png';
     if (lower.endsWith('.webp')) return 'image/webp';
     if (lower.endsWith('.pdf')) return 'application/pdf';
+    if (lower.endsWith('.mp4')) return 'video/mp4';
+    if (lower.endsWith('.mov')) return 'video/quicktime';
+    if (lower.endsWith('.webm')) return 'video/webm';
     return fallback;
   }
 
@@ -1401,6 +1631,32 @@ class _ConversationDetailPageState
       }
     }
     return null;
+  }
+
+  List<ConversationMemberKeys> _mergeMemberProfilesAndKeys(
+    List<ConversationMemberKeys> keyedMembers,
+    List<ConversationMemberKeys> profileMembers,
+  ) {
+    final byUserId = <String, ConversationMemberKeys>{};
+    for (final member in profileMembers) {
+      byUserId[member.userId] = member;
+    }
+    for (final member in keyedMembers) {
+      final profile = byUserId[member.userId];
+      byUserId[member.userId] = ConversationMemberKeys(
+        userId: member.userId,
+        displayName: member.displayName.isNotEmpty
+            ? member.displayName
+            : (profile?.displayName ?? ''),
+        devices: member.devices,
+        role: member.role ?? profile?.role,
+        tempAlias: member.tempAlias ?? profile?.tempAlias,
+        joinedAt: member.joinedAt ?? profile?.joinedAt,
+        removedAt: member.removedAt ?? profile?.removedAt,
+        retainHistory: member.retainHistory || (profile?.retainHistory ?? false),
+      );
+    }
+    return byUserId.values.toList(growable: false);
   }
 
   Future<void> _editRemark({
@@ -1455,20 +1711,18 @@ class _ConversationDetailPageState
     required ConversationSummary conversation,
     required String senderDeviceId,
     bool silent = false,
+    bool force = false,
   }) async {
     try {
-      final repository = ref.read(conversationRepositoryProvider);
-      final crypto = ref.read(messageCryptoServiceProvider);
-      final envelopes = await repository.listGroupKeyEnvelopes(
+      await _ensureGroupKeyEnvelopes(
         conversationId: conversation.id,
         recipientDeviceId: senderDeviceId,
+        expectedKeyVersion: conversation.currentKeyVersion,
+        force: force,
       );
-      await crypto.importGroupKeyEnvelopes(envelopes: envelopes);
       if (!silent && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-              content:
-                  Text('Imported ${envelopes.length} group key envelope(s).')),
+          const SnackBar(content: Text('Group key envelopes refreshed.')),
         );
       }
       ref.invalidate(messagesProvider(widget.conversationId));
@@ -1491,9 +1745,47 @@ class _ConversationDetailPageState
     required Set<String> excludedUserIds,
   }) async {
     final repository = ref.read(conversationRepositoryProvider);
-    final members = await repository.listMemberKeys(conversation.id);
-    final activeMembers = members
-        .where((member) => !excludedUserIds.contains(member.userId))
+    final keyedMembers = await repository.listMemberKeys(conversation.id);
+    final memberProfiles = await repository.listConversationMembers(
+      conversation.id,
+    );
+    final keyedByUserId = {
+      for (final member in keyedMembers) member.userId: member,
+    };
+    final activeProfiles = memberProfiles
+        .where((member) =>
+            member.removedAt == null && !excludedUserIds.contains(member.userId))
+        .toList(growable: false);
+    final missingKeys = activeProfiles.where((profile) {
+      final keyed = keyedByUserId[profile.userId];
+      return keyed == null ||
+          keyed.devices.where((device) => device.isActive).isEmpty;
+    }).toList(growable: false);
+    if (missingKeys.isNotEmpty) {
+      final names = missingKeys
+          .map((member) =>
+              member.displayName.isEmpty ? member.userId : member.displayName)
+          .join('、');
+      throw StateError('以下成员暂无可验证设备密钥，无法更新群密钥：$names');
+    }
+    final activeMembers = activeProfiles
+        .map((profile) {
+          final keyed = keyedByUserId[profile.userId]!;
+          return ConversationMemberKeys(
+            userId: profile.userId,
+            displayName: profile.displayName.isNotEmpty
+                ? profile.displayName
+                : keyed.displayName,
+            devices: keyed.devices
+                .where((device) => device.isActive)
+                .toList(growable: false),
+            role: profile.role ?? keyed.role,
+            tempAlias: profile.tempAlias ?? keyed.tempAlias,
+            joinedAt: profile.joinedAt ?? keyed.joinedAt,
+            removedAt: profile.removedAt ?? keyed.removedAt,
+            retainHistory: profile.retainHistory || keyed.retainHistory,
+          );
+        })
         .toList(growable: false);
     final nextKeyVersion = (conversation.currentKeyVersion ?? 0) + 1;
     final crypto = ref.read(messageCryptoServiceProvider);
@@ -1502,6 +1794,20 @@ class _ConversationDetailPageState
       keyVersion: nextKeyVersion,
       senderUserId: currentUserId,
       members: activeMembers,
+    );
+  }
+
+  void _showGroupOperationError(AppError error) {
+    if (!mounted) return;
+    final message = switch (error.code) {
+      'INVALID_KEY_ENVELOPES' =>
+        '群成员设备密钥不完整或不可验证。请让相关成员先重新上传设备密钥，再重试。',
+      'STALE_KEY_VERSION' => '群密钥版本已变化，请刷新聊天后再重试。',
+      'VALIDATION_ERROR' => '请求内容不完整，请刷新聊天后再重试。',
+      _ => error.message,
+    };
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message)),
     );
   }
 
@@ -1532,10 +1838,7 @@ class _ConversationDetailPageState
         );
       }
     } on AppError catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(error.message)));
-      }
+      _showGroupOperationError(error);
     } on StateError catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context)
@@ -1616,10 +1919,7 @@ class _ConversationDetailPageState
       ref.invalidate(conversationMembersProvider(widget.conversationId));
       ref.invalidate(conversationDetailProvider(widget.conversationId));
     } on AppError catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(error.message)));
-      }
+      _showGroupOperationError(error);
     } on StateError catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context)
@@ -1648,10 +1948,7 @@ class _ConversationDetailPageState
       ref.invalidate(conversationMembersProvider(widget.conversationId));
       ref.invalidate(conversationEventsProvider(widget.conversationId));
     } on AppError catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(error.message)));
-      }
+      _showGroupOperationError(error);
     } on StateError catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context)
@@ -1682,10 +1979,7 @@ class _ConversationDetailPageState
           .dissolveConversation(conversation.id);
       if (mounted) context.go('/chats');
     } on AppError catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(error.message)));
-      }
+      _showGroupOperationError(error);
     }
   }
 
@@ -1737,10 +2031,7 @@ class _ConversationDetailPageState
     }
   }
 
-  Future<void> _showAddMemberSheet({
-    required ConversationSummary conversation,
-    required String currentUserId,
-  }) async {
+  Future<void> _showAddMemberSheet() async {
     final result = await showModalBottomSheet<UserSearchResult>(
       context: context,
       isScrollControlled: true,
@@ -1749,47 +2040,21 @@ class _ConversationDetailPageState
     );
     if (result == null || !mounted) return;
     await _addGroupMember(
-      conversation: conversation,
-      currentUserId: currentUserId,
       user: result,
     );
   }
 
   Future<void> _addGroupMember({
-    required ConversationSummary conversation,
-    required String currentUserId,
     required UserSearchResult user,
   }) async {
-    try {
-      final envelopes = await _buildGroupKeyEnvelopes(
-        conversation: conversation,
-        currentUserId: currentUserId,
-        excludedUserIds: const {},
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            '暂时不能直接添加 ${user.displayName}。后续会改为发送群聊邀请，受邀人同意后再进入群组。',
+          ),
+        ),
       );
-      await ref.read(conversationRepositoryProvider).addGroupMember(
-            conversationId: conversation.id,
-            memberUserId: user.id,
-            keyVersion: (conversation.currentKeyVersion ?? 0) + 1,
-            keyEnvelopes: envelopes,
-          );
-      ref.invalidate(memberKeysProvider(widget.conversationId));
-      ref.invalidate(conversationMembersProvider(widget.conversationId));
-      ref.invalidate(conversationDetailProvider(widget.conversationId));
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('已添加 ${user.displayName}')),
-        );
-      }
-    } on AppError catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(error.message)));
-      }
-    } on StateError catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(error.message)));
-      }
     }
   }
 
@@ -1880,6 +2145,10 @@ class _ConversationDetailPageState
         await settings.savePeerPlaintext(currentUserId, widget.conversationId);
     var autoDownloadBytes = await settings.autoDownloadBytesForConversation(
         currentUserId, widget.conversationId);
+    var secureScreen =
+        await settings.secureScreenEnabled(currentUserId, widget.conversationId);
+    var privacyBlur =
+        await settings.privacyBlurEnabled(currentUserId, widget.conversationId);
     if (!mounted) return;
     ConversationMemberKeys? peer;
     for (final member in members) {
@@ -2051,6 +2320,48 @@ class _ConversationDetailPageState
                     ));
                   },
                 ),
+                SwitchListTile(
+                  secondary: const Icon(Icons.no_photography_outlined),
+                  title: const Text('禁止截图和录屏预览'),
+                  subtitle: Text(
+                    !isGroup || isOwner
+                        ? 'Android 会阻止系统截图；其他平台会尽量保护后台预览'
+                        : '仅群主可以开启群聊截图保护',
+                  ),
+                  value: secureScreen,
+                  onChanged: (!isGroup || isOwner)
+                      ? (value) {
+                          setSheetState(() => secureScreen = value);
+                          unawaited(() async {
+                            await settings.setSecureScreenEnabled(
+                              currentUserId,
+                              widget.conversationId,
+                              value,
+                            );
+                            _lastSecureScreenPreference = null;
+                            await _syncPrivacyControls(currentUserId);
+                          }());
+                        }
+                      : null,
+                ),
+                SwitchListTile(
+                  secondary: const Icon(Icons.visibility_off_outlined),
+                  title: const Text('切到后台时隐藏聊天内容'),
+                  subtitle: const Text('进入多任务或切换应用时显示模糊保护层'),
+                  value: privacyBlur,
+                  onChanged: (value) {
+                    setSheetState(() => privacyBlur = value);
+                    unawaited(settings.setPrivacyBlurEnabled(
+                      currentUserId,
+                      widget.conversationId,
+                      value,
+                    ));
+                    _lastPrivacyBlurPreference = value;
+                    if (!value && mounted && _privacyOverlayVisible) {
+                      setState(() => _privacyOverlayVisible = false);
+                    }
+                  },
+                ),
                 if (isGroup && isOwner)
                   SwitchListTile(
                     secondary: const Icon(Icons.history_toggle_off_outlined),
@@ -2147,12 +2458,16 @@ class _ConversationDetailPageState
                               currentUserId,
                               ContactEntry(
                                 id: peerMember.userId,
-                                email: existing?.email ?? peerMember.userId,
+                                email: existing?.email ?? '',
                                 displayName: peerMember.displayName,
-                                contactCode: existing?.contactCode,
+                                contactCode: existing?.effectiveContactCode,
                                 isGuest: existing?.isGuest ?? false,
                                 remark: remark.isEmpty ? null : remark,
                                 conversationId: widget.conversationId,
+                                preferredContactKind:
+                                    existing?.preferredContactKind,
+                                preferredContactValue:
+                                    existing?.preferredContactValue,
                               ),
                             );
                         if (context.mounted) Navigator.of(context).pop();
@@ -2192,10 +2507,7 @@ class _ConversationDetailPageState
                     title: const Text('添加成员'),
                     onTap: () {
                       Navigator.of(context).pop();
-                      unawaited(_showAddMemberSheet(
-                        conversation: conversation,
-                        currentUserId: currentUserId,
-                      ));
+                      unawaited(_showAddMemberSheet());
                     },
                   ),
                 for (final member in members)
@@ -2218,15 +2530,8 @@ class _ConversationDetailPageState
                         overflow: TextOverflow.ellipsis,
                       ),
                       children: [
-                        if (member.userId != currentUserId &&
-                            !_accumulatedMessages
-                                .any((msg) => msg.senderUserId == member.userId))
-                          const ListTile(
-                            title: Text('开始交流后显示设备信息'),
-                          )
-                        else ...[
                         if (member.devices.isEmpty)
-                          const ListTile(title: Text('暂无设备密钥')),
+                          const ListTile(title: Text('暂无可验证设备密钥')),
                         for (final device in member.devices)
                           ListTile(
                             title: SelectableText('设备 ID：${device.deviceId}'),
@@ -2234,7 +2539,6 @@ class _ConversationDetailPageState
                               '指纹：${device.publicFingerprint}',
                             ),
                           ),
-                        ],
                         if (isGroup && conversation != null)
                           OverflowBar(
                             alignment: MainAxisAlignment.start,
@@ -2338,6 +2642,11 @@ class _ConversationDetailPageState
 
     final session = ref.watch(sessionControllerProvider);
     final currentUser = session.user;
+    if (currentUser != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_syncPrivacyControls(currentUser.id));
+      });
+    }
     final messages = ref.watch(messagesProvider(widget.conversationId));
     final conversation =
         ref.watch(conversationDetailProvider(widget.conversationId));
@@ -2388,10 +2697,8 @@ class _ConversationDetailPageState
           [];
       const triggerTypes = {
         'member_added',
-        'member_removed',
-        'member_left',
         'key_rotated',
-        'owner_transferred',
+        'device_added',
       };
       final hasTrigger = newEvents.any((e) => triggerTypes.contains(e.eventType));
       if (!hasTrigger) return;
@@ -2403,13 +2710,16 @@ class _ConversationDetailPageState
         conversation: conversation,
         senderDeviceId: sdId,
         silent: true,
+        force: true,
       ));
     });
 
     final localRecord = localKey.valueOrNull;
-    final members = memberKeys.valueOrNull ?? const <ConversationMemberKeys>[];
+    final keyedMembers =
+        memberKeys.valueOrNull ?? const <ConversationMemberKeys>[];
     final memberProfiles =
         memberProfilesValue.valueOrNull ?? const <ConversationMemberKeys>[];
+    final members = _mergeMemberProfilesAndKeys(keyedMembers, memberProfiles);
     final events = eventsValue.valueOrNull ?? const <ConversationEvent>[];
     final conversationValue = conversation.valueOrNull;
     final isGroup = conversationValue?.kind == 'group';
@@ -2431,6 +2741,21 @@ class _ConversationDetailPageState
     final recipientUserId =
         currentUser == null ? null : _recipientUserId(members, currentUser.id);
     final senderDeviceId = localRecord?.serverDeviceId;
+    if (isGroup &&
+        !_initialGroupKeyWarmupDone &&
+        conversationValue != null &&
+        senderDeviceId != null &&
+        senderDeviceId.isNotEmpty) {
+      _initialGroupKeyWarmupDone = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        unawaited(_ensureGroupKeyEnvelopes(
+          conversationId: conversationValue.id,
+          recipientDeviceId: senderDeviceId,
+          expectedKeyVersion: conversationValue.currentKeyVersion,
+        ));
+      });
+    }
     final hasLocalDeviceKeys = localRecord != null &&
         senderDeviceId != null &&
         senderDeviceId.isNotEmpty;
@@ -2563,8 +2888,10 @@ class _ConversationDetailPageState
           ),
         ],
       ),
-      body: Column(
+      body: Stack(
         children: [
+          Column(
+            children: [
           if (!hasLocalDeviceKeys) const _StatusBanner(text: '请先在密钥管理页生成设备密钥'),
           if (hasLocalDeviceKeys &&
               memberKeys.hasValue &&
@@ -2705,16 +3032,6 @@ class _ConversationDetailPageState
             ),
             ),
           ),
-          if (_wsStatus != 'connected')
-            _StatusBanner(
-              text: '实时连接状态：${switch (_wsStatus) {
-                'connecting' => '连接中',
-                'reconnecting' => '重连中',
-                'reconnected' => '已重连',
-                'disconnected' => '已断开',
-                _ => _wsStatus,
-              }}',
-            ),
           if (_replyDraft != null)
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
@@ -2827,7 +3144,43 @@ class _ConversationDetailPageState
               ),
             ),
           ),
+            ],
+          ),
+          if (_privacyOverlayVisible)
+            const Positioned.fill(child: _PrivacyBlurOverlay()),
         ],
+      ),
+    );
+  }
+}
+
+class _PrivacyBlurOverlay extends StatelessWidget {
+  const _PrivacyBlurOverlay();
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Material(
+      color: colorScheme.surface.withValues(alpha: 0.82),
+      child: BackdropFilter(
+        filter: ui.ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+        child: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.shield_outlined,
+                size: 42,
+                color: colorScheme.primary,
+              ),
+              const SizedBox(height: 12),
+              Text(
+                '聊天内容已隐藏',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -3174,6 +3527,72 @@ class _DecryptingMessageBubble extends ConsumerWidget {
     );
   }
 
+  String _groupEnvelopeCacheKey({
+    required String conversationId,
+    required String recipientDeviceId,
+  }) {
+    return '$conversationId::$recipientDeviceId';
+  }
+
+  int? _groupMessageKeyVersion(CiphertextMessage message) {
+    if (message.keyVersion != null) return message.keyVersion;
+    try {
+      final decoded = jsonDecode(message.headerJson);
+      if (decoded is Map) {
+        return int.tryParse(decoded['keyVersion']?.toString() ?? '');
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  Future<void> _ensureGroupKeyEnvelopes({
+    required WidgetRef ref,
+    required String conversationId,
+    required String recipientDeviceId,
+    int? expectedKeyVersion,
+    bool force = false,
+  }) async {
+    final cacheKey = _groupEnvelopeCacheKey(
+      conversationId: conversationId,
+      recipientDeviceId: recipientDeviceId,
+    );
+    if (!force) {
+      if (_groupEnvelopeCacheKeys.contains(cacheKey)) return;
+      if (expectedKeyVersion != null) {
+        final hasKey = await ref.read(messageCryptoServiceProvider).hasGroupKey(
+              conversationId: conversationId,
+              keyVersion: expectedKeyVersion,
+            );
+        if (hasKey) {
+          _groupEnvelopeCacheKeys.add(cacheKey);
+          return;
+        }
+      }
+    }
+    final inFlight = _groupEnvelopeInFlight[cacheKey];
+    if (inFlight != null) {
+      await inFlight;
+      return;
+    }
+    final future = () async {
+      final envelopes =
+          await ref.read(conversationRepositoryProvider).listGroupKeyEnvelopes(
+                conversationId: conversationId,
+                recipientDeviceId: recipientDeviceId,
+              );
+      await ref
+          .read(messageCryptoServiceProvider)
+          .importGroupKeyEnvelopes(envelopes: envelopes);
+      _groupEnvelopeCacheKeys.add(cacheKey);
+    }();
+    _groupEnvelopeInFlight[cacheKey] = future;
+    try {
+      await future;
+    } finally {
+      _groupEnvelopeInFlight.remove(cacheKey);
+    }
+  }
+
   Future<DecryptedMessage> _decryptOrReadCache(
     WidgetRef ref,
     String userId,
@@ -3195,18 +3614,43 @@ class _DecryptingMessageBubble extends ConsumerWidget {
 
     final crypto = ref.read(messageCryptoServiceProvider);
     final deviceId = senderDeviceId;
-    if (deviceId != null && deviceId.isNotEmpty) {
-      final envelopes =
-          await ref.read(conversationRepositoryProvider).listGroupKeyEnvelopes(
-                conversationId: conversationId,
-                recipientDeviceId: deviceId,
-              );
-      await crypto.importGroupKeyEnvelopes(envelopes: envelopes);
+    final requiredGroupKeyVersion = _groupMessageKeyVersion(message);
+    if (deviceId != null &&
+        deviceId.isNotEmpty &&
+        requiredGroupKeyVersion != null) {
+      await _ensureGroupKeyEnvelopes(
+        ref: ref,
+        conversationId: conversationId,
+        recipientDeviceId: deviceId,
+        expectedKeyVersion: requiredGroupKeyVersion,
+      );
     }
-    final decrypted = await crypto.decryptMessage(
+    var decrypted = await crypto.decryptMessage(
       message: message,
       currentUserId: userId,
     );
+    if (decrypted.failed &&
+        deviceId != null &&
+        deviceId.isNotEmpty &&
+        requiredGroupKeyVersion != null) {
+      final hasKey = await crypto.hasGroupKey(
+        conversationId: conversationId,
+        keyVersion: requiredGroupKeyVersion,
+      );
+      if (!hasKey) {
+        await _ensureGroupKeyEnvelopes(
+          ref: ref,
+          conversationId: conversationId,
+          recipientDeviceId: deviceId,
+          expectedKeyVersion: requiredGroupKeyVersion,
+          force: true,
+        );
+        decrypted = await crypto.decryptMessage(
+          message: message,
+          currentUserId: userId,
+        );
+      }
+    }
     if (!decrypted.failed && !decrypted.isPlaceholder) {
       final isMine = message.senderUserId == userId;
       final savePeerPlaintext =
@@ -3226,6 +3670,7 @@ class _DecryptingMessageBubble extends ConsumerWidget {
   String _attachmentPreview(AttachmentMessagePayload attachment) {
     return switch (attachment.type) {
       AttachmentKind.image => '[图片]',
+      AttachmentKind.video => '[视频]',
       AttachmentKind.sticker => '[表情]',
       AttachmentKind.file => attachment.fileName?.trim().isNotEmpty == true
           ? '[文件] ${attachment.fileName!.trim()}'

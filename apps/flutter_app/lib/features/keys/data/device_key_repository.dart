@@ -62,6 +62,31 @@ class DeviceKeyRepository {
   final IdentityKeyManager _identityKeyManager;
   final KeyBackupManager _keyBackupManager;
 
+  Map<String, dynamic> _buildUploadBody({
+    required IdentityKeyRecord record,
+    required String keySignature,
+    String? deviceId,
+  }) {
+    final createdAt = record.createdAt > 0
+        ? record.createdAt
+        : DateTime.now().millisecondsSinceEpoch;
+    final normalizedDeviceId = (deviceId ?? record.serverDeviceId)?.trim();
+    return {
+      'identityPublicKey': record.identityPublicKey.trim(),
+      'identityAlgorithm': 'Ed25519',
+      'encryptionPublicKey': record.encryptionPublicKey.trim(),
+      'encryptionAlgorithm': 'X25519',
+      'keyId': record.keyId.trim(),
+      if (normalizedDeviceId != null &&
+          normalizedDeviceId.isNotEmpty &&
+          normalizedDeviceId.length <= 128)
+        'deviceId': normalizedDeviceId,
+      'publicFingerprint': record.fingerprint.trim(),
+      if (keySignature.trim().isNotEmpty) 'keySignature': keySignature.trim(),
+      'createdAt': createdAt,
+    };
+  }
+
   Future<IdentityKeyRecord> generateLocalIdentityKey() {
     return _identityKeyManager.generateAndStore();
   }
@@ -77,24 +102,19 @@ class DeviceKeyRepository {
       throw const AppError('Generate local device keys first.');
     }
 
+    final deviceId = await _ensureServerDeviceId(record);
     final keySignature = await _identityKeyManager.signDeviceKeyUpload(
       material: material,
-      deviceId: record.serverDeviceId,
+      deviceId: deviceId,
+    );
+    final uploadBody = _buildUploadBody(
+      record: record,
+      keySignature: keySignature,
+      deviceId: deviceId,
     );
     final response = await _apiClient.postJson(
       '/me/device-keys',
-      body: {
-        'identityPublicKey': record.identityPublicKey,
-        'identityAlgorithm': 'Ed25519',
-        'encryptionPublicKey': record.encryptionPublicKey,
-        'encryptionAlgorithm': 'X25519',
-        'keyId': record.keyId,
-        if (record.serverDeviceId?.isNotEmpty == true)
-          'deviceId': record.serverDeviceId,
-        'publicFingerprint': record.fingerprint,
-        'keySignature': keySignature,
-        'createdAt': record.createdAt,
-      },
+      body: uploadBody,
     );
 
     if (!response.ok && record.serverDeviceId != null) {
@@ -103,39 +123,7 @@ class DeviceKeyRepository {
           errorMessage.contains('does not exist') ||
           errorMessage.contains('missing device')) {
         await _identityKeyManager.clearServerDeviceId();
-        final retryResponse = await _apiClient.postJson(
-          '/me/device-keys',
-          body: {
-            'identityPublicKey': record.identityPublicKey,
-            'identityAlgorithm': 'Ed25519',
-            'encryptionPublicKey': record.encryptionPublicKey,
-            'encryptionAlgorithm': 'X25519',
-            'keyId': record.keyId,
-            'publicFingerprint': record.fingerprint,
-            'keySignature': await _identityKeyManager.signDeviceKeyUpload(
-              material: material,
-              deviceId: null,
-            ),
-            'createdAt': record.createdAt,
-          },
-        );
-
-        if (!retryResponse.ok) {
-          throw retryResponse.error?.toAppError() ??
-              const AppError('Unable to upload device public key.');
-        }
-
-        final device = retryResponse.data?['device'];
-        if (device is! Map<String, dynamic>) {
-          throw const AppError('Invalid server response.');
-        }
-
-        final deviceId = device['id']?.toString();
-        if (deviceId == null || deviceId.isEmpty) {
-          throw const AppError('Server did not return device id.');
-        }
-
-        return _identityKeyManager.markUploaded(deviceId);
+        return uploadPublicIdentityKey();
       }
     }
 
@@ -149,12 +137,41 @@ class DeviceKeyRepository {
       throw const AppError('Invalid server response.');
     }
 
+    final serverDeviceId = device['id']?.toString();
+    if (serverDeviceId == null || serverDeviceId.isEmpty) {
+      throw const AppError('Server did not return device id.');
+    }
+
+    return _identityKeyManager.markUploaded(serverDeviceId);
+  }
+
+  Future<String> _ensureServerDeviceId(IdentityKeyRecord record) async {
+    final existing = record.serverDeviceId?.trim();
+    if (existing != null && existing.isNotEmpty) {
+      return existing;
+    }
+
+    final response = await _apiClient.postJson(
+      '/devices',
+      body: {
+        'deviceName': 'E2EE MVP device',
+        'platform': 'flutter',
+        'publicIdentityKey': record.identityPublicKey.trim(),
+      },
+    );
+    if (!response.ok) {
+      throw response.error?.toAppError() ??
+          const AppError('Unable to create device.');
+    }
+    final device = response.data?['device'];
+    if (device is! Map<String, dynamic>) {
+      throw const AppError('Invalid server response.');
+    }
     final deviceId = device['id']?.toString();
     if (deviceId == null || deviceId.isEmpty) {
       throw const AppError('Server did not return device id.');
     }
-
-    return _identityKeyManager.markUploaded(deviceId);
+    return deviceId;
   }
 
   Future<void> deleteLocalIdentityKey() {

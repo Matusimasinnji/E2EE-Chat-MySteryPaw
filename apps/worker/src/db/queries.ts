@@ -541,19 +541,35 @@ export const activateDeviceKeyVersion = (
     userId: string;
     identityPublicKey: string;
     encryptionPublicKey: string;
+    publicFingerprint: string;
+    keySignature?: string | null;
+    createdAt: number;
   }
 ) =>
   db
     .prepare(
       `UPDATE device_keys
-      SET is_active = 1, revoked_at = NULL
+      SET public_fingerprint = ?,
+        key_signature = ?,
+        created_at = ?,
+        is_active = 1,
+        revoked_at = NULL
       WHERE id = ?
         AND device_id = ?
         AND user_id = ?
         AND identity_public_key = ?
         AND encryption_public_key = ?`
     )
-    .bind(key.id, key.deviceId, key.userId, key.identityPublicKey, key.encryptionPublicKey)
+    .bind(
+      key.publicFingerprint,
+      key.keySignature ?? null,
+      key.createdAt,
+      key.id,
+      key.deviceId,
+      key.userId,
+      key.identityPublicKey,
+      key.encryptionPublicKey
+    )
     .run();
 
 export const listMemberDeviceKeysForConversation = (db: D1Database, conversationId: string) =>

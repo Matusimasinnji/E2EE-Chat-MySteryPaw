@@ -86,9 +86,10 @@ export const createSession = async (c: AppContext, userId: string) => {
 
 export const readCurrentSession = async (
   env: Bindings,
-  cookieHeader: string | undefined
+  cookieHeader: string | undefined,
+  fallbackToken?: string | null
 ): Promise<{ sessionId: string; user: AuthUser } | null> => {
-  const token = readCookieValue(cookieHeader, SESSION_COOKIE_NAME);
+  const token = readCookieValue(cookieHeader, SESSION_COOKIE_NAME) ?? fallbackToken;
   if (!token) {
     return null;
   }

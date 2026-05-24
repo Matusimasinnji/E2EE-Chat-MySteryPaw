@@ -181,6 +181,9 @@ class AttachmentRepository {
       'image/png',
       'image/webp',
       'application/pdf',
+      'video/mp4',
+      'video/quicktime',
+      'video/webm',
     };
     return allowed.contains(mimeType) ? mimeType : 'application/octet-stream';
   }

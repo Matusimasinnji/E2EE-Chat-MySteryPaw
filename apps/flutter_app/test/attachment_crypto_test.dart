@@ -7,10 +7,15 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   test('calculatePaddedSize uses configured buckets', () {
-    expect(calculatePaddedSize(18 * 1024), 64 * 1024);
-    expect(calculatePaddedSize(380 * 1024), 512 * 1024);
+    expect(calculatePaddedSize(18 * 1024), 32 * 1024);
+    expect(calculatePaddedSize(380 * 1024), 384 * 1024);
     expect(calculatePaddedSize((5.2 * 1024 * 1024).round()), 6 * 1024 * 1024);
     expect(calculatePaddedSize((21.3 * 1024 * 1024).round()), 22 * 1024 * 1024);
+    expect(calculatePaddedSize(100 * 1024 * 1024), 100 * 1024 * 1024);
+    expect(
+      () => calculatePaddedSize(100 * 1024 * 1024 + 1),
+      throwsStateError,
+    );
   });
 
   test(

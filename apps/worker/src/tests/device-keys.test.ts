@@ -139,6 +139,67 @@ describe("device key routes", () => {
     });
   });
 
+  it("refreshes signature metadata when the same device key is uploaded again", async () => {
+    const db = new TestD1Database();
+    const app = createApp();
+    const env = createTestEnv(db);
+
+    const register = await app.request(
+      "/auth/register",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(registerBody("alice@example.com", "Alice"))
+      },
+      env
+    );
+    const cookie = register.headers.get("Set-Cookie") ?? "";
+
+    const first = await app.request(
+      "/me/device-keys",
+      {
+        method: "POST",
+        headers: {
+          Cookie: cookie,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          ...publicKeysBody,
+          keySignature: "old-signature-created-before-device-id"
+        })
+      },
+      env
+    );
+    const firstBody = (await first.json()) as { ok: true; data: { device: { id: string } } };
+
+    const second = await app.request(
+      "/me/device-keys",
+      {
+        method: "POST",
+        headers: {
+          Cookie: cookie,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          ...publicKeysBody,
+          deviceId: firstBody.data.device.id,
+          keySignature: "signature-created-with-real-device-id"
+        })
+      },
+      env
+    );
+
+    expect(second.status).toBe(201);
+    expect(db.deviceKeys).toHaveLength(1);
+    expect(db.deviceKeys[0]).toMatchObject({
+      id: publicKeysBody.keyId,
+      device_id: firstBody.data.device.id,
+      key_signature: "signature-created-with-real-device-id",
+      is_active: 1,
+      revoked_at: null
+    });
+  });
+
   it("rejects private key fields in device key uploads", async () => {
     const db = new TestD1Database();
     const app = createApp();

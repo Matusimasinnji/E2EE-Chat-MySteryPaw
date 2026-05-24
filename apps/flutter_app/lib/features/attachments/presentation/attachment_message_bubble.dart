@@ -4,15 +4,19 @@ import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:gal/gal.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../../core/auth/session_controller.dart';
-import '../../conversations/data/conversation_dtos.dart';
+import '../../../core/platform/platform_info.dart';
 import '../../conversations/data/conversation_cache_repository.dart';
+import '../../conversations/data/conversation_dtos.dart';
 import '../../conversations/data/conversation_local_settings.dart';
+import '../../conversations/presentation/widgets/swipe_reply_container.dart';
 import '../data/attachment_crypto.dart';
 import '../data/attachment_dtos.dart';
 import '../data/attachment_repository.dart';
+import 'video_attachment_view.dart';
 
 class AttachmentMessageBubble extends ConsumerStatefulWidget {
   const AttachmentMessageBubble({
@@ -55,11 +59,12 @@ class _AttachmentMessageBubbleState
     final userId = ref.read(sessionControllerProvider).user?.id;
     if (userId == null) return false;
     if (widget.message.senderUserId == userId) return true;
-    final threshold =
-        await ref.read(conversationLocalSettingsProvider).autoDownloadBytesForConversation(
-              userId,
-              widget.message.conversationId,
-            );
+    final threshold = await ref
+        .read(conversationLocalSettingsProvider)
+        .autoDownloadBytesForConversation(
+          userId,
+          widget.message.conversationId,
+        );
     return threshold > 0 && widget.payload.originalSize <= threshold;
   }
 
@@ -107,49 +112,64 @@ class _AttachmentMessageBubbleState
     final payload = widget.payload;
     final alignment =
         widget.isMine ? Alignment.centerRight : Alignment.centerLeft;
-    return GestureDetector(
-      onLongPress: () => _showActions(context),
-      child: Align(
-        alignment: alignment,
-        child: _bytesFuture == null
-            ? _DownloadPrompt(
-                payload: payload,
-                isMine: widget.isMine,
-                onDownload: () => setState(_startDownload),
-              )
-            : FutureBuilder<Uint8List>(
-                future: _bytesFuture,
-                builder: (context, snapshot) {
-                  if (snapshot.hasError) {
-                    return _ErrorAttachment(
-                      text: payload.type == AttachmentKind.image
-                          ? '图片加载失败'
-                          : payload.type == AttachmentKind.sticker
-                              ? '表情加载失败'
-                              : '文件加载失败',
-                    );
-                  }
-                  if (!snapshot.hasData) {
-                    return _LoadingAttachment(
-                        isSticker: payload.type == AttachmentKind.sticker);
-                  }
-                  final bytes = snapshot.data!;
-                  return switch (payload.type) {
-                    AttachmentKind.image => _ImageAttachment(
-                        bytes: bytes,
-                        isMine: widget.isMine,
-                        createdAt: widget.message.createdAt,
-                      ),
-                    AttachmentKind.sticker => _StickerAttachment(bytes: bytes),
-                    AttachmentKind.file => _FileAttachment(
-                        bytes: bytes,
-                        payload: payload,
-                        isMine: widget.isMine,
-                        createdAt: widget.message.createdAt,
-                      ),
-                  };
-                },
-              ),
+    return SwipeReplyContainer(
+      onReply: widget.onReply,
+      child: GestureDetector(
+        onLongPress: () => _showActions(context),
+        child: Align(
+          alignment: alignment,
+          child: _bytesFuture == null
+              ? _DownloadPrompt(
+                  payload: payload,
+                  isMine: widget.isMine,
+                  onDownload: () => setState(_startDownload),
+                )
+              : FutureBuilder<Uint8List>(
+                  future: _bytesFuture,
+                  builder: (context, snapshot) {
+                    if (snapshot.hasError) {
+                      return _ErrorAttachment(
+                        text: switch (payload.type) {
+                          AttachmentKind.image => '图片加载失败',
+                          AttachmentKind.video => '视频加载失败',
+                          AttachmentKind.sticker => '表情加载失败',
+                          AttachmentKind.file => '文件加载失败',
+                        },
+                      );
+                    }
+                    if (!snapshot.hasData) {
+                      return _LoadingAttachment(
+                        isSticker: payload.type == AttachmentKind.sticker,
+                      );
+                    }
+                    final bytes = snapshot.data!;
+                    return switch (payload.type) {
+                      AttachmentKind.image => _ImageAttachment(
+                          bytes: bytes,
+                          isMine: widget.isMine,
+                          createdAt: widget.message.createdAt,
+                        ),
+                      AttachmentKind.video => VideoAttachmentView(
+                          bytes: bytes,
+                          fileName: payload.fileName?.trim().isNotEmpty == true
+                              ? payload.fileName!.trim()
+                              : 'video.mp4',
+                          mimeType: payload.mimeType,
+                          isMine: widget.isMine,
+                          createdAt: widget.message.createdAt,
+                        ),
+                      AttachmentKind.sticker =>
+                        _StickerAttachment(bytes: bytes),
+                      AttachmentKind.file => _FileAttachment(
+                          bytes: bytes,
+                          payload: payload,
+                          isMine: widget.isMine,
+                          createdAt: widget.message.createdAt,
+                        ),
+                    };
+                  },
+                ),
+        ),
       ),
     );
   }
@@ -204,15 +224,22 @@ class _DownloadPrompt extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    final name = payload.type == AttachmentKind.file
-        ? (payload.fileName?.trim().isNotEmpty == true
-            ? payload.fileName!.trim()
-            : 'encrypted-file')
-        : switch (payload.type) {
-            AttachmentKind.image => '图片附件',
-            AttachmentKind.sticker => '表情包',
-            AttachmentKind.file => 'encrypted-file',
-          };
+    final name = switch (payload.type) {
+      AttachmentKind.image => '图片附件',
+      AttachmentKind.video => payload.fileName?.trim().isNotEmpty == true
+          ? payload.fileName!.trim()
+          : '视频附件',
+      AttachmentKind.sticker => '表情包',
+      AttachmentKind.file => payload.fileName?.trim().isNotEmpty == true
+          ? payload.fileName!.trim()
+          : 'encrypted-file',
+    };
+    final icon = switch (payload.type) {
+      AttachmentKind.image => Icons.image_outlined,
+      AttachmentKind.video => Icons.videocam_outlined,
+      AttachmentKind.sticker => Icons.emoji_emotions_outlined,
+      AttachmentKind.file => Icons.insert_drive_file_outlined,
+    };
     return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 320),
       child: DecoratedBox(
@@ -232,16 +259,17 @@ class _DownloadPrompt extends StatelessWidget {
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(payload.type == AttachmentKind.file
-                      ? Icons.insert_drive_file_outlined
-                      : Icons.download_outlined),
+                  Icon(icon),
                   const SizedBox(width: 10),
                   Flexible(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(name,
-                            maxLines: 2, overflow: TextOverflow.ellipsis),
+                        Text(
+                          name,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                         Text(_formatBytes(payload.originalSize)),
                       ],
                     ),
@@ -272,6 +300,30 @@ class _ImageAttachment extends StatelessWidget {
   final Uint8List bytes;
   final bool isMine;
   final DateTime createdAt;
+
+  Future<void> _saveToAlbum(BuildContext context) async {
+    if (PlatformInfo.isWeb) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('网页端暂不支持保存到相册')),
+      );
+      return;
+    }
+    try {
+      await Gal.putImageBytes(
+        bytes,
+        album: '匿爪',
+      );
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('图片已保存到相册')),
+      );
+    } catch (error) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('保存图片失败：$error')),
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -305,12 +357,19 @@ class _ImageAttachment extends StatelessWidget {
                 ),
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.only(top: 4, right: 6),
-              child: Text(
-                createdAt.toLocal().toString().substring(11, 16),
-                style: Theme.of(context).textTheme.labelSmall,
-              ),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                TextButton.icon(
+                  onPressed: () => _saveToAlbum(context),
+                  icon: const Icon(Icons.save_alt_outlined),
+                  label: const Text('保存到相册'),
+                ),
+                Text(
+                  createdAt.toLocal().toString().substring(11, 16),
+                  style: Theme.of(context).textTheme.labelSmall,
+                ),
+              ],
             ),
           ],
         ),
@@ -379,8 +438,11 @@ class _FileAttachment extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(name,
-                            maxLines: 2, overflow: TextOverflow.ellipsis),
+                        Text(
+                          name,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                         Text(_formatBytes(payload.originalSize)),
                       ],
                     ),
@@ -462,8 +524,9 @@ class _ErrorAttachment extends StatelessWidget {
         padding: const EdgeInsets.all(12),
         child: Text(
           text,
-          style:
-              TextStyle(color: Theme.of(context).colorScheme.onErrorContainer),
+          style: TextStyle(
+            color: Theme.of(context).colorScheme.onErrorContainer,
+          ),
         ),
       ),
     );
@@ -472,6 +535,8 @@ class _ErrorAttachment extends StatelessWidget {
 
 String _formatBytes(int bytes) {
   if (bytes < 1024) return '$bytes B';
-  if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
+  if (bytes < 1024 * 1024) {
+    return '${(bytes / 1024).toStringAsFixed(1)} KB';
+  }
   return '${(bytes / 1024 / 1024).toStringAsFixed(1)} MB';
 }

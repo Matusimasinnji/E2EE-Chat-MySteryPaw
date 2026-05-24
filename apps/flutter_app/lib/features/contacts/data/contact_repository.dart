@@ -6,6 +6,17 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../../../core/auth/session_controller.dart';
 import '../../conversations/data/conversation_dtos.dart';
 
+bool _looksLikeEmail(String value) {
+  final trimmed = value.trim();
+  if (trimmed.isEmpty) return false;
+  return trimmed.contains('@') && trimmed.contains('.');
+}
+
+bool _looksLikeInternalUserId(String value) {
+  final trimmed = value.trim();
+  return trimmed.startsWith('user-');
+}
+
 final contactRepositoryProvider = Provider<ContactRepository>((ref) {
   return ContactRepository();
 });
@@ -48,12 +59,16 @@ class ContactEntry {
   }
 
   factory ContactEntry.fromUser(UserSearchResult user) {
+    final preferredCode = user.contactCode?.trim();
+    final hasContactCode = preferredCode != null && preferredCode.isNotEmpty;
     return ContactEntry(
       id: user.id,
       email: user.email,
       displayName: user.displayName,
       contactCode: user.contactCode,
       isGuest: user.isGuest,
+      preferredContactKind: hasContactCode ? 'contactCode' : 'email',
+      preferredContactValue: hasContactCode ? preferredCode : user.email,
     );
   }
 
@@ -67,6 +82,68 @@ class ContactEntry {
   final bool blocked;
   final String? preferredContactKind; // email | contactCode
   final String? preferredContactValue;
+
+  String? get effectiveContactCode {
+    final code = contactCode?.trim();
+    if (code != null && code.isNotEmpty) {
+      return code;
+    }
+    if (preferredContactKind == 'contactCode') {
+      final preferred = preferredContactValue?.trim();
+      if (preferred != null && preferred.isNotEmpty) {
+        return preferred;
+      }
+    }
+    return null;
+  }
+
+  String? get effectiveEmail {
+    final trimmed = email.trim();
+    if (_looksLikeEmail(trimmed)) {
+      return trimmed;
+    }
+    if (_looksLikeInternalUserId(trimmed)) {
+      return null;
+    }
+    if (preferredContactKind == 'email') {
+      final preferred = preferredContactValue?.trim();
+      if (preferred != null && _looksLikeEmail(preferred)) {
+        return preferred;
+      }
+    }
+    return null;
+  }
+
+  String? get qrContactKind {
+    if (effectiveContactCode != null) {
+      return 'contactCode';
+    }
+    if (effectiveEmail != null) {
+      return 'email';
+    }
+    return null;
+  }
+
+  String? get qrContactValue => effectiveContactCode ?? effectiveEmail;
+
+  String get summaryText {
+    final lines = <String>[];
+    final safeEmail = effectiveEmail;
+    final safeContactCode = effectiveContactCode;
+    if (safeEmail != null) {
+      lines.add(safeEmail);
+    }
+    if (safeContactCode != null) {
+      lines.add('联络码：$safeContactCode');
+    }
+    if (lines.isEmpty) {
+      return '已从聊天保存，暂无联络码';
+    }
+    return lines.join('\n');
+  }
+
+  bool get showsMultipleIdentityLines =>
+      effectiveEmail != null && effectiveContactCode != null;
 
   String get title =>
       remark == null || remark!.trim().isEmpty ? displayName : remark!.trim();
@@ -126,10 +203,16 @@ class ContactRepository {
     if (decoded is! List) {
       return const [];
     }
-    return decoded
+    final contacts = decoded
         .whereType<Map<String, dynamic>>()
         .map(ContactEntry.fromJson)
         .toList(growable: false);
+    final normalized = contacts.map(_normalizeEntry).toList(growable: false);
+    if (jsonEncode(normalized.map((contact) => contact.toJson()).toList()) !=
+        raw) {
+      await save(userId, normalized);
+    }
+    return normalized;
   }
 
   Future<void> save(String userId, List<ContactEntry> contacts) {
@@ -234,5 +317,22 @@ class ContactRepository {
       if (contact.id == contactId) return contact;
     }
     return null;
+  }
+
+  ContactEntry _normalizeEntry(ContactEntry entry) {
+    final normalizedCode = entry.effectiveContactCode;
+    final normalizedEmail = entry.effectiveEmail ?? '';
+    return ContactEntry(
+      id: entry.id,
+      email: normalizedEmail,
+      displayName: entry.displayName,
+      contactCode: normalizedCode,
+      isGuest: entry.isGuest,
+      remark: entry.remark,
+      conversationId: entry.conversationId,
+      blocked: entry.blocked,
+      preferredContactKind: entry.preferredContactKind,
+      preferredContactValue: entry.preferredContactValue,
+    );
   }
 }

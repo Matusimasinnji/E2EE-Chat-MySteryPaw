@@ -153,9 +153,9 @@ class ContactsPage extends ConsumerWidget {
         .createOneToOneConversation(
           UserSearchResult(
             id: contact.id,
-            email: contact.email,
+            email: contact.effectiveEmail ?? contact.email,
             displayName: contact.title,
-            contactCode: contact.contactCode,
+            contactCode: contact.effectiveContactCode,
             isGuest: contact.isGuest,
           ),
         );
@@ -206,8 +206,10 @@ class ContactsPage extends ConsumerWidget {
               : contacts
                   .where((contact) =>
                       contact.title.toLowerCase().contains(keyword) ||
-                      contact.email.toLowerCase().contains(keyword) ||
-                      (contact.contactCode ?? '')
+                      (contact.effectiveEmail ?? '')
+                          .toLowerCase()
+                          .contains(keyword) ||
+                      (contact.effectiveContactCode ?? '')
                           .toLowerCase()
                           .contains(keyword))
                   .toList(growable: false);
@@ -248,7 +250,7 @@ class ContactsPage extends ConsumerWidget {
                                   return ListTile(
                                     leading: const Icon(Icons.person_outline),
                                     title: Text(contact.title),
-                                    subtitle: Text(contact.email),
+                                    subtitle: Text(contact.summaryText),
                                     onTap: () {
                                       Navigator.of(context).pop();
                                       context.push(
@@ -351,10 +353,8 @@ Widget buildContactCard(ContactEntry contact) {
         ),
       ),
       title: Text(contact.title),
-      subtitle: Text(contact.contactCode == null
-          ? contact.email
-          : '${contact.email}\n联络码：${contact.contactCode}'),
-      isThreeLine: contact.contactCode != null,
+      subtitle: Text(contact.summaryText),
+      isThreeLine: contact.showsMultipleIdentityLines,
       trailing: PopupMenuButton<String>(
         onSelected: (value) {
           if (value == 'chat') {
@@ -454,8 +454,8 @@ class _CreateGroupFromContactsSheetState
   }
 
   Future<void> _createGroup() async {
-    if (!_temporary && _selected.length < 2) {
-      setState(() => _error = '请至少选择 2 个联系人');
+    if (!_temporary && _selected.isEmpty) {
+      setState(() => _error = '请至少选择 1 个联系人');
       return;
     }
     setState(() {
@@ -639,7 +639,7 @@ class _CreateGroupFromContactsSheetState
                     return CheckboxListTile(
                       value: selected,
                       title: Text(contact.title),
-                      subtitle: Text(contact.email),
+                      subtitle: Text(contact.summaryText),
                       onChanged: _creating
                           ? null
                           : (value) {

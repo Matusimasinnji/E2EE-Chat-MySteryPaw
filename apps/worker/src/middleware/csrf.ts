@@ -5,6 +5,9 @@ import { fail } from "../utils/json";
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
+const isBrowserCrossSiteRequestWithoutOrigin = (secFetchSite: string | undefined) =>
+  secFetchSite === "cross-site";
+
 export const csrfMiddleware = () =>
   createMiddleware<AppEnv>(async (c, next) => {
     if (SAFE_METHODS.has(c.req.method)) {
@@ -13,7 +16,10 @@ export const csrfMiddleware = () =>
     }
 
     const origin = c.req.header("Origin") ?? null;
-    if (origin == null && c.env.APP_ENV === "test") {
+    if (origin == null) {
+      if (isBrowserCrossSiteRequestWithoutOrigin(c.req.header("Sec-Fetch-Site"))) {
+        return fail(c, 403, "CSRF_ORIGIN_DENIED", "Request origin is not allowed.");
+      }
       await next();
       return;
     }

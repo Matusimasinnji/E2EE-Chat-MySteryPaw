@@ -14,6 +14,17 @@ class NativeSessionCookieStore implements SessionCookieStore {
   static const _cookieStorageKey = 'e2ee.session.cookie';
   final FlutterSecureStorage _storage;
 
+  String? _tokenFromCookie(String cookie) {
+    for (final part in cookie.split(';')) {
+      final trimmed = part.trim();
+      if (trimmed.startsWith('$sessionCookieName=')) {
+        final token = trimmed.substring('$sessionCookieName='.length);
+        return token.isEmpty ? null : token;
+      }
+    }
+    return null;
+  }
+
   @override
   void addInterceptors(Dio dio) {
     dio.interceptors.add(
@@ -45,6 +56,15 @@ class NativeSessionCookieStore implements SessionCookieStore {
         },
       ),
     );
+  }
+
+  @override
+  Future<String?> readSessionToken() async {
+    final cookie = await _storage.read(key: _cookieStorageKey);
+    if (cookie == null || cookie.isEmpty) {
+      return null;
+    }
+    return _tokenFromCookie(cookie);
   }
 
   @override

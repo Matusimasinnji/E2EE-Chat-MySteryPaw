@@ -183,7 +183,10 @@ meRoutes.post("/device-keys", async (c) => {
       deviceId,
       userId: user.id,
       identityPublicKey: parsed.data.identityPublicKey,
-      encryptionPublicKey: parsed.data.encryptionPublicKey
+      encryptionPublicKey: parsed.data.encryptionPublicKey,
+      publicFingerprint: parsed.data.publicFingerprint,
+      keySignature: parsed.data.keySignature ?? null,
+      createdAt: parsed.data.createdAt
     });
   } else {
     await insertDeviceKeyVersion(c.env.DB, {

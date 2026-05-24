@@ -940,8 +940,8 @@ class _NewConversationSheetState extends ConsumerState<_NewConversationSheet> {
   }
 
   Future<void> _createGroup() async {
-    if (_selected.length < 2) {
-      setState(() => _error = '请至少选择 2 位成员');
+    if (_selected.isEmpty) {
+      setState(() => _error = '请至少选择 1 位成员');
       return;
     }
     setState(() {
