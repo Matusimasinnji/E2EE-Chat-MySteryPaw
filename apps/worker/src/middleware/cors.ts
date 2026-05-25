@@ -6,7 +6,18 @@ const parseAllowedOrigins = (env: Bindings) =>
     .map((origin) => origin.trim())
     .filter(Boolean);
 
-export const normalizeOriginHeader = (origin: string | null) => {
+const isSameOriginRequest = (origin: string, requestUrl?: string) => {
+  if (!requestUrl) {
+    return false;
+  }
+  try {
+    return new URL(requestUrl).origin === origin;
+  } catch {
+    return false;
+  }
+};
+
+export const isAllowedOrigin = (env: Bindings, origin: string | null, requestUrl?: string) => {
   if (!origin) {
     return null;
   }
@@ -26,12 +37,6 @@ const isSameOriginRequest = (origin: string, requestUrl?: string) => {
   } catch {
     return false;
   }
-};
-
-export const isAllowedOrigin = (env: Bindings, origin: string | null, requestUrl?: string) => {
-  if (!origin) {
-    return false;
-  }
   if (isSameOriginRequest(origin, requestUrl)) {
     return true;
   }
@@ -43,7 +48,7 @@ export const isAllowedOrigin = (env: Bindings, origin: string | null, requestUrl
 
 export const corsMiddleware = () =>
   createMiddleware<AppEnv>(async (c, next) => {
-    const origin = normalizeOriginHeader(c.req.header("Origin") ?? null);
+    const origin = c.req.header("Origin") ?? null;
     const allowed = origin == null || isAllowedOrigin(c.env, origin, c.req.url);
 
     if (origin && allowed) {
