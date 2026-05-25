@@ -233,23 +233,24 @@ const assertKeyEnvelopeRecipients = async (
   expectedUserIds: string[]
 ) => {
   const expectedKeys = await listActiveDeviceKeysForUsers(db, expectedUserIds);
-  const expected = new Map(
-    expectedKeys.results.map((key) => [
-      `${key.user_id}:${key.device_id}:${key.key_id}`,
-      key
-    ])
+  const expected = new Set(
+    expectedKeys.results.map((key) => `${key.user_id}:${key.device_id}:${key.key_id}`)
   );
   if (expected.size === 0) {
     return true;
   }
-  if (envelopes.length !== expected.size) {
-    return false;
-  }
+  const actual = new Set<string>();
   for (const envelope of envelopes) {
-    const key = expected.get(
-      `${envelope.recipientUserId}:${envelope.recipientDeviceId}:${envelope.recipientKeyId ?? ""}`
-    );
-    if (!key) {
+    const recipientKey = `${envelope.recipientUserId}:${envelope.recipientDeviceId}:${
+      envelope.recipientKeyId ?? ""
+    }`;
+    if (!expected.has(recipientKey)) {
+      return false;
+    }
+    actual.add(recipientKey);
+  }
+  for (const recipientKey of expected) {
+    if (!actual.has(recipientKey)) {
       return false;
     }
   }

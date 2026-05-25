@@ -279,9 +279,15 @@ class MessageCryptoService {
     final senderKeyPair = _x25519KeyPairFromMaterial(material);
     try {
       final envelopes = <GroupKeyEnvelopeRequest>[];
+      final seenRecipients = <String>{};
       for (final member in members) {
         for (final device
             in member.devices.where((device) => device.isActive)) {
+          final recipientKey =
+              '${member.userId}:${device.deviceId}:${device.keyId}';
+          if (!seenRecipients.add(recipientKey)) {
+            continue;
+          }
           final encryptedGroupKey = await _encryptGroupKeyForDevice(
             conversationId: conversationId,
             keyVersion: keyVersion,
