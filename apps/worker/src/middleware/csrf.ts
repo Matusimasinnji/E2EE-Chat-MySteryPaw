@@ -23,7 +23,7 @@ export const csrfMiddleware = () =>
       await next();
       return;
     }
-    if (!isAllowedOrigin(c.env, origin)) {
+    if (!isAllowedOrigin(c.env, origin, c.req.url)) {
       return fail(c, 403, "CSRF_ORIGIN_DENIED", "Request origin is not allowed.");
     }
 
