@@ -869,32 +869,64 @@ class _SecuritySection extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final userId = ref.watch(sessionControllerProvider).user?.id;
     return FutureBuilder<SyncSettings>(
       future: ref.watch(syncSettingsRepositoryProvider).load(),
       builder: (context, snapshot) {
         final settings = snapshot.data ?? SyncSettings.defaultSettings;
-        return SettingsGroup(
-          title: '',
-          children: [
-            SettingsRow(
-              title: '设备密钥',
-              subtitle: '查看当前设备密钥与指纹',
-              leading: const Icon(Icons.vpn_key_outlined),
-              onTap: () => context.push('/device-keys'),
-            ),
-            SettingsRow(
-              title: '密钥备份',
-              subtitle: '备份、恢复或导入设备密钥',
-              leading: const Icon(Icons.backup_outlined),
-              onTap: () => context.push('/device-keys'),
-            ),
-            SettingsRow(
-              title: '明文缓存策略',
-              subtitle: plaintextModeText(settings.plaintextCacheMode),
-              leading: const Icon(Icons.visibility_off_outlined),
-              onTap: onChoosePlaintextMode,
-            ),
-          ],
+        return FutureBuilder<bool>(
+          future: userId == null
+              ? Future.value(true)
+              : ref
+                  .watch(conversationLocalSettingsProvider)
+                  .globalPrivacyBlurEnabled(userId),
+          builder: (context, blurSnapshot) {
+            final globalBlurEnabled = blurSnapshot.data ?? true;
+            return SettingsGroup(
+              title: '',
+              children: [
+                SettingsRow(
+                  title: '设备密钥',
+                  subtitle: '查看当前设备密钥与指纹',
+                  leading: const Icon(Icons.vpn_key_outlined),
+                  onTap: () => context.push('/device-keys'),
+                ),
+                SettingsRow(
+                  title: '密钥备份',
+                  subtitle: '备份、恢复或导入设备密钥',
+                  leading: const Icon(Icons.backup_outlined),
+                  onTap: () => context.push('/device-keys'),
+                ),
+                SettingsRow(
+                  title: '明文缓存策略',
+                  subtitle: plaintextModeText(settings.plaintextCacheMode),
+                  leading: const Icon(Icons.visibility_off_outlined),
+                  onTap: onChoosePlaintextMode,
+                ),
+                SwitchListTile(
+                  secondary: const Icon(Icons.visibility_off),
+                  title: const Text('后台保护（全局）'),
+                  subtitle: const Text('开启后，应用切到后台时自动模糊内容'),
+                  value: globalBlurEnabled,
+                  onChanged: userId == null
+                      ? null
+                      : (value) async {
+                          await ref
+                              .read(conversationLocalSettingsProvider)
+                              .setGlobalPrivacyBlurEnabled(userId, value);
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                  content: Text(value
+                                      ? '已开启后台保护'
+                                      : '已关闭后台保护')),
+                            );
+                          }
+                        },
+                ),
+              ],
+            );
+          },
         );
       },
     );
