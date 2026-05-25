@@ -2,23 +2,38 @@ import { createMiddleware } from "hono/factory";
 import type { AppEnv, Bindings } from "../env";
 
 const parseAllowedOrigins = (env: Bindings) =>
-  new Set(
-    env.ALLOWED_ORIGINS.split(",")
-      .map((origin) => origin.trim())
-      .filter(Boolean)
-  );
+  env.ALLOWED_ORIGINS.split(",")
+    .map((origin) => origin.trim())
+    .filter(Boolean);
 
-export const isAllowedOrigin = (env: Bindings, origin: string | null) => {
+const isSameOriginRequest = (origin: string, requestUrl?: string) => {
+  if (!requestUrl) {
+    return false;
+  }
+  try {
+    return new URL(requestUrl).origin === origin;
+  } catch {
+    return false;
+  }
+};
+
+export const isAllowedOrigin = (env: Bindings, origin: string | null, requestUrl?: string) => {
   if (!origin) {
     return false;
   }
-  return parseAllowedOrigins(env).has(origin);
+  if (isSameOriginRequest(origin, requestUrl)) {
+    return true;
+  }
+
+  return parseAllowedOrigins(env).some(
+    (allowedOrigin) => allowedOrigin === "*" || allowedOrigin === origin
+  );
 };
 
 export const corsMiddleware = () =>
   createMiddleware<AppEnv>(async (c, next) => {
     const origin = c.req.header("Origin") ?? null;
-    const allowed = origin == null || isAllowedOrigin(c.env, origin);
+    const allowed = origin == null || isAllowedOrigin(c.env, origin, c.req.url);
 
     if (origin && allowed) {
       c.header("Access-Control-Allow-Origin", origin);
