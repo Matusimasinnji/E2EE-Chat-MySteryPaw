@@ -122,10 +122,12 @@ class AttachmentRepository {
 
   Future<Uint8List> downloadEncryptedBytes({
     required String downloadUrl,
+    void Function(int received, int total)? onReceiveProgress,
   }) async {
     final response = await _transferClient.get<List<int>>(
       downloadUrl,
       options: Options(responseType: ResponseType.bytes),
+      onReceiveProgress: onReceiveProgress,
     );
     final bytes = response.data;
     if (bytes == null) {

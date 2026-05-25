@@ -34,9 +34,8 @@ import '../data/conversation_repository.dart';
 import '../data/message_content.dart';
 import 'widgets/message_bubble.dart';
 
-final messagesProvider =
-    FutureProvider.autoDispose
-        .family<({List<CiphertextMessage> messages, bool hasMore}), String>(
+final messagesProvider = FutureProvider.autoDispose
+    .family<({List<CiphertextMessage> messages, bool hasMore}), String>(
   (ref, conversationId) {
     return ref
         .watch(conversationRepositoryProvider)
@@ -125,8 +124,8 @@ class ConversationDetailPage extends ConsumerStatefulWidget {
       _ConversationDetailPageState();
 }
 
-class _ConversationDetailPageState
-    extends ConsumerState<ConversationDetailPage> with WidgetsBindingObserver {
+class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
+    with WidgetsBindingObserver {
   final ScrollController _scrollController = ScrollController();
   final TextEditingController _messageController = TextEditingController();
   Timer? _detailRefreshTimer;
@@ -158,7 +157,8 @@ class _ConversationDetailPageState
   bool? _lastPrivacyBlurPreference;
   bool _syncingPrivacyControls = false;
   bool _initialGroupKeyWarmupDone = false;
-  static const double _chatSettingsSheetMaxHeightFactor = 0.92; // 聊天设置抽屉高度占比，可单独在此调整
+  static const double _chatSettingsSheetMaxHeightFactor =
+      0.92; // 聊天设置抽屉高度占比，可单独在此调整
 
   @override
   void initState() {
@@ -217,7 +217,8 @@ class _ConversationDetailPageState
     );
     try {
       if (mounted) {
-        setState(() => _wsStatus = _wsReconnectAttempt > 0 ? 'reconnecting' : 'connecting');
+        setState(() => _wsStatus =
+            _wsReconnectAttempt > 0 ? 'reconnecting' : 'connecting');
       }
       final sessionToken =
           await ref.read(sessionCookieStoreProvider).readSessionToken();
@@ -232,12 +233,15 @@ class _ConversationDetailPageState
         if (!mounted) return;
         if (event is String && event.contains('"type":"pong"')) {
           _wsPongTimeoutTimer?.cancel();
-          ref.read(messageSyncControllerProvider.notifier).reportWebSocketHealth(
+          ref
+              .read(messageSyncControllerProvider.notifier)
+              .reportWebSocketHealth(
                 connected: true,
                 receivedPong: true,
               );
           if (_wsReconnectAttempt > 0 || _wsStatus != 'connected') {
-            setState(() => _wsStatus = _wsReconnectAttempt > 0 ? 'reconnected' : 'connected');
+            setState(() => _wsStatus =
+                _wsReconnectAttempt > 0 ? 'reconnected' : 'connected');
           }
           _wsReconnectAttempt = 0;
           return;
@@ -266,7 +270,8 @@ class _ConversationDetailPageState
         } catch (_) {}
       });
       if (mounted) {
-        setState(() => _wsStatus = _wsReconnectAttempt > 0 ? 'reconnected' : 'connected');
+        setState(() =>
+            _wsStatus = _wsReconnectAttempt > 0 ? 'reconnected' : 'connected');
       }
       ref.read(messageSyncControllerProvider.notifier).reportWebSocketHealth(
             connected: true,
@@ -281,7 +286,8 @@ class _ConversationDetailPageState
       if (!mounted) return;
       final now = DateTime.now();
       final last = _lastWsInvalidateAt;
-      if (last != null && now.difference(last) < const Duration(milliseconds: 800)) {
+      if (last != null &&
+          now.difference(last) < const Duration(milliseconds: 800)) {
         return;
       }
       _lastWsInvalidateAt = now;
@@ -470,8 +476,7 @@ class _ConversationDetailPageState
       final settings = ref.read(conversationLocalSettingsProvider);
       final secureScreen =
           await settings.secureScreenEnabled(userId, widget.conversationId);
-      final privacyBlur =
-          await settings.globalPrivacyBlurEnabled(userId);
+      final privacyBlur = await settings.globalPrivacyBlurEnabled(userId);
       if (!mounted) return;
       _lastPrivacyBlurPreference = privacyBlur;
       if (!privacyBlur && _privacyOverlayVisible) {
@@ -504,11 +509,12 @@ class _ConversationDetailPageState
   void _mergeInitialMessages(List<CiphertextMessage> messages, bool hasMore) {
     final atBottom = _scrollController.hasClients
         ? (_scrollController.position.maxScrollExtent -
-                    _scrollController.offset) <
-                80
+                _scrollController.offset) <
+            80
         : true;
     final existingIds = _accumulatedMessages.map((m) => m.id).toSet();
-    final newItems = messages.where((m) => !existingIds.contains(m.id)).toList();
+    final newItems =
+        messages.where((m) => !existingIds.contains(m.id)).toList();
     if (newItems.isEmpty) return;
     setState(() {
       _accumulatedMessages = [
@@ -1574,9 +1580,9 @@ class _ConversationDetailPageState
                                     ),
                                   ],
                                 );
-              },
-            ),
-          ),
+                              },
+                            ),
+                    ),
                     const SizedBox(height: 8),
                   ],
                 );
@@ -1661,7 +1667,8 @@ class _ConversationDetailPageState
         tempAlias: member.tempAlias ?? profile?.tempAlias,
         joinedAt: member.joinedAt ?? profile?.joinedAt,
         removedAt: member.removedAt ?? profile?.removedAt,
-        retainHistory: member.retainHistory || (profile?.retainHistory ?? false),
+        retainHistory:
+            member.retainHistory || (profile?.retainHistory ?? false),
       );
     }
     return byUserId.values.toList(growable: false);
@@ -1753,7 +1760,10 @@ class _ConversationDetailPageState
     required Set<String> excludedUserIds,
   }) async {
     final repository = ref.read(conversationRepositoryProvider);
-    final keyedMembers = await repository.listMemberKeys(conversation.id);
+    final keyedMembers = await repository.listMemberKeys(
+      conversation.id,
+      verifySignatures: false,
+    );
     final memberProfiles = await repository.listConversationMembers(
       conversation.id,
     );
@@ -1762,7 +1772,8 @@ class _ConversationDetailPageState
     };
     final activeProfiles = memberProfiles
         .where((member) =>
-            member.removedAt == null && !excludedUserIds.contains(member.userId))
+            member.removedAt == null &&
+            !excludedUserIds.contains(member.userId))
         .toList(growable: false);
     final missingKeys = activeProfiles.where((profile) {
       final keyed = keyedByUserId[profile.userId];
@@ -1776,25 +1787,23 @@ class _ConversationDetailPageState
           .join('、');
       throw StateError('以下成员暂无可验证设备密钥，无法更新群密钥：$names');
     }
-    final activeMembers = activeProfiles
-        .map((profile) {
-          final keyed = keyedByUserId[profile.userId]!;
-          return ConversationMemberKeys(
-            userId: profile.userId,
-            displayName: profile.displayName.isNotEmpty
-                ? profile.displayName
-                : keyed.displayName,
-            devices: keyed.devices
-                .where((device) => device.isActive)
-                .toList(growable: false),
-            role: profile.role ?? keyed.role,
-            tempAlias: profile.tempAlias ?? keyed.tempAlias,
-            joinedAt: profile.joinedAt ?? keyed.joinedAt,
-            removedAt: profile.removedAt ?? keyed.removedAt,
-            retainHistory: profile.retainHistory || keyed.retainHistory,
-          );
-        })
-        .toList(growable: false);
+    final activeMembers = activeProfiles.map((profile) {
+      final keyed = keyedByUserId[profile.userId]!;
+      return ConversationMemberKeys(
+        userId: profile.userId,
+        displayName: profile.displayName.isNotEmpty
+            ? profile.displayName
+            : keyed.displayName,
+        devices: keyed.devices
+            .where((device) => device.isActive)
+            .toList(growable: false),
+        role: profile.role ?? keyed.role,
+        tempAlias: profile.tempAlias ?? keyed.tempAlias,
+        joinedAt: profile.joinedAt ?? keyed.joinedAt,
+        removedAt: profile.removedAt ?? keyed.removedAt,
+        retainHistory: profile.retainHistory || keyed.retainHistory,
+      );
+    }).toList(growable: false);
     final nextKeyVersion = (conversation.currentKeyVersion ?? 0) + 1;
     final crypto = ref.read(messageCryptoServiceProvider);
     return crypto.createGroupKeyEnvelopes(
@@ -1808,8 +1817,7 @@ class _ConversationDetailPageState
   void _showGroupOperationError(AppError error) {
     if (!mounted) return;
     final message = switch (error.code) {
-      'INVALID_KEY_ENVELOPES' =>
-        '群成员设备密钥不完整或不可验证。请让相关成员先重新上传设备密钥，再重试。',
+      'INVALID_KEY_ENVELOPES' => '群成员设备密钥不完整或不可验证。请让相关成员先重新上传设备密钥，再重试。',
       'STALE_KEY_VERSION' => '群密钥版本已变化，请刷新聊天后再重试。',
       'VALIDATION_ERROR' => '请求内容不完整，请刷新聊天后再重试。',
       _ => error.message,
@@ -1886,8 +1894,7 @@ class _ConversationDetailPageState
             ),
             if (allowRetain)
               FilledButton(
-                onPressed: () =>
-                    Navigator.of(context).pop('leave_retain'),
+                onPressed: () => Navigator.of(context).pop('leave_retain'),
                 child: const Text('退出并保留记录'),
               ),
           ],
@@ -1972,8 +1979,9 @@ class _ConversationDetailPageState
     final members = await ref
         .read(conversationRepositoryProvider)
         .listMemberKeys(conversation.id);
-    final isOwner = members.any((m) => m.userId == currentUserId && m.role == 'owner') ||
-        conversation.createdByUserId == currentUserId;
+    final isOwner =
+        members.any((m) => m.userId == currentUserId && m.role == 'owner') ||
+            conversation.createdByUserId == currentUserId;
     if (!isOwner) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -2084,8 +2092,9 @@ class _ConversationDetailPageState
     final members = await ref
         .read(conversationRepositoryProvider)
         .listMemberKeys(conversation.id);
-    final isOwner = members.any((m) => m.userId == currentUserId && m.role == 'owner') ||
-        conversation.createdByUserId == currentUserId;
+    final isOwner =
+        members.any((m) => m.userId == currentUserId && m.role == 'owner') ||
+            conversation.createdByUserId == currentUserId;
     if (!isOwner) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -2154,8 +2163,8 @@ class _ConversationDetailPageState
         await settings.savePeerPlaintext(currentUserId, widget.conversationId);
     var autoDownloadBytes = await settings.autoDownloadBytesForConversation(
         currentUserId, widget.conversationId);
-    var secureScreen =
-        await settings.secureScreenEnabled(currentUserId, widget.conversationId);
+    var secureScreen = await settings.secureScreenEnabled(
+        currentUserId, widget.conversationId);
     if (!mounted) return;
     ConversationMemberKeys? peer;
     for (final member in members) {
@@ -2185,420 +2194,423 @@ class _ConversationDetailPageState
         builder: (context, setSheetState) => SafeArea(
           child: ConstrainedBox(
             constraints: BoxConstraints(
-              maxHeight: MediaQuery.of(context).size.height * _chatSettingsSheetMaxHeightFactor,
+              maxHeight: MediaQuery.of(context).size.height *
+                  _chatSettingsSheetMaxHeightFactor,
             ),
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
               child: ListView(
                 shrinkWrap: true,
                 children: [
-                Text('聊天设置', style: Theme.of(context).textTheme.titleLarge),
-                const SizedBox(height: 12),
-                if (isGroup && conversation != null) ...[
-                  Card(
-                    elevation: 0,
-                    child: ListTile(
-                      leading: const CircleAvatar(
-                        child: Icon(Icons.groups_outlined),
-                      ),
-                      title: Text(conversation.title ?? '群聊'),
-                      subtitle: Text(
-                        '${members.length} 名成员 · 密钥版本 v${conversation.currentKeyVersion ?? '-'}',
-                      ),
-                      trailing: senderDeviceId == null
-                          ? null
-                          : IconButton.filledTonal(
-                              tooltip: '刷新群密钥',
-                              onPressed: () {
-                                Navigator.of(context).pop();
-                                unawaited(_refreshGroupKeys(
-                                  conversation: conversation,
-                                  senderDeviceId: senderDeviceId,
-                                ));
-                              },
-                              icon: const Icon(Icons.key_outlined),
-                            ),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    '消息使用当前群密钥版本；历史消息仍与发送时的密钥版本绑定。',
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      ActionChip(
-                        avatar: Icon(
-                          pinned ? Icons.push_pin : Icons.push_pin_outlined,
+                  Text('聊天设置', style: Theme.of(context).textTheme.titleLarge),
+                  const SizedBox(height: 12),
+                  if (isGroup && conversation != null) ...[
+                    Card(
+                      elevation: 0,
+                      child: ListTile(
+                        leading: const CircleAvatar(
+                          child: Icon(Icons.groups_outlined),
                         ),
-                        label: Text(pinned ? '取消置顶' : '置顶聊天'),
-                        onPressed: () {
-                          Navigator.of(context).pop();
-                          unawaited(_setPinned(currentUserId, !pinned));
-                        },
+                        title: Text(conversation.title ?? '群聊'),
+                        subtitle: Text(
+                          '${members.length} 名成员 · 密钥版本 v${conversation.currentKeyVersion ?? '-'}',
+                        ),
+                        trailing: senderDeviceId == null
+                            ? null
+                            : IconButton.filledTonal(
+                                tooltip: '刷新群密钥',
+                                onPressed: () {
+                                  Navigator.of(context).pop();
+                                  unawaited(_refreshGroupKeys(
+                                    conversation: conversation,
+                                    senderDeviceId: senderDeviceId,
+                                  ));
+                                },
+                                icon: const Icon(Icons.key_outlined),
+                              ),
                       ),
-                      if (senderDeviceId != null)
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      '消息使用当前群密钥版本；历史消息仍与发送时的密钥版本绑定。',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
                         ActionChip(
-                          avatar:
-                              const Icon(Icons.enhanced_encryption_outlined),
-                          label: const Text('手动轮换密钥'),
+                          avatar: Icon(
+                            pinned ? Icons.push_pin : Icons.push_pin_outlined,
+                          ),
+                          label: Text(pinned ? '取消置顶' : '置顶聊天'),
                           onPressed: () {
                             Navigator.of(context).pop();
-                            unawaited(_rotateGroupKey(
-                              conversation: conversation,
-                              currentUserId: currentUserId,
-                              senderDeviceId: senderDeviceId,
-                            ));
+                            unawaited(_setPinned(currentUserId, !pinned));
                           },
                         ),
-                      if (isOwner)
-                        ActionChip(
-                          avatar: const Icon(Icons.edit_outlined),
-                          label: const Text('修改群名称'),
-                        onPressed: () {
-                          Navigator.of(context).pop();
-                          unawaited(_editGroupTitle(conversation));
-                        },
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                ],
-                ListTile(
-                  leading: const Icon(Icons.cleaning_services_outlined),
-                  title: const Text('删除本地聊天记录'),
-                  subtitle: const Text('只删除本机缓存，不删除服务端会话'),
-                  onTap: () {
-                    Navigator.of(context).pop();
-                    unawaited(_deleteLocalChat(currentUserId));
-                  },
-                ),
-                if (conversation != null)
-                  ListTile(
-                    leading: const Icon(Icons.cloud_off_outlined),
-                    title: const Text('删除服务器加密聊天记录'),
-                    subtitle: const Text('一对一聊天成员或群主可删除服务端会话'),
-                    onTap: () {
-                      Navigator.of(context).pop();
-                      unawaited(
-                        _deleteServerConversation(conversation, currentUserId),
-                      );
-                    },
-                  ),
-                if (!isGroup)
-                  ListTile(
-                    leading: Icon(
-                      pinned ? Icons.push_pin : Icons.push_pin_outlined,
-                    ),
-                    title: Text(pinned ? '取消置顶' : '置顶聊天'),
-                    onTap: () {
-                      Navigator.of(context).pop();
-                      unawaited(_setPinned(currentUserId, !pinned));
-                    },
-                  ),
-                SwitchListTile(
-                  secondary: const Icon(Icons.lock_clock_outlined),
-                  title: const Text('每次进入都重新解密'),
-                  subtitle: const Text('关闭后优先使用本机已保存的自己发送内容'),
-                  value: alwaysDecrypt,
-                  onChanged: (value) {
-                    setSheetState(() => alwaysDecrypt = value);
-                    unawaited(settings.setAlwaysDecryptOnOpen(
-                      currentUserId,
-                      widget.conversationId,
-                      value,
-                    ));
-                  },
-                ),
-                SwitchListTile(
-                  secondary: const Icon(Icons.save_alt_outlined),
-                  title: const Text('允许本机搜索此聊天'),
-                  subtitle: const Text('开启后，已解密消息会保存在此设备，用于搜索和减少重复解密。不会上传到服务器。'),
-                  value: savePeerPlaintext,
-                  onChanged: (value) {
-                    setSheetState(() => savePeerPlaintext = value);
-                    unawaited(settings.setSavePeerPlaintext(
-                      currentUserId,
-                      widget.conversationId,
-                      value,
-                    ));
-                  },
-                ),
-                SwitchListTile(
-                  secondary: const Icon(Icons.no_photography_outlined),
-                  title: const Text('禁止截图和录屏预览'),
-                  subtitle: Text(
-                    !isGroup || isOwner
-                        ? 'Android 会阻止系统截图；其他平台会尽量保护后台预览'
-                        : '仅群主可以开启群聊截图保护',
-                  ),
-                  value: secureScreen,
-                  onChanged: (!isGroup || isOwner)
-                      ? (value) {
-                          setSheetState(() => secureScreen = value);
-                          unawaited(() async {
-                            await settings.setSecureScreenEnabled(
-                              currentUserId,
-                              widget.conversationId,
-                              value,
-                            );
-                            _lastSecureScreenPreference = null;
-                            await _syncPrivacyControls(currentUserId);
-                          }());
-                        }
-                      : null,
-                ),
-                if (isGroup && isOwner)
-                  SwitchListTile(
-                    secondary: const Icon(Icons.history_toggle_off_outlined),
-                    title: const Text('允许退群成员保留聊天记录'),
-                    subtitle:
-                        const Text('开启后，成员退出时可选择保留聊天历史'),
-                    value: allowRetainHistory,
-                    onChanged: (value) {
-                      setSheetState(
-                          () => allowRetainHistory = value);
-                      unawaited(ref
-                          .read(conversationRepositoryProvider)
-                          .setAllowRetainHistoryOnLeave(
-                            conversation!.id,
-                            value,
-                          ));
-                    },
-                  ),
-                ListTile(
-                  leading: const Icon(Icons.download_for_offline_outlined),
-                  title: const Text('附件自动下载阈值'),
-                  subtitle: Text(autoDownloadBytes <= 0
-                      ? '不自动下载'
-                      : '小于 ${_formatBytes(autoDownloadBytes)} 自动下载'),
-                  onTap: () async {
-                    final next = await showModalBottomSheet<int>(
-                      context: context,
-                      showDragHandle: true,
-                      builder: (context) => SafeArea(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            ListTile(
-                              title: const Text('不自动下载'),
-                              onTap: () => Navigator.of(context).pop(0),
-                            ),
-                            ListTile(
-                              title: const Text('小于 1 MB'),
-                              onTap: () =>
-                                  Navigator.of(context).pop(1024 * 1024),
-                            ),
-                            ListTile(
-                              title: const Text('小于 10 MB'),
-                              onTap: () =>
-                                  Navigator.of(context).pop(10 * 1024 * 1024),
-                            ),
-                            ListTile(
-                              title: const Text('小于 50 MB'),
-                              onTap: () =>
-                                  Navigator.of(context).pop(50 * 1024 * 1024),
-                            ),
-                          ],
-                        ),
-                      ),
-                    );
-                    if (next == null) return;
-                    setSheetState(() => autoDownloadBytes = next);
-                    unawaited(
-                        settings.setAutoDownloadBytesForConversation(
-                          currentUserId,
-                          widget.conversationId,
-                          next,
-                        ));
-                  },
-                ),
-                ListTile(
-                  leading: const Icon(Icons.edit_note_outlined),
-                  title: const Text('备注'),
-                  subtitle: Text(remark.isEmpty ? '未设置' : remark),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () {
-                    Navigator.of(context).pop();
-                    _editRemark(
-                      userId: currentUserId,
-                      currentRemark: remark,
-                      peerUserId: peer?.userId,
-                    );
-                  },
-                ),
-                if (!isGroup && peer != null)
-                  Builder(builder: (context) {
-                    final peerMember = peer!;
-                    return ListTile(
-                      leading: const Icon(Icons.person_add_alt_1_outlined),
-                      title: const Text('添加到联系人'),
-                      subtitle: Text(peerMember.displayName),
-                      onTap: () async {
-                        final existing =
-                            await ref.read(contactRepositoryProvider).findById(
-                                  currentUserId,
-                                  peerMember.userId,
-                                );
-                        await ref.read(contactRepositoryProvider).addEntry(
-                              currentUserId,
-                              ContactEntry(
-                                id: peerMember.userId,
-                                email: existing?.email ?? '',
-                                displayName: peerMember.displayName,
-                                contactCode: existing?.effectiveContactCode,
-                                isGuest: existing?.isGuest ?? false,
-                                remark: remark.isEmpty ? null : remark,
-                                conversationId: widget.conversationId,
-                                preferredContactKind:
-                                    existing?.preferredContactKind,
-                                preferredContactValue:
-                                    existing?.preferredContactValue,
-                              ),
-                            );
-                        ref.invalidate(contactsProvider);
-                        if (context.mounted) Navigator.of(context).pop();
-                        if (mounted) {
-                          ScaffoldMessenger.of(this.context).showSnackBar(
-                            SnackBar(
-                              content: Text('已添加 ${peerMember.displayName}'),
-                            ),
-                          );
-                        }
-                      },
-                    );
-                  }),
-                const Divider(),
-                Text(
-                  isGroup ? '群成员' : '成员设备',
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-                const SizedBox(height: 8),
-                if (isGroup && conversation != null)
-                  ListTile(
-                    leading: const Icon(Icons.logout),
-                    title: const Text('退出群组'),
-                    subtitle: const Text('退出后将不再接收该群新消息'),
-                    onTap: () {
-                      Navigator.of(context).pop();
-                      unawaited(_leaveOrRemoveMember(
-                        conversation: conversation,
-                        currentUserId: currentUserId,
-                        memberUserId: currentUserId,
-                      ));
-                    },
-                  ),
-                if (isGroup && isOwner && conversation != null)
-                  ListTile(
-                    leading: const Icon(Icons.person_add),
-                    title: const Text('添加成员'),
-                    onTap: () {
-                      Navigator.of(context).pop();
-                      unawaited(_showAddMemberSheet());
-                    },
-                  ),
-                for (final member in members)
-                  Card(
-                    elevation: 0,
-                    child: ExpansionTile(
-                      leading: Icon(
-                        member.userId == currentUserId
-                            ? Icons.person_outline
-                            : Icons.person_pin_outlined,
-                      ),
-                      title: Text(member.displayName),
-                      subtitle: Text(
-                        _memberSubtitle(
-                          member,
-                          memberProfiles,
-                          currentUserId,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      children: [
-                        if (member.devices.isEmpty)
-                          const ListTile(title: Text('暂无可验证设备密钥')),
-                        for (final device in member.devices)
-                          ListTile(
-                            title: SelectableText('设备 ID：${device.deviceId}'),
-                            subtitle: SelectableText(
-                              '指纹：${device.publicFingerprint}',
-                            ),
+                        if (senderDeviceId != null)
+                          ActionChip(
+                            avatar:
+                                const Icon(Icons.enhanced_encryption_outlined),
+                            label: const Text('手动轮换密钥'),
+                            onPressed: () {
+                              Navigator.of(context).pop();
+                              unawaited(_rotateGroupKey(
+                                conversation: conversation,
+                                currentUserId: currentUserId,
+                                senderDeviceId: senderDeviceId,
+                              ));
+                            },
                           ),
-                        if (isGroup && conversation != null)
-                          OverflowBar(
-                            alignment: MainAxisAlignment.start,
-                            children: [
-                              if (member.userId != currentUserId && isOwner) ...[
-                                TextButton.icon(
-                                  onPressed: () {
-                                    Navigator.of(context).pop();
-                                    unawaited(_leaveOrRemoveMember(
-                                      conversation: conversation,
-                                      currentUserId: currentUserId,
-                                      memberUserId: member.userId,
-                                    ));
-                                  },
-                                  icon:
-                                      const Icon(Icons.person_remove_outlined),
-                                  label: const Text('移除'),
-                                ),
-                                TextButton.icon(
-                                  onPressed: () {
-                                    Navigator.of(context).pop();
-                                    unawaited(_transferOwner(
-                                      conversation: conversation,
-                                      currentUserId: currentUserId,
-                                      newOwnerUserId: member.userId,
-                                    ));
-                                  },
-                                  icon: const Icon(
-                                      Icons.workspace_premium_outlined),
-                                  label: const Text('转让群主'),
-                                ),
-                              ],
-                            ],
+                        if (isOwner)
+                          ActionChip(
+                            avatar: const Icon(Icons.edit_outlined),
+                            label: const Text('修改群名称'),
+                            onPressed: () {
+                              Navigator.of(context).pop();
+                              unawaited(_editGroupTitle(conversation));
+                            },
                           ),
                       ],
                     ),
-                  ),
-                if (isGroup && isOwner && conversation != null)
+                    const SizedBox(height: 12),
+                  ],
                   ListTile(
-                    leading: const Icon(Icons.delete_forever_outlined),
-                    title: const Text('解散群聊'),
+                    leading: const Icon(Icons.cleaning_services_outlined),
+                    title: const Text('删除本地聊天记录'),
+                    subtitle: const Text('只删除本机缓存，不删除服务端会话'),
                     onTap: () {
                       Navigator.of(context).pop();
-                      unawaited(_dissolveGroup(conversation));
+                      unawaited(_deleteLocalChat(currentUserId));
                     },
                   ),
-                if (isGroup && events.isNotEmpty) ...[
-                  const Divider(),
-                  Text('群状态记录', style: Theme.of(context).textTheme.titleMedium),
-                  const SizedBox(height: 8),
-                  for (final event in events.take(12))
+                  if (conversation != null)
                     ListTile(
-                      dense: true,
-                      leading: const Icon(Icons.history_outlined),
-                      title: Text(event.eventType),
-                      subtitle: Text(
-                        [
-                          if (event.actorUserId != null)
-                            'actor ${event.actorUserId}',
-                          if (event.targetUserId != null)
-                            'target ${event.targetUserId}',
-                          if (event.keyVersion != null)
-                            'key v${event.keyVersion}',
-                        ].join(' · '),
+                      leading: const Icon(Icons.cloud_off_outlined),
+                      title: const Text('删除服务器加密聊天记录'),
+                      subtitle: const Text('一对一聊天成员或群主可删除服务端会话'),
+                      onTap: () {
+                        Navigator.of(context).pop();
+                        unawaited(
+                          _deleteServerConversation(
+                              conversation, currentUserId),
+                        );
+                      },
+                    ),
+                  if (!isGroup)
+                    ListTile(
+                      leading: Icon(
+                        pinned ? Icons.push_pin : Icons.push_pin_outlined,
+                      ),
+                      title: Text(pinned ? '取消置顶' : '置顶聊天'),
+                      onTap: () {
+                        Navigator.of(context).pop();
+                        unawaited(_setPinned(currentUserId, !pinned));
+                      },
+                    ),
+                  SwitchListTile(
+                    secondary: const Icon(Icons.lock_clock_outlined),
+                    title: const Text('每次进入都重新解密'),
+                    subtitle: const Text('关闭后优先使用本机已保存的自己发送内容'),
+                    value: alwaysDecrypt,
+                    onChanged: (value) {
+                      setSheetState(() => alwaysDecrypt = value);
+                      unawaited(settings.setAlwaysDecryptOnOpen(
+                        currentUserId,
+                        widget.conversationId,
+                        value,
+                      ));
+                    },
+                  ),
+                  SwitchListTile(
+                    secondary: const Icon(Icons.save_alt_outlined),
+                    title: const Text('允许本机搜索此聊天'),
+                    subtitle:
+                        const Text('开启后，已解密消息会保存在此设备，用于搜索和减少重复解密。不会上传到服务器。'),
+                    value: savePeerPlaintext,
+                    onChanged: (value) {
+                      setSheetState(() => savePeerPlaintext = value);
+                      unawaited(settings.setSavePeerPlaintext(
+                        currentUserId,
+                        widget.conversationId,
+                        value,
+                      ));
+                    },
+                  ),
+                  SwitchListTile(
+                    secondary: const Icon(Icons.no_photography_outlined),
+                    title: const Text('禁止截图和录屏预览'),
+                    subtitle: Text(
+                      !isGroup || isOwner
+                          ? 'Android 会阻止系统截图；其他平台会尽量保护后台预览'
+                          : '仅群主可以开启群聊截图保护',
+                    ),
+                    value: secureScreen,
+                    onChanged: (!isGroup || isOwner)
+                        ? (value) {
+                            setSheetState(() => secureScreen = value);
+                            unawaited(() async {
+                              await settings.setSecureScreenEnabled(
+                                currentUserId,
+                                widget.conversationId,
+                                value,
+                              );
+                              _lastSecureScreenPreference = null;
+                              await _syncPrivacyControls(currentUserId);
+                            }());
+                          }
+                        : null,
+                  ),
+                  if (isGroup && isOwner)
+                    SwitchListTile(
+                      secondary: const Icon(Icons.history_toggle_off_outlined),
+                      title: const Text('允许退群成员保留聊天记录'),
+                      subtitle: const Text('开启后，成员退出时可选择保留聊天历史'),
+                      value: allowRetainHistory,
+                      onChanged: (value) {
+                        setSheetState(() => allowRetainHistory = value);
+                        unawaited(ref
+                            .read(conversationRepositoryProvider)
+                            .setAllowRetainHistoryOnLeave(
+                              conversation!.id,
+                              value,
+                            ));
+                      },
+                    ),
+                  ListTile(
+                    leading: const Icon(Icons.download_for_offline_outlined),
+                    title: const Text('附件自动下载阈值'),
+                    subtitle: Text(autoDownloadBytes <= 0
+                        ? '不自动下载'
+                        : '小于 ${_formatBytes(autoDownloadBytes)} 自动下载'),
+                    onTap: () async {
+                      final next = await showModalBottomSheet<int>(
+                        context: context,
+                        showDragHandle: true,
+                        builder: (context) => SafeArea(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              ListTile(
+                                title: const Text('不自动下载'),
+                                onTap: () => Navigator.of(context).pop(0),
+                              ),
+                              ListTile(
+                                title: const Text('小于 1 MB'),
+                                onTap: () =>
+                                    Navigator.of(context).pop(1024 * 1024),
+                              ),
+                              ListTile(
+                                title: const Text('小于 10 MB'),
+                                onTap: () =>
+                                    Navigator.of(context).pop(10 * 1024 * 1024),
+                              ),
+                              ListTile(
+                                title: const Text('小于 50 MB'),
+                                onTap: () =>
+                                    Navigator.of(context).pop(50 * 1024 * 1024),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                      if (next == null) return;
+                      setSheetState(() => autoDownloadBytes = next);
+                      unawaited(settings.setAutoDownloadBytesForConversation(
+                        currentUserId,
+                        widget.conversationId,
+                        next,
+                      ));
+                    },
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.edit_note_outlined),
+                    title: const Text('备注'),
+                    subtitle: Text(remark.isEmpty ? '未设置' : remark),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () {
+                      Navigator.of(context).pop();
+                      _editRemark(
+                        userId: currentUserId,
+                        currentRemark: remark,
+                        peerUserId: peer?.userId,
+                      );
+                    },
+                  ),
+                  if (!isGroup && peer != null)
+                    Builder(builder: (context) {
+                      final peerMember = peer!;
+                      return ListTile(
+                        leading: const Icon(Icons.person_add_alt_1_outlined),
+                        title: const Text('添加到联系人'),
+                        subtitle: Text(peerMember.displayName),
+                        onTap: () async {
+                          final existing = await ref
+                              .read(contactRepositoryProvider)
+                              .findById(
+                                currentUserId,
+                                peerMember.userId,
+                              );
+                          await ref.read(contactRepositoryProvider).addEntry(
+                                currentUserId,
+                                ContactEntry(
+                                  id: peerMember.userId,
+                                  email: existing?.email ?? '',
+                                  displayName: peerMember.displayName,
+                                  contactCode: existing?.effectiveContactCode,
+                                  isGuest: existing?.isGuest ?? false,
+                                  remark: remark.isEmpty ? null : remark,
+                                  conversationId: widget.conversationId,
+                                  preferredContactKind:
+                                      existing?.preferredContactKind,
+                                  preferredContactValue:
+                                      existing?.preferredContactValue,
+                                ),
+                              );
+                          ref.invalidate(contactsProvider);
+                          if (context.mounted) Navigator.of(context).pop();
+                          if (mounted) {
+                            ScaffoldMessenger.of(this.context).showSnackBar(
+                              SnackBar(
+                                content: Text('已添加 ${peerMember.displayName}'),
+                              ),
+                            );
+                          }
+                        },
+                      );
+                    }),
+                  const Divider(),
+                  Text(
+                    isGroup ? '群成员' : '成员设备',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  const SizedBox(height: 8),
+                  if (isGroup && conversation != null)
+                    ListTile(
+                      leading: const Icon(Icons.logout),
+                      title: const Text('退出群组'),
+                      subtitle: const Text('退出后将不再接收该群新消息'),
+                      onTap: () {
+                        Navigator.of(context).pop();
+                        unawaited(_leaveOrRemoveMember(
+                          conversation: conversation,
+                          currentUserId: currentUserId,
+                          memberUserId: currentUserId,
+                        ));
+                      },
+                    ),
+                  if (isGroup && isOwner && conversation != null)
+                    ListTile(
+                      leading: const Icon(Icons.person_add),
+                      title: const Text('添加成员'),
+                      onTap: () {
+                        Navigator.of(context).pop();
+                        unawaited(_showAddMemberSheet());
+                      },
+                    ),
+                  for (final member in members)
+                    Card(
+                      elevation: 0,
+                      child: ExpansionTile(
+                        leading: Icon(
+                          member.userId == currentUserId
+                              ? Icons.person_outline
+                              : Icons.person_pin_outlined,
+                        ),
+                        title: Text(member.displayName),
+                        subtitle: Text(
+                          _memberSubtitle(
+                            member,
+                            memberProfiles,
+                            currentUserId,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        children: [
+                          if (member.devices.isEmpty)
+                            const ListTile(title: Text('暂无可验证设备密钥')),
+                          for (final device in member.devices)
+                            ListTile(
+                              title: SelectableText('设备 ID：${device.deviceId}'),
+                              subtitle: SelectableText(
+                                '指纹：${device.publicFingerprint}',
+                              ),
+                            ),
+                          if (isGroup && conversation != null)
+                            OverflowBar(
+                              alignment: MainAxisAlignment.start,
+                              children: [
+                                if (member.userId != currentUserId &&
+                                    isOwner) ...[
+                                  TextButton.icon(
+                                    onPressed: () {
+                                      Navigator.of(context).pop();
+                                      unawaited(_leaveOrRemoveMember(
+                                        conversation: conversation,
+                                        currentUserId: currentUserId,
+                                        memberUserId: member.userId,
+                                      ));
+                                    },
+                                    icon: const Icon(
+                                        Icons.person_remove_outlined),
+                                    label: const Text('移除'),
+                                  ),
+                                  TextButton.icon(
+                                    onPressed: () {
+                                      Navigator.of(context).pop();
+                                      unawaited(_transferOwner(
+                                        conversation: conversation,
+                                        currentUserId: currentUserId,
+                                        newOwnerUserId: member.userId,
+                                      ));
+                                    },
+                                    icon: const Icon(
+                                        Icons.workspace_premium_outlined),
+                                    label: const Text('转让群主'),
+                                  ),
+                                ],
+                              ],
+                            ),
+                        ],
                       ),
                     ),
+                  if (isGroup && isOwner && conversation != null)
+                    ListTile(
+                      leading: const Icon(Icons.delete_forever_outlined),
+                      title: const Text('解散群聊'),
+                      onTap: () {
+                        Navigator.of(context).pop();
+                        unawaited(_dissolveGroup(conversation));
+                      },
+                    ),
+                  if (isGroup && events.isNotEmpty) ...[
+                    const Divider(),
+                    Text('群状态记录',
+                        style: Theme.of(context).textTheme.titleMedium),
+                    const SizedBox(height: 8),
+                    for (final event in events.take(12))
+                      ListTile(
+                        dense: true,
+                        leading: const Icon(Icons.history_outlined),
+                        title: Text(event.eventType),
+                        subtitle: Text(
+                          [
+                            if (event.actorUserId != null)
+                              'actor ${event.actorUserId}',
+                            if (event.targetUserId != null)
+                              'target ${event.targetUserId}',
+                            if (event.keyVersion != null)
+                              'key v${event.keyVersion}',
+                          ].join(' · '),
+                        ),
+                      ),
+                  ],
                 ],
-              ],
+              ),
             ),
-          ),
           ),
         ),
       ),
@@ -2649,10 +2661,12 @@ class _ConversationDetailPageState
         ref.watch(conversationEventsProvider(widget.conversationId));
     final localKey = ref.watch(identityKeyRecordProvider);
     final connectivity = ref.watch(serviceConnectivityProvider);
-    final contacts = ref.watch(contactsProvider).valueOrNull ?? const <ContactEntry>[];
+    final contacts =
+        ref.watch(contactsProvider).valueOrNull ?? const <ContactEntry>[];
     final contactRemarkByUserId = {
       for (final contact in contacts)
-        if ((contact.remark ?? '').trim().isNotEmpty) contact.id: contact.remark!.trim(),
+        if ((contact.remark ?? '').trim().isNotEmpty)
+          contact.id: contact.remark!.trim(),
     };
 
     ref.listen(memberKeysProvider(widget.conversationId), (previous, next) {
@@ -2680,22 +2694,27 @@ class _ConversationDetailPageState
       }
     });
 
-    ref.listen(conversationEventsProvider(widget.conversationId), (previous, next) {
+    ref.listen(conversationEventsProvider(widget.conversationId),
+        (previous, next) {
       if (previous == null || !mounted) return;
-      final prevIds = previous.valueOrNull?.map((e) => e.id).toSet() ?? <String>{};
-      final newEvents = next.valueOrNull
-              ?.where((e) => !prevIds.contains(e.id))
-              .toList() ??
-          [];
+      final prevIds =
+          previous.valueOrNull?.map((e) => e.id).toSet() ?? <String>{};
+      final newEvents =
+          next.valueOrNull?.where((e) => !prevIds.contains(e.id)).toList() ??
+              [];
       const triggerTypes = {
         'member_added',
         'key_rotated',
         'device_added',
       };
-      final hasTrigger = newEvents.any((e) => triggerTypes.contains(e.eventType));
+      final hasTrigger =
+          newEvents.any((e) => triggerTypes.contains(e.eventType));
       if (!hasTrigger) return;
-      final conversation = ref.read(conversationDetailProvider(widget.conversationId)).valueOrNull;
-      final sdId = ref.read(identityKeyRecordProvider).valueOrNull?.serverDeviceId;
+      final conversation = ref
+          .read(conversationDetailProvider(widget.conversationId))
+          .valueOrNull;
+      final sdId =
+          ref.read(identityKeyRecordProvider).valueOrNull?.serverDeviceId;
       if (conversation == null || sdId == null) return;
       if (conversation.kind != 'group') return;
       unawaited(_refreshGroupKeys(
@@ -2709,8 +2728,7 @@ class _ConversationDetailPageState
     final localRecord = localKey.valueOrNull;
     final keyedMembers =
         memberKeys.valueOrNull ?? const <ConversationMemberKeys>[];
-    final displayKeyedMembers =
-        memberDeviceDisplay.valueOrNull ?? keyedMembers;
+    final displayKeyedMembers = memberDeviceDisplay.valueOrNull ?? keyedMembers;
     final memberProfiles =
         memberProfilesValue.valueOrNull ?? const <ConversationMemberKeys>[];
     final members = _mergeMemberProfilesAndKeys(keyedMembers, memberProfiles);
@@ -2722,9 +2740,9 @@ class _ConversationDetailPageState
 
     if (isGroup && currentUser != null && memberKeys.hasValue) {
       final self = displayMembers.cast<ConversationMemberKeys?>().firstWhere(
-        (m) => m?.userId == currentUser.id,
-        orElse: () => null,
-      );
+            (m) => m?.userId == currentUser.id,
+            orElse: () => null,
+          );
       final isRemoved = self?.removedAt != null;
       if (isRemoved && !_isRetainedMember) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -2756,10 +2774,13 @@ class _ConversationDetailPageState
         senderDeviceId != null &&
         senderDeviceId.isNotEmpty;
     if (!isGroup && currentUser != null && recipientUserId != null) {
-      ref.read(contactRepositoryProvider).findById(
-        currentUser.id,
-        recipientUserId,
-      ).then((contact) {
+      ref
+          .read(contactRepositoryProvider)
+          .findById(
+            currentUser.id,
+            recipientUserId,
+          )
+          .then((contact) {
         if (contact != null && contact.blocked && mounted) {
           setState(() => _isBlockedByContact = true);
         }
@@ -2881,258 +2902,301 @@ class _ConversationDetailPageState
         children: [
           Column(
             children: [
-          if (!hasLocalDeviceKeys) const _StatusBanner(text: '请先在密钥管理页生成设备密钥'),
-          if (hasLocalDeviceKeys &&
-              memberKeys.hasValue &&
-              recipientDevice == null &&
-              !isGroup)
-            const _StatusBanner(text: '对方尚未上传设备密钥，无法加密消息'),
-          if (hasLocalDeviceKeys &&
-              isGroup &&
-              conversationValue?.currentKeyVersion != null)
-            _GroupKeyStatusBanner(
-              conversationId: widget.conversationId,
-              keyVersion: conversationValue!.currentKeyVersion!,
-            ),
-          if (_isRetainedMember)
-            const _StatusBanner(
-              text: '无法在已退出的群聊里发送信息',
-            ),
-          if (_isBlockedByContact)
-            const _StatusBanner(
-              text: '你已将对方拉黑，无法发送消息',
-            ),
-          Expanded(
-            child: GestureDetector(
-              onTap: () => FocusScope.of(context).unfocus(),
-              behavior: HitTestBehavior.translucent,
-              child: messages.when(
-              loading: () => const Center(child: CircularProgressIndicator()),
-              error: (error, _) => Center(child: Text(error.toString())),
-              data: (result) {
-                final items = result.messages;
-                WidgetsBinding.instance.addPostFrameCallback((_) {
-                  if (mounted) _mergeInitialMessages(items, result.hasMore);
-                });
-                final displayItems = _accumulatedMessages.isEmpty
-                    ? items
-                    : _accumulatedMessages;
-                final warningOffsets = _deviceChangeWarningAnchors
-                    .where((anchor) => anchor >= 0 && anchor <= displayItems.length)
-                    .toList()
-                  ..sort();
-                if (!_hasInitialScrolledToLatest) {
-                  _hasInitialScrolledToLatest = true;
-                  _scrollToLatest();
-                }
-                if (widget.focusMessageId != null &&
-                    !_didScrollToInitialMessage) {
-                  _scrollToMessage(displayItems);
-                  _highlightMessageId = widget.focusMessageId;
-                }
-                if (displayItems.isEmpty && _pendingOutgoing.isEmpty) {
-                  return RefreshIndicator(
-                    onRefresh: () async {
-                      ref.invalidate(messagesProvider(widget.conversationId));
-                      await ref
-                          .read(messageSyncControllerProvider.notifier)
-                          .syncNow();
-                    },
-                    child: ListView(
-                      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-                      physics: const AlwaysScrollableScrollPhysics(),
-                      children: const [
-                        SizedBox(height: 220),
-                        Center(child: Text('暂无密文消息')),
-                      ],
-                    ),
-                  );
-                }
-                return RefreshIndicator(
-                  onRefresh: () async {
-                    ref.invalidate(messagesProvider(widget.conversationId));
-                    await ref
-                        .read(messageSyncControllerProvider.notifier)
-                        .syncNow();
-                  },
-                  child: ListView.builder(
-                    controller: _scrollController,
-                    keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    padding: const EdgeInsets.all(16),
-                    itemCount: displayItems.length +
-                        _pendingOutgoing.length +
-                        warningOffsets.length +
-                        (_isLoadingHistory ? 1 : 0),
-                    itemBuilder: (context, index) {
-                      if (_isLoadingHistory && index == 0) {
-                        return const Padding(
-                          padding: EdgeInsets.only(bottom: 10),
-                          child: Center(
-                            child: SizedBox.square(
-                              dimension: 18,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            ),
+              if (!hasLocalDeviceKeys)
+                const _StatusBanner(text: '请先在密钥管理页生成设备密钥'),
+              if (hasLocalDeviceKeys &&
+                  memberKeys.hasValue &&
+                  recipientDevice == null &&
+                  !isGroup)
+                const _StatusBanner(text: '对方尚未上传设备密钥，无法加密消息'),
+              if (hasLocalDeviceKeys &&
+                  isGroup &&
+                  conversationValue?.currentKeyVersion != null)
+                _GroupKeyStatusBanner(
+                  conversationId: widget.conversationId,
+                  keyVersion: conversationValue!.currentKeyVersion!,
+                ),
+              if (_isRetainedMember)
+                const _StatusBanner(
+                  text: '无法在已退出的群聊里发送信息',
+                ),
+              if (_isBlockedByContact)
+                const _StatusBanner(
+                  text: '你已将对方拉黑，无法发送消息',
+                ),
+              Expanded(
+                child: GestureDetector(
+                  onTap: () => FocusScope.of(context).unfocus(),
+                  behavior: HitTestBehavior.translucent,
+                  child: messages.when(
+                    loading: () =>
+                        const Center(child: CircularProgressIndicator()),
+                    error: (error, _) => Center(child: Text(error.toString())),
+                    data: (result) {
+                      final items = result.messages;
+                      WidgetsBinding.instance.addPostFrameCallback((_) {
+                        if (mounted) {
+                          _mergeInitialMessages(items, result.hasMore);
+                        }
+                      });
+                      final displayItems = _accumulatedMessages.isEmpty
+                          ? items
+                          : _accumulatedMessages;
+                      final warningOffsets = _deviceChangeWarningAnchors
+                          .where((anchor) =>
+                              anchor >= 0 && anchor <= displayItems.length)
+                          .toList()
+                        ..sort();
+                      if (!_hasInitialScrolledToLatest) {
+                        _hasInitialScrolledToLatest = true;
+                        _scrollToLatest();
+                      }
+                      if (widget.focusMessageId != null &&
+                          !_didScrollToInitialMessage) {
+                        _scrollToMessage(displayItems);
+                        _highlightMessageId = widget.focusMessageId;
+                      }
+                      if (displayItems.isEmpty && _pendingOutgoing.isEmpty) {
+                        return RefreshIndicator(
+                          onRefresh: () async {
+                            ref.invalidate(
+                                messagesProvider(widget.conversationId));
+                            await ref
+                                .read(messageSyncControllerProvider.notifier)
+                                .syncNow();
+                          },
+                          child: ListView(
+                            keyboardDismissBehavior:
+                                ScrollViewKeyboardDismissBehavior.onDrag,
+                            physics: const AlwaysScrollableScrollPhysics(),
+                            children: const [
+                              SizedBox(height: 220),
+                              Center(child: Text('暂无密文消息')),
+                            ],
                           ),
                         );
                       }
-                      final adjustedIndex = _isLoadingHistory ? index - 1 : index;
-                      final warningCountBefore = warningOffsets
-                          .where((offset) => offset <= adjustedIndex)
-                          .length;
-                      final messageIndex = adjustedIndex - warningCountBefore;
-                      final isWarningRow = warningOffsets.contains(messageIndex);
-                      if (isWarningRow) {
-                        return const Padding(
-                          padding: EdgeInsets.only(bottom: 10),
-                          child: _InlineSecurityNotice(
-                            text: '对方可能更换了设备，请注意消息安全',
-                          ),
-                        );
-                      }
-                      if (messageIndex >= displayItems.length) {
-                        final pending = _pendingOutgoing[messageIndex - displayItems.length];
-                        return Padding(
-                          padding: const EdgeInsets.only(bottom: 10),
-                          child: _PendingMessageBubble(message: pending),
-                        );
-                      }
-                      return Padding(
-                        padding: const EdgeInsets.only(bottom: 10),
-                        child: _DecryptingMessageBubble(
-                          message: displayItems[messageIndex],
-                          currentUserId: currentUser?.id,
-                          conversationId: widget.conversationId,
-                          senderDeviceId: senderDeviceId,
-                          isGroup: isGroup,
-                          members: members,
-                          contactRemarkByUserId: contactRemarkByUserId,
-                          onReply: _startReply,
-                          onRecall: displayItems[messageIndex].senderUserId == currentUser?.id
-                              ? () => _recallMessage(displayItems[messageIndex])
-                              : null,
-                          highlightedMessageId: _highlightMessageId,
+                      return RefreshIndicator(
+                        onRefresh: () async {
+                          ref.invalidate(
+                              messagesProvider(widget.conversationId));
+                          await ref
+                              .read(messageSyncControllerProvider.notifier)
+                              .syncNow();
+                        },
+                        child: ListView.builder(
+                          controller: _scrollController,
+                          keyboardDismissBehavior:
+                              ScrollViewKeyboardDismissBehavior.onDrag,
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          padding: const EdgeInsets.all(16),
+                          itemCount: displayItems.length +
+                              _pendingOutgoing.length +
+                              warningOffsets.length +
+                              (_isLoadingHistory ? 1 : 0),
+                          itemBuilder: (context, index) {
+                            if (_isLoadingHistory && index == 0) {
+                              return const Padding(
+                                padding: EdgeInsets.only(bottom: 10),
+                                child: Center(
+                                  child: SizedBox.square(
+                                    dimension: 18,
+                                    child: CircularProgressIndicator(
+                                        strokeWidth: 2),
+                                  ),
+                                ),
+                              );
+                            }
+                            final adjustedIndex =
+                                _isLoadingHistory ? index - 1 : index;
+                            final warningCountBefore = warningOffsets
+                                .where((offset) => offset <= adjustedIndex)
+                                .length;
+                            final messageIndex =
+                                adjustedIndex - warningCountBefore;
+                            final isWarningRow =
+                                warningOffsets.contains(messageIndex);
+                            if (isWarningRow) {
+                              return const Padding(
+                                padding: EdgeInsets.only(bottom: 10),
+                                child: _InlineSecurityNotice(
+                                  text: '对方可能更换了设备，请注意消息安全',
+                                ),
+                              );
+                            }
+                            if (messageIndex >= displayItems.length) {
+                              final pending = _pendingOutgoing[
+                                  messageIndex - displayItems.length];
+                              return Padding(
+                                padding: const EdgeInsets.only(bottom: 10),
+                                child: _PendingMessageBubble(message: pending),
+                              );
+                            }
+                            final message = displayItems[messageIndex];
+                            final previousMessage = messageIndex > 0
+                                ? displayItems[messageIndex - 1]
+                                : null;
+                            final nextMessage =
+                                messageIndex + 1 < displayItems.length
+                                    ? displayItems[messageIndex + 1]
+                                    : null;
+                            final sameAsPrevious = previousMessage != null &&
+                                previousMessage.senderUserId ==
+                                    message.senderUserId;
+                            final sameAsNext = nextMessage != null &&
+                                nextMessage.senderUserId ==
+                                    message.senderUserId;
+                            final groupPosition = !sameAsPrevious && !sameAsNext
+                                ? MessageBubbleGroupPosition.single
+                                : !sameAsPrevious
+                                    ? MessageBubbleGroupPosition.first
+                                    : sameAsNext
+                                        ? MessageBubbleGroupPosition.middle
+                                        : MessageBubbleGroupPosition.last;
+                            return Padding(
+                              padding: const EdgeInsets.only(bottom: 10),
+                              child: _DecryptingMessageBubble(
+                                message: message,
+                                currentUserId: currentUser?.id,
+                                conversationId: widget.conversationId,
+                                senderDeviceId: senderDeviceId,
+                                isGroup: isGroup,
+                                members: members,
+                                contactRemarkByUserId: contactRemarkByUserId,
+                                onReply: _startReply,
+                                onRecall:
+                                    message.senderUserId == currentUser?.id
+                                        ? () => _recallMessage(message)
+                                        : null,
+                                highlightedMessageId: _highlightMessageId,
+                                showTimestamp: !sameAsNext,
+                                groupPosition: groupPosition,
+                                showSenderName: !sameAsPrevious,
+                              ),
+                            );
+                          },
                         ),
                       );
                     },
                   ),
-                );
-              },
-            ),
-            ),
-          ),
-          if (_replyDraft != null)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-              child: Container(
-                width: double.infinity,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 8,
-                ),
-                decoration: BoxDecoration(
-                  color: Theme.of(context).colorScheme.surfaceContainerHighest,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(Icons.reply, size: 18),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        _replyDraft!.preview,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: '取消引用',
-                      onPressed: () => setState(() => _replyDraft = null),
-                      icon: const Icon(Icons.close),
-                    ),
-                  ],
                 ),
               ),
-            ),
-          SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  IconButton.filledTonal(
-                    tooltip: '附件',
-                    onPressed: canSend
-                        ? () => _showAttachmentSheet(
-                              senderUserId: currentUser!.id,
-                              senderDeviceId: senderDeviceId!,
-                              conversation: conversationValue,
-                              isGroup: isGroup,
-                              isTemporary: isTemporary,
-                              recipientDevice: recipientDevice,
-                              recipientUserId: recipientUserId,
-                            )
-                        : null,
-                    icon: const Icon(Icons.add),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: TextField(
-                      controller: _messageController,
-                      minLines: 1,
-                      maxLines: 4,
-                      onTap: _scrollToLatestAfterKeyboard,
-                      onEditingComplete: () => FocusScope.of(context).unfocus(),
-                      decoration: const InputDecoration(
-                        hintText: '输入后在本地加密再发送',
-                        filled: true,
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.all(Radius.circular(22)),
-                          borderSide: BorderSide.none,
+              if (_replyDraft != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color:
+                          Theme.of(context).colorScheme.surfaceContainerHighest,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.reply, size: 18),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            _replyDraft!.preview,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
-                        contentPadding:
-                            EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                      ),
+                        IconButton(
+                          tooltip: '取消引用',
+                          onPressed: () => setState(() => _replyDraft = null),
+                          icon: const Icon(Icons.close),
+                        ),
+                      ],
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  IconButton.filled(
-                    tooltip: '发送',
-                    onPressed: canSend
-                        ? () {
-                            if (isGroup && conversationValue != null) {
-                              unawaited(_sendGroupEncrypted(
-                                conversation: conversationValue,
-                                senderUserId: currentUser!.id,
-                                senderDeviceId: senderDeviceId!,
-                              ));
-                              return;
-                            }
-                            if (isTemporary) {
-                              unawaited(_sendTemporaryPlaceholder(
-                                senderDeviceId: senderDeviceId!,
-                              ));
-                              return;
-                            }
-                            unawaited(_sendEncrypted(
-                              senderUserId: currentUser!.id,
-                              recipientUserId: recipientUserId!,
-                              recipientDevice: recipientDevice!,
-                              senderDeviceId: senderDeviceId!,
-                            ));
-                          }
-                        : null,
-                    icon: _sending
-                        ? const SizedBox.square(
-                            dimension: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.send),
+                ),
+              SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      IconButton.filledTonal(
+                        tooltip: '附件',
+                        onPressed: canSend
+                            ? () => _showAttachmentSheet(
+                                  senderUserId: currentUser!.id,
+                                  senderDeviceId: senderDeviceId!,
+                                  conversation: conversationValue,
+                                  isGroup: isGroup,
+                                  isTemporary: isTemporary,
+                                  recipientDevice: recipientDevice,
+                                  recipientUserId: recipientUserId,
+                                )
+                            : null,
+                        icon: const Icon(Icons.add),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: TextField(
+                          controller: _messageController,
+                          minLines: 1,
+                          maxLines: 4,
+                          onTap: _scrollToLatestAfterKeyboard,
+                          onEditingComplete: () =>
+                              FocusScope.of(context).unfocus(),
+                          decoration: const InputDecoration(
+                            hintText: '输入后在本地加密再发送',
+                            filled: true,
+                            border: OutlineInputBorder(
+                              borderRadius:
+                                  BorderRadius.all(Radius.circular(22)),
+                              borderSide: BorderSide.none,
+                            ),
+                            contentPadding: EdgeInsets.symmetric(
+                                horizontal: 16, vertical: 12),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      IconButton.filled(
+                        tooltip: '发送',
+                        onPressed: canSend
+                            ? () {
+                                if (isGroup && conversationValue != null) {
+                                  unawaited(_sendGroupEncrypted(
+                                    conversation: conversationValue,
+                                    senderUserId: currentUser!.id,
+                                    senderDeviceId: senderDeviceId!,
+                                  ));
+                                  return;
+                                }
+                                if (isTemporary) {
+                                  unawaited(_sendTemporaryPlaceholder(
+                                    senderDeviceId: senderDeviceId!,
+                                  ));
+                                  return;
+                                }
+                                unawaited(_sendEncrypted(
+                                  senderUserId: currentUser!.id,
+                                  recipientUserId: recipientUserId!,
+                                  recipientDevice: recipientDevice!,
+                                  senderDeviceId: senderDeviceId!,
+                                ));
+                              }
+                            : null,
+                        icon: _sending
+                            ? const SizedBox.square(
+                                dimension: 18,
+                                child:
+                                    CircularProgressIndicator(strokeWidth: 2),
+                              )
+                            : const Icon(Icons.send),
+                      ),
+                    ],
                   ),
-                ],
+                ),
               ),
-            ),
-          ),
             ],
           ),
           if (_privacyOverlayVisible)
@@ -3421,6 +3485,9 @@ class _DecryptingMessageBubble extends ConsumerWidget {
     this.contactRemarkByUserId = const {},
     this.highlightedMessageId,
     this.onRecall,
+    this.showTimestamp = true,
+    this.groupPosition = MessageBubbleGroupPosition.single,
+    this.showSenderName = true,
   });
 
   final CiphertextMessage message;
@@ -3433,12 +3500,17 @@ class _DecryptingMessageBubble extends ConsumerWidget {
   final String? highlightedMessageId;
   final void Function(CiphertextMessage message, String preview) onReply;
   final VoidCallback? onRecall;
+  final bool showTimestamp;
+  final MessageBubbleGroupPosition groupPosition;
+  final bool showSenderName;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final userId = currentUserId;
     String? resolveSenderName(WidgetRef ref) {
-      if (!isGroup || userId == message.senderUserId) return null;
+      if (!showSenderName || !isGroup || userId == message.senderUserId) {
+        return null;
+      }
       final localRemark = contactRemarkByUserId[message.senderUserId];
       if (localRemark != null && localRemark.isNotEmpty) {
         return localRemark;
@@ -3459,6 +3531,8 @@ class _DecryptingMessageBubble extends ConsumerWidget {
         isMine: false,
         failed: true,
         highlighted: highlightedMessageId == message.id,
+        showTimestamp: showTimestamp,
+        groupPosition: groupPosition,
       );
     }
     if (message.isRecalled) {
@@ -3468,6 +3542,8 @@ class _DecryptingMessageBubble extends ConsumerWidget {
         isMine: message.senderUserId == userId,
         recalled: true,
         highlighted: highlightedMessageId == message.id,
+        showTimestamp: showTimestamp,
+        groupPosition: groupPosition,
       );
     }
 
@@ -3482,6 +3558,8 @@ class _DecryptingMessageBubble extends ConsumerWidget {
             isMine: message.senderUserId == userId,
             senderName: senderName,
             highlighted: highlightedMessageId == message.id,
+            showTimestamp: showTimestamp,
+            groupPosition: groupPosition,
           );
         }
         if (!decrypted.failed) {
@@ -3511,6 +3589,8 @@ class _DecryptingMessageBubble extends ConsumerWidget {
               decrypted.failed ? null : () => onReply(message, content.text),
           onRecall: onRecall,
           highlighted: highlightedMessageId == message.id,
+          showTimestamp: showTimestamp,
+          groupPosition: groupPosition,
         );
       },
     );
@@ -3689,8 +3769,7 @@ class _GroupKeyStatusBanner extends ConsumerWidget {
           return const SizedBox.shrink();
         }
         return _StatusBanner(
-          text:
-              '当前设备缺少群组密钥 v$keyVersion，请在聊天设置中刷新群组密钥。',
+          text: '当前设备缺少群组密钥 v$keyVersion，请在聊天设置中刷新群组密钥。',
         );
       },
     );

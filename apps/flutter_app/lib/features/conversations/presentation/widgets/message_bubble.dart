@@ -1,9 +1,19 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../data/conversation_dtos.dart';
 import 'swipe_reply_container.dart';
 
-class MessageBubble extends StatelessWidget {
+enum MessageBubbleGroupPosition {
+  single,
+  first,
+  middle,
+  last,
+}
+
+class MessageBubble extends StatefulWidget {
   const MessageBubble({
     required this.message,
     required this.text,
@@ -17,6 +27,8 @@ class MessageBubble extends StatelessWidget {
     this.onReply,
     this.onRecall,
     this.highlighted = false,
+    this.showTimestamp = true,
+    this.groupPosition = MessageBubbleGroupPosition.single,
     super.key,
   });
 
@@ -32,9 +44,44 @@ class MessageBubble extends StatelessWidget {
   final VoidCallback? onReply;
   final VoidCallback? onRecall;
   final bool highlighted;
+  final bool showTimestamp;
+  final MessageBubbleGroupPosition groupPosition;
 
-  void _showDetails(BuildContext context) {
-    showModalBottomSheet<void>(
+  @override
+  State<MessageBubble> createState() => _MessageBubbleState();
+}
+
+class _MessageBubbleState extends State<MessageBubble>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _highlightController = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1000),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.highlighted) {
+      _highlightController.forward(from: 0);
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant MessageBubble oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.highlighted && !oldWidget.highlighted) {
+      _highlightController.forward(from: 0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _highlightController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _showDetails(BuildContext context) {
+    return showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
       builder: (context) => SafeArea(
@@ -44,36 +91,14 @@ class MessageBubble extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text('消息信息', style: Theme.of(context).textTheme.titleMedium),
+              Text('消息详情', style: Theme.of(context).textTheme.titleMedium),
               const SizedBox(height: 12),
-              SelectableText('发送时间：${message.createdAt.toLocal()}'),
+              SelectableText('发送时间：${widget.message.createdAt.toLocal()}'),
               const SizedBox(height: 8),
-              SelectableText('发送设备 ID：${message.senderDeviceId}'),
-              if (!recalled) ...[
-                const SizedBox(height: 12),
-                OverflowBar(
-                  alignment: MainAxisAlignment.end,
-                  children: [
-                    if (onReply != null)
-                      TextButton.icon(
-                        onPressed: () {
-                          Navigator.of(context).pop();
-                          onReply?.call();
-                        },
-                        icon: const Icon(Icons.reply),
-                        label: const Text('引用'),
-                      ),
-                    if (onRecall != null)
-                      TextButton.icon(
-                        onPressed: () {
-                          Navigator.of(context).pop();
-                          onRecall?.call();
-                        },
-                        icon: const Icon(Icons.undo),
-                        label: const Text('撤回'),
-                      ),
-                  ],
-                ),
+              SelectableText('发送设备 ID：${widget.message.senderDeviceId}'),
+              if (widget.message.keyVersion != null) ...[
+                const SizedBox(height: 8),
+                SelectableText('密钥版本：v${widget.message.keyVersion}'),
               ],
             ],
           ),
@@ -82,122 +107,284 @@ class MessageBubble extends StatelessWidget {
     );
   }
 
+  Future<void> _showActions(BuildContext context) async {
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (!widget.recalled && widget.onReply != null)
+              ListTile(
+                leading: const Icon(Icons.reply),
+                title: const Text('引用'),
+                onTap: () => Navigator.of(context).pop('reply'),
+              ),
+            if (!widget.recalled && !widget.loading)
+              ListTile(
+                leading: const Icon(Icons.copy_outlined),
+                title: const Text('复制'),
+                onTap: () => Navigator.of(context).pop('copy'),
+              ),
+            if (!widget.recalled && widget.onRecall != null)
+              ListTile(
+                leading: const Icon(Icons.undo),
+                title: const Text('撤回'),
+                onTap: () => Navigator.of(context).pop('recall'),
+              ),
+            ListTile(
+              leading: const Icon(Icons.info_outline),
+              title: const Text('详情'),
+              onTap: () => Navigator.of(context).pop('details'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (!context.mounted || action == null) return;
+    switch (action) {
+      case 'reply':
+        widget.onReply?.call();
+        break;
+      case 'copy':
+        await Clipboard.setData(
+          ClipboardData(text: widget.recalled ? '消息已撤回' : widget.text),
+        );
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('消息已复制')),
+          );
+        }
+        break;
+      case 'recall':
+        widget.onRecall?.call();
+        break;
+      case 'details':
+        await _showDetails(context);
+        break;
+    }
+  }
+
+  BorderRadius _borderRadius() {
+    const large = Radius.circular(18);
+    const small = Radius.circular(6);
+    switch ((widget.isMine, widget.groupPosition)) {
+      case (true, MessageBubbleGroupPosition.single):
+        return const BorderRadius.only(
+          topLeft: large,
+          topRight: large,
+          bottomLeft: large,
+          bottomRight: small,
+        );
+      case (true, MessageBubbleGroupPosition.first):
+        return const BorderRadius.only(
+          topLeft: large,
+          topRight: large,
+          bottomLeft: large,
+          bottomRight: small,
+        );
+      case (true, MessageBubbleGroupPosition.middle):
+        return const BorderRadius.only(
+          topLeft: large,
+          topRight: small,
+          bottomLeft: large,
+          bottomRight: small,
+        );
+      case (true, MessageBubbleGroupPosition.last):
+        return const BorderRadius.only(
+          topLeft: large,
+          topRight: small,
+          bottomLeft: large,
+          bottomRight: large,
+        );
+      case (false, MessageBubbleGroupPosition.single):
+        return const BorderRadius.only(
+          topLeft: large,
+          topRight: large,
+          bottomLeft: small,
+          bottomRight: large,
+        );
+      case (false, MessageBubbleGroupPosition.first):
+        return const BorderRadius.only(
+          topLeft: large,
+          topRight: large,
+          bottomLeft: small,
+          bottomRight: large,
+        );
+      case (false, MessageBubbleGroupPosition.middle):
+        return const BorderRadius.only(
+          topLeft: small,
+          topRight: large,
+          bottomLeft: small,
+          bottomRight: large,
+        );
+      case (false, MessageBubbleGroupPosition.last):
+        return const BorderRadius.only(
+          topLeft: small,
+          topRight: large,
+          bottomLeft: large,
+          bottomRight: large,
+        );
+    }
+  }
+
+  String _timeText() {
+    final local = widget.message.createdAt.toLocal();
+    final hh = local.hour.toString().padLeft(2, '0');
+    final mm = local.minute.toString().padLeft(2, '0');
+    return '$hh:$mm';
+  }
+
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final bubbleColor = loading
-        ? colorScheme.surfaceContainerHighest
-        : recalled
-            ? colorScheme.surfaceContainerHighest
-            : failed
-                ? colorScheme.errorContainer
-                : placeholder
-                    ? colorScheme.surfaceContainerHighest
-                    : isMine
-                        ? colorScheme.primaryContainer
-                        : colorScheme.surfaceContainerHighest;
-    final textColor = loading
-        ? colorScheme.onSurfaceVariant
-        : recalled
-            ? colorScheme.onSurfaceVariant
-            : failed
-                ? colorScheme.onErrorContainer
-                : isMine
-                    ? colorScheme.onPrimaryContainer
-                    : colorScheme.onSurfaceVariant;
+    final theme = Theme.of(context);
+    final brightness = theme.brightness;
+    final maxWidth = math.min(MediaQuery.sizeOf(context).width * 0.72, 520.0);
+
+    final bubbleColor = widget.loading
+        ? theme.colorScheme.surfaceContainerHighest
+        : widget.recalled
+            ? theme.colorScheme.surfaceContainerHighest
+            : widget.failed
+                ? theme.colorScheme.errorContainer
+                : widget.placeholder
+                    ? theme.colorScheme.surfaceContainerHighest
+                    : widget.isMine
+                        ? (brightness == Brightness.dark
+                            ? const Color(0xFF0A84FF)
+                            : const Color(0xFF007AFF))
+                        : (brightness == Brightness.dark
+                            ? const Color(0xFF2C2C2E)
+                            : const Color(0xFFE9E9EB));
+
+    final textColor = widget.loading
+        ? theme.colorScheme.onSurfaceVariant
+        : widget.recalled
+            ? theme.colorScheme.onSurfaceVariant
+            : widget.failed
+                ? theme.colorScheme.onErrorContainer
+                : widget.isMine
+                    ? Colors.white
+                    : theme.colorScheme.onSurface;
 
     return SwipeReplyContainer(
-      enabled: !recalled && !loading,
-      onReply: onReply,
+      enabled: !widget.recalled && !widget.loading,
+      onReply: widget.onReply,
       child: GestureDetector(
-        onLongPress: () => _showDetails(context),
+        onLongPress: () => _showActions(context),
         child: Align(
-          alignment: isMine ? Alignment.centerRight : Alignment.centerLeft,
+          alignment:
+              widget.isMine ? Alignment.centerRight : Alignment.centerLeft,
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 320),
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: bubbleColor,
-                border: highlighted
-                    ? Border.all(
-                        color: colorScheme.tertiary,
-                        width: 2,
-                      )
-                    : null,
-                borderRadius: BorderRadius.only(
-                  topLeft: const Radius.circular(18),
-                  topRight: const Radius.circular(18),
-                  bottomLeft: Radius.circular(isMine ? 18 : 4),
-                  bottomRight: Radius.circular(isMine ? 4 : 18),
-                ),
-              ),
+            constraints: BoxConstraints(maxWidth: maxWidth),
+            child: AnimatedBuilder(
+              animation: _highlightController,
+              builder: (context, child) {
+                final pulse = Curves.easeOut.transform(
+                  1 - _highlightController.value,
+                );
+                final overlayOpacity = widget.highlighted ? 0.18 * pulse : 0.0;
+                return DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: bubbleColor,
+                    borderRadius: _borderRadius(),
+                  ),
+                  child: Stack(
+                    children: [
+                      if (overlayOpacity > 0)
+                        Positioned.fill(
+                          child: IgnorePointer(
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFFFD66B)
+                                    .withValues(alpha: overlayOpacity),
+                                borderRadius: _borderRadius(),
+                              ),
+                            ),
+                          ),
+                        ),
+                      child!,
+                    ],
+                  ),
+                );
+              },
               child: Padding(
                 padding:
                     const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                 child: Column(
-                  crossAxisAlignment: isMine
+                  crossAxisAlignment: widget.isMine
                       ? CrossAxisAlignment.end
                       : CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    if (quotePreview != null && quotePreview!.isNotEmpty) ...[
+                    if (widget.quotePreview != null &&
+                        widget.quotePreview!.isNotEmpty) ...[
                       Container(
-                        constraints: const BoxConstraints(maxWidth: 280),
+                        constraints: BoxConstraints(maxWidth: maxWidth - 40),
                         padding: const EdgeInsets.symmetric(
                           horizontal: 10,
                           vertical: 6,
                         ),
                         decoration: BoxDecoration(
-                          color: colorScheme.surface.withValues(alpha: 0.45),
+                          color: Colors.black.withValues(alpha: 0.08),
                           borderRadius: BorderRadius.circular(8),
                           border: Border(
                             left: BorderSide(
                               width: 3,
-                              color: colorScheme.primary,
+                              color: widget.isMine
+                                  ? Colors.white.withValues(alpha: 0.55)
+                                  : theme.colorScheme.primary,
                             ),
                           ),
                         ),
                         child: Text(
-                          quotePreview!,
+                          widget.quotePreview!,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.labelMedium,
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            color: textColor.withValues(alpha: 0.9),
+                          ),
                         ),
                       ),
                       const SizedBox(height: 6),
                     ],
-                    if (senderName != null && !isMine)
-                      Text(
-                        senderName!,
-                        style:
-                            Theme.of(context).textTheme.labelMedium?.copyWith(
-                                  color: colorScheme.primary,
-                                  fontWeight: FontWeight.w600,
-                                ),
+                    if (widget.senderName != null && !widget.isMine)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 4),
+                        child: Text(
+                          widget.senderName!,
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            color: theme.colorScheme.primary,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
                       ),
-                    if (loading)
+                    if (widget.loading)
                       const SizedBox.square(
                         dimension: 18,
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
                     else ...[
                       Text(
-                        recalled ? '消息已撤回' : text,
-                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                              color: textColor,
-                              fontStyle: recalled
-                                  ? FontStyle.italic
-                                  : FontStyle.normal,
-                            ),
+                        widget.recalled ? '消息已撤回' : widget.text,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: textColor,
+                          fontStyle: widget.recalled
+                              ? FontStyle.italic
+                              : FontStyle.normal,
+                        ),
                       ),
-                      const SizedBox(height: 4),
-                      Text(
-                        message.createdAt.toLocal().toString().substring(11, 16),
-                        style:
-                            Theme.of(context).textTheme.labelSmall?.copyWith(
-                                  color: textColor.withValues(alpha: 0.72),
-                                ),
-                      ),
+                      if (widget.showTimestamp) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          _timeText(),
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: textColor.withValues(alpha: 0.72),
+                          ),
+                        ),
+                      ],
                     ],
                   ],
                 ),

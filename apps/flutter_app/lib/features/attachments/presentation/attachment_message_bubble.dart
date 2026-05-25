@@ -42,6 +42,7 @@ class AttachmentMessageBubble extends ConsumerStatefulWidget {
 class _AttachmentMessageBubbleState
     extends ConsumerState<AttachmentMessageBubble> {
   Future<Uint8List>? _bytesFuture;
+  double? _downloadProgress;
 
   @override
   void initState() {
@@ -51,13 +52,14 @@ class _AttachmentMessageBubbleState
 
   Future<void> _startAutoDownloadIfNeeded() async {
     if (await _shouldAutoDownload() && mounted) {
-      setState(_startDownload);
+      _startDownload();
     }
   }
 
   Future<bool> _shouldAutoDownload() async {
     final userId = ref.read(sessionControllerProvider).user?.id;
     if (userId == null) return false;
+    if (widget.payload.type == AttachmentKind.sticker) return true;
     if (widget.message.senderUserId == userId) return true;
     final threshold = await ref
         .read(conversationLocalSettingsProvider)
@@ -68,11 +70,39 @@ class _AttachmentMessageBubbleState
     return threshold > 0 && widget.payload.originalSize <= threshold;
   }
 
-  void _startDownload() {
-    _bytesFuture ??= _loadBytes();
+  Future<void> _startDownload() async {
+    if (_bytesFuture != null) return;
+    setState(() => _downloadProgress = 0);
+    final future = _loadBytes(
+      onReceiveProgress: (received, total) {
+        if (!mounted) return;
+        if (total <= 0) {
+          setState(() => _downloadProgress = null);
+          return;
+        }
+        setState(() => _downloadProgress = received / total);
+      },
+    );
+    setState(() => _bytesFuture = future);
+    try {
+      await future;
+    } finally {
+      if (mounted) {
+        setState(() => _downloadProgress = null);
+      }
+    }
   }
 
-  Future<Uint8List> _loadBytes() async {
+  Future<Uint8List> _ensureBytesLoaded() async {
+    if (_bytesFuture == null) {
+      await _startDownload();
+    }
+    return _bytesFuture!;
+  }
+
+  Future<Uint8List> _loadBytes({
+    void Function(int received, int total)? onReceiveProgress,
+  }) async {
     final userId = ref.read(sessionControllerProvider).user?.id;
     if (userId != null) {
       final cached = await ref
@@ -89,6 +119,7 @@ class _AttachmentMessageBubbleState
     );
     final encryptedBytes = await repository.downloadEncryptedBytes(
       downloadUrl: downloadUrl,
+      onReceiveProgress: onReceiveProgress,
     );
     final bytes = await decryptAttachment(
       EncryptedAttachmentPayload(
@@ -107,182 +138,388 @@ class _AttachmentMessageBubbleState
     return bytes;
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final payload = widget.payload;
-    final alignment =
-        widget.isMine ? Alignment.centerRight : Alignment.centerLeft;
-    return SwipeReplyContainer(
-      onReply: widget.onReply,
-      child: GestureDetector(
-        onLongPress: () => _showActions(context),
-        child: Align(
-          alignment: alignment,
-          child: _bytesFuture == null
-              ? _DownloadPrompt(
-                  payload: payload,
-                  isMine: widget.isMine,
-                  onDownload: () => setState(_startDownload),
-                )
-              : FutureBuilder<Uint8List>(
-                  future: _bytesFuture,
-                  builder: (context, snapshot) {
-                    if (snapshot.hasError) {
-                      return _ErrorAttachment(
-                        text: switch (payload.type) {
-                          AttachmentKind.image => '图片加载失败',
-                          AttachmentKind.video => '视频加载失败',
-                          AttachmentKind.sticker => '表情加载失败',
-                          AttachmentKind.file => '文件加载失败',
-                        },
-                      );
-                    }
-                    if (!snapshot.hasData) {
-                      return _LoadingAttachment(
-                        isSticker: payload.type == AttachmentKind.sticker,
-                      );
-                    }
-                    final bytes = snapshot.data!;
-                    return switch (payload.type) {
-                      AttachmentKind.image => _ImageAttachment(
-                          bytes: bytes,
-                          isMine: widget.isMine,
-                          createdAt: widget.message.createdAt,
-                        ),
-                      AttachmentKind.video => VideoAttachmentView(
-                          bytes: bytes,
-                          fileName: payload.fileName?.trim().isNotEmpty == true
-                              ? payload.fileName!.trim()
-                              : 'video.mp4',
-                          mimeType: payload.mimeType,
-                          isMine: widget.isMine,
-                          createdAt: widget.message.createdAt,
-                        ),
-                      AttachmentKind.sticker =>
-                        _StickerAttachment(bytes: bytes),
-                      AttachmentKind.file => _FileAttachment(
-                          bytes: bytes,
-                          payload: payload,
-                          isMine: widget.isMine,
-                          createdAt: widget.message.createdAt,
-                        ),
-                    };
-                  },
-                ),
+  Future<void> _saveToDevice(Uint8List bytes, String fileName) async {
+    if (widget.payload.type == AttachmentKind.image && !PlatformInfo.isWeb) {
+      await Gal.putImageBytes(bytes, album: 'NikuChat');
+      return;
+    }
+    await FilePicker.platform.saveFile(
+      dialogTitle: '保存附件',
+      fileName: fileName,
+      bytes: bytes,
+    );
+  }
+
+  Future<void> _shareBytes(Uint8List bytes, String fileName) {
+    return SharePlus.instance.share(
+      ShareParams(
+        files: [
+          XFile.fromData(
+            bytes,
+            name: fileName,
+            mimeType: widget.payload.mimeType,
+          ),
+        ],
+      ),
+    );
+  }
+
+  String get _displayName {
+    final trimmed = widget.payload.fileName?.trim();
+    if (trimmed != null && trimmed.isNotEmpty) {
+      return trimmed;
+    }
+    return switch (widget.payload.type) {
+      AttachmentKind.image => '图片',
+      AttachmentKind.video => '视频',
+      AttachmentKind.sticker => '表情包',
+      AttachmentKind.file => '附件',
+    };
+  }
+
+  String get _detailTimeText {
+    final local = widget.message.createdAt.toLocal();
+    final two = (int value) => value.toString().padLeft(2, '0');
+    return '${local.year}-${two(local.month)}-${two(local.day)} '
+        '${two(local.hour)}:${two(local.minute)}:${two(local.second)}';
+  }
+
+  Future<void> _showImageActions() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.save_alt_outlined),
+              title: const Text('保存到本地'),
+              onTap: () async {
+                Navigator.of(context).pop();
+                try {
+                  final bytes = await _ensureBytesLoaded();
+                  if (!mounted) return;
+                  await _saveToDevice(bytes, _displayName);
+                  ScaffoldMessenger.of(this.context).showSnackBar(
+                    const SnackBar(content: Text('已保存到本地')),
+                  );
+                } catch (error) {
+                  if (!mounted) return;
+                  ScaffoldMessenger.of(this.context).showSnackBar(
+                    SnackBar(content: Text('保存失败：$error')),
+                  );
+                }
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.open_in_new_outlined),
+              title: const Text('打开 / 分享'),
+              onTap: () async {
+                Navigator.of(context).pop();
+                final bytes = await _ensureBytesLoaded();
+                if (!mounted) return;
+                await _shareBytes(bytes, _displayName);
+              },
+            ),
+            if (widget.onReply != null)
+              ListTile(
+                leading: const Icon(Icons.reply_outlined),
+                title: const Text('引用'),
+                onTap: () {
+                  Navigator.of(context).pop();
+                  widget.onReply?.call();
+                },
+              ),
+            ListTile(
+              leading: const Icon(Icons.info_outline),
+              title: const Text('详情'),
+              onTap: () {
+                Navigator.of(context).pop();
+                _showDetailsSheet();
+              },
+            ),
+          ],
         ),
       ),
     );
   }
 
-  void _showActions(BuildContext context) {
-    showModalBottomSheet<void>(
+  Future<void> _showFileActions() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.open_in_new_outlined),
+              title: const Text('打开 / 分享'),
+              onTap: () async {
+                Navigator.of(context).pop();
+                final bytes = await _ensureBytesLoaded();
+                if (!mounted) return;
+                await _shareBytes(bytes, _displayName);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.save_alt_outlined),
+              title: const Text('保存到本地'),
+              onTap: () async {
+                Navigator.of(context).pop();
+                try {
+                  final bytes = await _ensureBytesLoaded();
+                  if (!mounted) return;
+                  await _saveToDevice(bytes, _displayName);
+                  ScaffoldMessenger.of(this.context).showSnackBar(
+                    const SnackBar(content: Text('已保存到本地')),
+                  );
+                } catch (error) {
+                  if (!mounted) return;
+                  ScaffoldMessenger.of(this.context).showSnackBar(
+                    SnackBar(content: Text('保存失败：$error')),
+                  );
+                }
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.info_outline),
+              title: const Text('查看详情'),
+              onTap: () {
+                Navigator.of(context).pop();
+                _showDetailsSheet();
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showDetailsSheet() async {
+    await showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
       builder: (context) => SafeArea(
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-          child: OverflowBar(
-            alignment: MainAxisAlignment.end,
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (widget.onReply != null)
-                TextButton.icon(
-                  onPressed: () {
-                    Navigator.of(context).pop();
-                    widget.onReply?.call();
-                  },
-                  icon: const Icon(Icons.reply),
-                  label: const Text('引用'),
-                ),
-              if (widget.onRecall != null)
-                TextButton.icon(
-                  onPressed: () {
-                    Navigator.of(context).pop();
-                    widget.onRecall?.call();
-                  },
-                  icon: const Icon(Icons.undo),
-                  label: const Text('撤回'),
-                ),
+              Text(
+                _displayName,
+                style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+              ),
+              const SizedBox(height: 16),
+              _DetailRow(
+                  label: '类型', value: _attachmentTypeText(widget.payload.type)),
+              _DetailRow(
+                  label: '大小',
+                  value: _formatBytes(widget.payload.originalSize)),
+              _DetailRow(label: '加密', value: '已加密'),
+              _DetailRow(label: 'MIME', value: widget.payload.mimeType),
+              _DetailRow(label: '发送时间', value: _detailTimeText),
+              _DetailRow(label: '设备 ID', value: widget.message.senderDeviceId),
             ],
           ),
         ),
       ),
     );
   }
+
+  Future<void> _openImageViewer(Uint8List bytes) async {
+    await Navigator.of(context).push<void>(
+      PageRouteBuilder<void>(
+        opaque: false,
+        barrierDismissible: true,
+        pageBuilder: (context, animation, secondaryAnimation) {
+          return FadeTransition(
+            opacity: animation,
+            child: _ImageViewerPage(
+                bytes: bytes, tag: widget.payload.attachmentId),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildBody(AsyncSnapshot<Uint8List> snapshot) {
+    if (snapshot.hasError) {
+      return _ErrorAttachment(
+        text: switch (widget.payload.type) {
+          AttachmentKind.image => '图片加载失败',
+          AttachmentKind.video => '视频加载失败',
+          AttachmentKind.sticker => '表情包加载失败',
+          AttachmentKind.file => '附件加载失败',
+        },
+      );
+    }
+    if (!snapshot.hasData) {
+      if (widget.payload.type == AttachmentKind.file) {
+        return _FileCard(
+          name: _displayName,
+          meta: '${_formatBytes(widget.payload.originalSize)} · 已加密',
+          onTap: _showFileActions,
+        );
+      }
+      return _AttachmentDownloadCard(
+        payload: widget.payload,
+        progress: _downloadProgress,
+        onTap: _startDownload,
+      );
+    }
+
+    final bytes = snapshot.data!;
+    return switch (widget.payload.type) {
+      AttachmentKind.image => _ImageThumbnail(
+          bytes: bytes,
+          tag: widget.payload.attachmentId,
+          onTap: () => _openImageViewer(bytes),
+        ),
+      AttachmentKind.video => VideoAttachmentView(
+          bytes: bytes,
+          fileName: _displayName,
+          mimeType: widget.payload.mimeType,
+          isMine: widget.isMine,
+          createdAt: widget.message.createdAt,
+        ),
+      AttachmentKind.sticker => _StickerAttachment(bytes: bytes),
+      AttachmentKind.file => _FileCard(
+          name: _displayName,
+          meta: '${_formatBytes(widget.payload.originalSize)} · 已加密',
+          onTap: _showFileActions,
+        ),
+    };
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final alignment =
+        widget.isMine ? Alignment.centerRight : Alignment.centerLeft;
+    final isSticker = widget.payload.type == AttachmentKind.sticker;
+    final pendingBody = isSticker
+        ? const SizedBox.shrink()
+        : _buildBody(const AsyncSnapshot<Uint8List>.nothing());
+    final VoidCallback? longPressHandler = switch (widget.payload.type) {
+      AttachmentKind.image => () => unawaited(_showImageActions()),
+      AttachmentKind.file => () => unawaited(_showFileActions()),
+      AttachmentKind.sticker => widget.onReply,
+      AttachmentKind.video => widget.onReply,
+    };
+
+    return SwipeReplyContainer(
+      onReply: widget.onReply,
+      child: GestureDetector(
+        onLongPress: longPressHandler,
+        child: Align(
+          alignment: alignment,
+          child: _bytesFuture == null
+              ? pendingBody
+              : FutureBuilder<Uint8List>(
+                  future: _bytesFuture,
+                  builder: (context, snapshot) => _buildBody(snapshot),
+                ),
+        ),
+      ),
+    );
+  }
 }
 
-class _DownloadPrompt extends StatelessWidget {
-  const _DownloadPrompt({
+class _AttachmentDownloadCard extends StatelessWidget {
+  const _AttachmentDownloadCard({
     required this.payload,
-    required this.isMine,
-    required this.onDownload,
+    required this.progress,
+    required this.onTap,
   });
 
   final AttachmentMessagePayload payload;
-  final bool isMine;
-  final VoidCallback onDownload;
+  final double? progress;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final name = switch (payload.type) {
-      AttachmentKind.image => '图片附件',
-      AttachmentKind.video => payload.fileName?.trim().isNotEmpty == true
-          ? payload.fileName!.trim()
-          : '视频附件',
-      AttachmentKind.sticker => '表情包',
-      AttachmentKind.file => payload.fileName?.trim().isNotEmpty == true
-          ? payload.fileName!.trim()
-          : 'encrypted-file',
-    };
-    final icon = switch (payload.type) {
-      AttachmentKind.image => Icons.image_outlined,
-      AttachmentKind.video => Icons.videocam_outlined,
-      AttachmentKind.sticker => Icons.emoji_emotions_outlined,
-      AttachmentKind.file => Icons.insert_drive_file_outlined,
-    };
+    final scheme = Theme.of(context).colorScheme;
+    final downloading = progress != null;
+    final isImage = payload.type == AttachmentKind.image;
+
     return ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 320),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: isMine
-              ? colorScheme.primaryContainer
-              : colorScheme.surfaceContainerHighest,
-          borderRadius: BorderRadius.circular(16),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Column(
-            crossAxisAlignment:
-                isMine ? CrossAxisAlignment.end : CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(icon),
-                  const SizedBox(width: 10),
-                  Flexible(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          name,
+      constraints: BoxConstraints(
+        maxWidth: isImage ? 240 : 280,
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(18),
+        onTap: onTap,
+        child: Ink(
+          decoration: BoxDecoration(
+            color: scheme.surfaceContainerHighest,
+            borderRadius: BorderRadius.circular(18),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (isImage)
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(14),
+                    child: Container(
+                      height: 156,
+                      width: double.infinity,
+                      color: scheme.surfaceContainer,
+                      alignment: Alignment.center,
+                      child: Icon(
+                        Icons.image_outlined,
+                        size: 42,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  )
+                else
+                  Row(
+                    children: [
+                      Icon(
+                        payload.type == AttachmentKind.video
+                            ? Icons.videocam_outlined
+                            : Icons.insert_drive_file_outlined,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          payload.fileName?.trim().isNotEmpty == true
+                              ? payload.fileName!.trim()
+                              : '附件',
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                         ),
-                        Text(_formatBytes(payload.originalSize)),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
+                const SizedBox(height: 10),
+                Text(
+                  downloading ? '下载中' : '点击下载',
+                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  '${_formatBytes(payload.originalSize)} · 已加密',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
+                ),
+                if (downloading) ...[
+                  const SizedBox(height: 10),
+                  LinearProgressIndicator(value: progress),
                 ],
-              ),
-              const SizedBox(height: 8),
-              FilledButton.icon(
-                onPressed: onDownload,
-                icon: const Icon(Icons.download),
-                label: const Text('下载并解密'),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -290,88 +527,32 @@ class _DownloadPrompt extends StatelessWidget {
   }
 }
 
-class _ImageAttachment extends StatelessWidget {
-  const _ImageAttachment({
+class _ImageThumbnail extends StatelessWidget {
+  const _ImageThumbnail({
     required this.bytes,
-    required this.isMine,
-    required this.createdAt,
+    required this.tag,
+    required this.onTap,
   });
 
   final Uint8List bytes;
-  final bool isMine;
-  final DateTime createdAt;
-
-  Future<void> _saveToAlbum(BuildContext context) async {
-    if (PlatformInfo.isWeb) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('网页端暂不支持保存到相册')),
-      );
-      return;
-    }
-    try {
-      await Gal.putImageBytes(
-        bytes,
-        album: '匿爪',
-      );
-      if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('图片已保存到相册')),
-      );
-    } catch (error) {
-      if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('保存图片失败：$error')),
-      );
-    }
-  }
+  final String tag;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: isMine
-            ? colorScheme.primaryContainer
-            : colorScheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(6),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(12),
-              child: GestureDetector(
-                onTap: () => showDialog<void>(
-                  context: context,
-                  builder: (context) => Dialog(
-                    child: InteractiveViewer(child: Image.memory(bytes)),
-                  ),
-                ),
-                child: Image.memory(
-                  bytes,
-                  width: 240,
-                  fit: BoxFit.contain,
-                ),
-              ),
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 240, maxHeight: 320),
+      child: GestureDetector(
+        onTap: onTap,
+        child: Hero(
+          tag: tag,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(18),
+            child: Image.memory(
+              bytes,
+              fit: BoxFit.cover,
             ),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                TextButton.icon(
-                  onPressed: () => _saveToAlbum(context),
-                  icon: const Icon(Icons.save_alt_outlined),
-                  label: const Text('保存到相册'),
-                ),
-                Text(
-                  createdAt.toLocal().toString().substring(11, 16),
-                  style: Theme.of(context).textTheme.labelSmall,
-                ),
-              ],
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -385,107 +566,93 @@ class _StickerAttachment extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Image.memory(
-      bytes,
-      width: 160,
-      height: 160,
-      fit: BoxFit.contain,
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0.94, end: 1),
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOut,
+      builder: (context, value, child) {
+        return Opacity(
+          opacity: value.clamp(0, 1),
+          child: Transform.scale(scale: value, child: child),
+        );
+      },
+      child: Image.memory(
+        bytes,
+        width: 160,
+        height: 160,
+        fit: BoxFit.contain,
+      ),
     );
   }
 }
 
-class _FileAttachment extends StatelessWidget {
-  const _FileAttachment({
-    required this.bytes,
-    required this.payload,
-    required this.isMine,
-    required this.createdAt,
+class _FileCard extends StatelessWidget {
+  const _FileCard({
+    required this.name,
+    required this.meta,
+    required this.onTap,
   });
 
-  final Uint8List bytes;
-  final AttachmentMessagePayload payload;
-  final bool isMine;
-  final DateTime createdAt;
+  final String name;
+  final String meta;
+  final Future<void> Function() onTap;
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final name = payload.fileName?.trim().isNotEmpty == true
-        ? payload.fileName!.trim()
-        : 'encrypted-file';
+    final scheme = Theme.of(context).colorScheme;
     return ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 320),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: isMine
-              ? colorScheme.primaryContainer
-              : colorScheme.surfaceContainerHighest,
-          borderRadius: BorderRadius.circular(16),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Column(
-            crossAxisAlignment:
-                isMine ? CrossAxisAlignment.end : CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(Icons.insert_drive_file_outlined),
-                  const SizedBox(width: 10),
-                  Flexible(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          name,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        Text(_formatBytes(payload.originalSize)),
-                      ],
-                    ),
+      constraints: const BoxConstraints(maxWidth: 280),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(18),
+        onTap: () => unawaited(onTap()),
+        child: Ink(
+          decoration: BoxDecoration(
+            color: scheme.surfaceContainerHighest,
+            borderRadius: BorderRadius.circular(18),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Row(
+              children: [
+                Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: scheme.surfaceContainer,
+                    borderRadius: BorderRadius.circular(12),
                   ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              TextButton.icon(
-                onPressed: () async {
-                  final savedPath = await FilePicker.platform.saveFile(
-                    dialogTitle: '保存文件',
-                    fileName: name,
-                    bytes: bytes,
-                  );
-                  if (savedPath != null && context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('文件已保存')),
-                    );
-                  }
-                },
-                icon: const Icon(Icons.save_alt),
-                label: const Text('保存到本地'),
-              ),
-              TextButton.icon(
-                onPressed: () => SharePlus.instance.share(
-                  ShareParams(
-                    files: [
-                      XFile.fromData(
-                        bytes,
-                        name: name,
-                        mimeType: payload.mimeType,
+                  alignment: Alignment.center,
+                  child: Icon(
+                    Icons.insert_drive_file_outlined,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        name,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                              fontWeight: FontWeight.w600,
+                            ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        meta,
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                              color: scheme.onSurfaceVariant,
+                            ),
                       ),
                     ],
                   ),
                 ),
-                icon: const Icon(Icons.open_in_new),
-                label: const Text('打开 / 分享'),
-              ),
-              Text(
-                createdAt.toLocal().toString().substring(11, 16),
-                style: Theme.of(context).textTheme.labelSmall,
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -493,17 +660,75 @@ class _FileAttachment extends StatelessWidget {
   }
 }
 
-class _LoadingAttachment extends StatelessWidget {
-  const _LoadingAttachment({required this.isSticker});
+class _ImageViewerPage extends StatelessWidget {
+  const _ImageViewerPage({
+    required this.bytes,
+    required this.tag,
+  });
 
-  final bool isSticker;
+  final Uint8List bytes;
+  final String tag;
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      width: isSticker ? 160 : 220,
-      height: isSticker ? 160 : 80,
-      child: const Center(child: CircularProgressIndicator()),
+    return Scaffold(
+      backgroundColor: Colors.black,
+      body: Stack(
+        children: [
+          Positioned.fill(
+            child: InteractiveViewer(
+              minScale: 0.8,
+              maxScale: 4,
+              child: Center(
+                child: Hero(
+                  tag: tag,
+                  child: Image.memory(bytes, fit: BoxFit.contain),
+                ),
+              ),
+            ),
+          ),
+          SafeArea(
+            child: Align(
+              alignment: Alignment.topRight,
+              child: IconButton(
+                onPressed: () => Navigator.of(context).pop(),
+                icon: const Icon(Icons.close, color: Colors.white),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DetailRow extends StatelessWidget {
+  const _DetailRow({
+    required this.label,
+    required this.value,
+  });
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
+          ),
+          const SizedBox(height: 4),
+          SelectableText(value),
+        ],
+      ),
     );
   }
 }
@@ -531,6 +756,15 @@ class _ErrorAttachment extends StatelessWidget {
       ),
     );
   }
+}
+
+String _attachmentTypeText(AttachmentKind kind) {
+  return switch (kind) {
+    AttachmentKind.image => '图片',
+    AttachmentKind.video => '视频',
+    AttachmentKind.sticker => '表情包',
+    AttachmentKind.file => '文件',
+  };
 }
 
 String _formatBytes(int bytes) {

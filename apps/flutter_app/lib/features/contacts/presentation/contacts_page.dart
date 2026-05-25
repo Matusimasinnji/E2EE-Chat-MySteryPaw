@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
@@ -15,6 +16,7 @@ import '../../conversations/data/conversation_local_settings.dart';
 import '../../conversations/data/conversation_repository.dart';
 import '../../keys/data/device_key_repository.dart';
 import '../../keys/presentation/key_backup_helpers.dart';
+import '../../settings/presentation/widgets/settings_group.dart';
 import '../data/contact_repository.dart';
 
 class ContactsPage extends ConsumerWidget {
@@ -28,6 +30,7 @@ class ContactsPage extends ConsumerWidget {
       );
       return Future.value();
     }
+
     final payload = jsonEncode({
       'kind': 'e2ee-contact-v1',
       'type': 'contactCode',
@@ -60,27 +63,51 @@ class ContactsPage extends ConsumerWidget {
     );
   }
 
-  Future<void> _addContact(BuildContext context, WidgetRef ref) async {
+  Future<void> _copyMyContactCode(BuildContext context, WidgetRef ref) async {
+    final contactCode = ref.read(sessionControllerProvider).user?.contactCode;
+    if (contactCode == null || contactCode.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('当前账号还没有联络码')),
+      );
+      return;
+    }
+
+    await Clipboard.setData(ClipboardData(text: contactCode));
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('联络码已复制')),
+      );
+    }
+  }
+
+  Future<void> _addContact(
+    BuildContext context,
+    WidgetRef ref, {
+    bool initialScan = false,
+  }) async {
     final user = ref.read(sessionControllerProvider).user;
     if (user == null) return;
-    final contact = await showModalBottomSheet<({UserSearchResult user, String kind, String value})>(
+
+    final result = await showModalBottomSheet<
+        ({UserSearchResult user, String kind, String value})>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (context) => const _AddContactSheet(),
+      builder: (context) => _AddContactSheet(initialScan: initialScan),
     );
-    if (contact == null) return;
+    if (result == null) return;
+
     await ref.read(contactRepositoryProvider).addEntry(
           user.id,
-          ContactEntry.fromUser(contact.user).copyWith(
-            preferredContactKind: contact.kind,
-            preferredContactValue: contact.value,
+          ContactEntry.fromUser(result.user).copyWith(
+            preferredContactKind: result.kind,
+            preferredContactValue: result.value,
           ),
         );
     ref.invalidate(contactsProvider);
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('已添加 ${contact.user.displayName}')),
+        SnackBar(content: Text('已添加 ${result.user.displayName}')),
       );
     }
   }
@@ -92,6 +119,7 @@ class ContactsPage extends ConsumerWidget {
   ) async {
     final userId = ref.read(sessionControllerProvider).user?.id;
     if (userId == null) return;
+
     final confirmed = await showDialog<bool>(
           context: context,
           builder: (context) => AlertDialog(
@@ -111,6 +139,7 @@ class ContactsPage extends ConsumerWidget {
         ) ??
         false;
     if (!confirmed) return;
+
     await ref.read(contactRepositoryProvider).remove(userId, contact.id);
     ref.invalidate(contactsProvider);
   }
@@ -123,6 +152,7 @@ class ContactsPage extends ConsumerWidget {
   ) async {
     final userId = ref.read(sessionControllerProvider).user?.id;
     if (userId == null) return;
+
     await ref.read(contactRepositoryProvider).setBlocked(
           userId,
           contact.id,
@@ -132,8 +162,9 @@ class ContactsPage extends ConsumerWidget {
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-            content: Text(
-                blocked ? '已拉黑 ${contact.title}' : '已取消拉黑 ${contact.title}')),
+          content:
+              Text(blocked ? '已拉黑 ${contact.title}' : '已取消拉黑 ${contact.title}'),
+        ),
       );
     }
   }
@@ -147,6 +178,7 @@ class ContactsPage extends ConsumerWidget {
       context.push('/chats/${contact.conversationId}');
       return;
     }
+
     final currentUserId = ref.read(sessionControllerProvider).user?.id;
     final conversation = await ref
         .read(conversationRepositoryProvider)
@@ -159,6 +191,7 @@ class ContactsPage extends ConsumerWidget {
             isGuest: contact.isGuest,
           ),
         );
+
     if (currentUserId != null) {
       await ref
           .read(contactRepositoryProvider)
@@ -168,6 +201,7 @@ class ContactsPage extends ConsumerWidget {
           .writeRemark(currentUserId, conversation.id, contact.title);
       ref.invalidate(contactsProvider);
     }
+
     if (context.mounted) {
       context.push('/chats/${conversation.id}');
     }
@@ -175,14 +209,17 @@ class ContactsPage extends ConsumerWidget {
 
   Future<void> _createGroupFromContacts(
     BuildContext context,
-    WidgetRef ref,
-    List<ContactEntry> contacts,
-  ) async {
+    List<ContactEntry> contacts, {
+    bool initialTemporary = false,
+  }) async {
     final conversation = await showModalBottomSheet<ConversationSummary>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (context) => _CreateGroupFromContactsSheet(contacts: contacts),
+      builder: (context) => _CreateGroupFromContactsSheet(
+        contacts: contacts,
+        initialTemporary: initialTemporary,
+      ),
     );
     if (context.mounted && conversation != null) {
       context.push('/chats/${conversation.id}');
@@ -231,7 +268,7 @@ class ContactsPage extends ConsumerWidget {
                     onChanged: (_) => setSheetState(() {}),
                     decoration: const InputDecoration(
                       prefixIcon: Icon(Icons.search),
-                      hintText: '搜索本地联系人',
+                      hintText: '搜索联系人',
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -248,9 +285,10 @@ class ContactsPage extends ConsumerWidget {
                                 itemBuilder: (context, index) {
                                   final contact = results[index];
                                   return ListTile(
-                                    leading: const Icon(Icons.person_outline),
+                                    leading:
+                                        _ContactAvatar(name: contact.title),
                                     title: Text(contact.title),
-                                    subtitle: Text(contact.summaryText),
+                                    subtitle: Text(_contactSubtitle(contact)),
                                     onTap: () {
                                       Navigator.of(context).pop();
                                       context.push(
@@ -271,6 +309,56 @@ class ContactsPage extends ConsumerWidget {
     controller.dispose();
   }
 
+  Future<void> _showContactActions(
+    BuildContext context,
+    WidgetRef ref,
+    ContactEntry contact,
+  ) async {
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.chat_bubble_outline),
+              title: const Text('开始聊天'),
+              onTap: () => Navigator.of(context).pop('chat'),
+            ),
+            ListTile(
+              leading: Icon(
+                contact.blocked
+                    ? Icons.remove_circle_outline
+                    : Icons.block_outlined,
+              ),
+              title: Text(contact.blocked ? '取消拉黑' : '拉黑'),
+              onTap: () => Navigator.of(context).pop('block'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.delete_outline),
+              title: const Text('删除联系人'),
+              onTap: () => Navigator.of(context).pop('delete'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!context.mounted || action == null) return;
+
+    switch (action) {
+      case 'chat':
+        await _startChat(context, ref, contact);
+        break;
+      case 'block':
+        await _toggleBlock(context, ref, contact, !contact.blocked);
+        break;
+      case 'delete':
+        await _removeContact(context, ref, contact);
+        break;
+    }
+  }
+
   Future<void> _showAddActions(
     BuildContext context,
     WidgetRef ref,
@@ -283,15 +371,20 @@ class ContactsPage extends ConsumerWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const ListTile(title: Text('添加')),
+            const ListTile(title: Text('添加联系人')),
             ListTile(
-              leading: const Icon(Icons.person_add_alt_1_outlined),
-              title: const Text('添加联系人'),
-              onTap: () => Navigator.of(context).pop('add_contact'),
+              leading: const Icon(Icons.qr_code_scanner),
+              title: const Text('扫描二维码'),
+              onTap: () => Navigator.of(context).pop('scan_qr'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.person_search_outlined),
+              title: const Text('输入联络码'),
+              onTap: () => Navigator.of(context).pop('input_code'),
             ),
             ListTile(
               leading: const Icon(Icons.qr_code_2_outlined),
-              title: const Text('我的二维码'),
+              title: const Text('展示我的二维码'),
               onTap: () => Navigator.of(context).pop('my_qr'),
             ),
             ListTile(
@@ -301,17 +394,20 @@ class ContactsPage extends ConsumerWidget {
             ),
             ListTile(
               leading: const Icon(Icons.timer_outlined),
-              title: const Text('加入临时群组'),
-              onTap: () => Navigator.of(context).pop('join_temporary'),
+              title: const Text('创建临时群组'),
+              onTap: () => Navigator.of(context).pop('create_temporary_group'),
             ),
           ],
         ),
       ),
     );
     if (!context.mounted || action == null) return;
+
     switch (action) {
-      case 'add_contact':
-      case 'join_temporary':
+      case 'scan_qr':
+        await _addContact(context, ref, initialScan: true);
+        break;
+      case 'input_code':
         await _addContact(context, ref);
         break;
       case 'my_qr':
@@ -324,20 +420,39 @@ class ContactsPage extends ConsumerWidget {
           );
           return;
         }
-        await _createGroupFromContacts(context, ref, contacts);
+        await _createGroupFromContacts(context, contacts);
+        break;
+      case 'create_temporary_group':
+        await _createGroupFromContacts(
+          context,
+          contacts,
+          initialTemporary: true,
+        );
         break;
     }
+  }
+
+  static String _contactSubtitle(ContactEntry contact) {
+    final contactCode = contact.effectiveContactCode?.trim();
+    if (contactCode != null && contactCode.isNotEmpty) return contactCode;
+
+    final email = contact.effectiveEmail?.trim();
+    if (email != null && email.isNotEmpty) return email;
+    return '暂无联络信息';
   }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final contacts = ref.watch(contactsProvider);
     final contactItems = contacts.valueOrNull ?? const <ContactEntry>[];
+    final user = ref.watch(sessionControllerProvider).user;
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('联系人',
-            style: TextStyle(fontSize: 28, fontWeight: FontWeight.w700)),
+        title: const Text(
+          '联系人',
+          style: TextStyle(fontSize: 28, fontWeight: FontWeight.w700),
+        ),
         actions: [
           IconButton(
             tooltip: '搜索联系人',
@@ -347,9 +462,9 @@ class ContactsPage extends ConsumerWidget {
             icon: const Icon(Icons.search),
           ),
           IconButton(
-            tooltip: '添加',
+            tooltip: '添加联系人',
             onPressed: () => _showAddActions(context, ref, contactItems),
-            icon: const Icon(Icons.person_add_alt_1_outlined),
+            icon: const Icon(Icons.add),
           ),
         ],
       ),
@@ -361,91 +476,119 @@ class ContactsPage extends ConsumerWidget {
               items.where((item) => !item.blocked).toList(growable: false);
           final blockedItems =
               items.where((item) => item.blocked).toList(growable: false);
-          if (items.isEmpty) {
-            return Center(
-              child: Padding(
-                padding: const EdgeInsets.all(32),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
+
+          return ListView(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+            children: [
+              SettingsGroup(
+                title: '我的联络',
+                children: [
+                  SettingsRow(
+                    title: '我的二维码',
+                    subtitle: '展示给朋友扫码添加',
+                    leading: const Icon(Icons.qr_code_2_outlined),
+                    onTap: () => _showMyQr(context, ref),
+                  ),
+                  SettingsRow(
+                    title: '复制联络码',
+                    subtitle: user?.contactCode ?? '当前账号还没有联络码',
+                    leading: const Icon(Icons.copy_outlined),
+                    onTap: () => _copyMyContactCode(context, ref),
+                  ),
+                ],
+              ),
+              if (normalItems.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 64),
+                  child: Column(
+                    children: [
+                      Icon(
+                        Icons.contacts_outlined,
+                        size: 56,
+                        color: Theme.of(context).colorScheme.primary,
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        '还没有联系人',
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        '点击右上角 +，通过扫码或联络码添加联系人。',
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.bodyMedium,
+                      ),
+                    ],
+                  ),
+                )
+              else
+                SettingsGroup(
+                  title: '联系人',
                   children: [
-                    Icon(
-                      Icons.contacts_outlined,
-                      size: 56,
-                      color: Theme.of(context).colorScheme.primary,
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      '还没有联系人',
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      '使用右上角添加联系人，或让对方扫描你的二维码。',
-                      textAlign: TextAlign.center,
-                      style: Theme.of(context).textTheme.bodyMedium,
-                    ),
+                    for (final contact in normalItems)
+                      _ContactRow(
+                        contact: contact,
+                        subtitle: _contactSubtitle(contact),
+                        onTap: () => context.push(
+                          '/contacts/${Uri.encodeComponent(contact.id)}',
+                        ),
+                        onLongPress: () =>
+                            _showContactActions(context, ref, contact),
+                      ),
                   ],
                 ),
+              SettingsGroup(
+                title: '黑名单',
+                children: [
+                  SettingsRow(
+                    title: '已拉黑 ${blockedItems.length} 人',
+                    subtitle: blockedItems.isEmpty
+                        ? '暂无已拉黑联系人'
+                        : blockedItems.map((item) => item.title).join('、'),
+                    leading: const Icon(Icons.block_outlined),
+                    onTap: blockedItems.isEmpty
+                        ? null
+                        : () => showModalBottomSheet<void>(
+                              context: context,
+                              showDragHandle: true,
+                              builder: (context) => SafeArea(
+                                child: ListView.separated(
+                                  shrinkWrap: true,
+                                  itemCount: blockedItems.length,
+                                  separatorBuilder: (_, __) =>
+                                      const Divider(height: 1),
+                                  itemBuilder: (context, index) {
+                                    final contact = blockedItems[index];
+                                    return ListTile(
+                                      leading:
+                                          _ContactAvatar(name: contact.title),
+                                      title: Text(contact.title),
+                                      subtitle: Text(_contactSubtitle(contact)),
+                                      trailing: const Icon(Icons.chevron_right),
+                                      onTap: () {
+                                        Navigator.of(context).pop();
+                                        context.push(
+                                          '/contacts/${Uri.encodeComponent(contact.id)}',
+                                        );
+                                      },
+                                      onLongPress: () async {
+                                        Navigator.of(context).pop();
+                                        await _showContactActions(
+                                          context,
+                                          ref,
+                                          contact,
+                                        );
+                                      },
+                                    );
+                                  },
+                                ),
+                              ),
+                            ),
+                  ),
+                ],
               ),
-            );
-          }
-Widget buildContactCard(ContactEntry contact) {
-  return Card(
-    elevation: 0,
-    child: ListTile(
-      leading: CircleAvatar(
-        child: Text(
-          contact.title.isEmpty ? '?' : contact.title.substring(0, 1).toUpperCase(),
-        ),
-      ),
-      title: Text(contact.title),
-      subtitle: Text(contact.summaryText),
-      isThreeLine: contact.showsMultipleIdentityLines,
-      trailing: PopupMenuButton<String>(
-        onSelected: (value) {
-          if (value == 'chat') {
-            _startChat(context, ref, contact);
-          } else if (value == 'block') {
-            _toggleBlock(context, ref, contact, true);
-          } else if (value == 'unblock') {
-            _toggleBlock(context, ref, contact, false);
-          } else if (value == 'delete') {
-            _removeContact(context, ref, contact);
-          }
-        },
-        itemBuilder: (context) => [
-          const PopupMenuItem(value: 'chat', child: Text('发消息')),
-          if (contact.blocked)
-            const PopupMenuItem(value: 'unblock', child: Text('取消拉黑'))
-          else
-            const PopupMenuItem(value: 'block', child: Text('拉黑')),
-          const PopupMenuItem(value: 'delete', child: Text('删除')),
-        ],
-      ),
-      onTap: () => context.push('/contacts/${Uri.encodeComponent(contact.id)}'),
-    ),
-  );
-}
-
-return ListView(
-  padding: const EdgeInsets.all(12),
-  children: [
-    if (blockedItems.isNotEmpty)
-      Card(
-        elevation: 0,
-        child: ExpansionTile(
-          leading: const Icon(Icons.block_outlined),
-          title: const Text('本机黑名单'),
-          subtitle: Text('已拉黑 ${blockedItems.length} 人'),
-          initiallyExpanded: false,
-          children: [
-            for (final contact in blockedItems) buildContactCard(contact),
-          ],
-        ),
-      ),
-    for (final contact in normalItems) buildContactCard(contact),
-  ],
-);
+            ],
+          );
         },
       ),
       bottomNavigationBar: const AppBottomNav(currentIndex: 1),
@@ -453,10 +596,80 @@ return ListView(
   }
 }
 
+class _ContactRow extends StatelessWidget {
+  const _ContactRow({
+    required this.contact,
+    required this.subtitle,
+    required this.onTap,
+    required this.onLongPress,
+  });
+
+  final ContactEntry contact;
+  final String subtitle;
+  final VoidCallback onTap;
+  final VoidCallback onLongPress;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      onLongPress: onLongPress,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        child: Row(
+          children: [
+            _ContactAvatar(name: contact.title),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    contact.title,
+                    style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            const Icon(Icons.chevron_right),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ContactAvatar extends StatelessWidget {
+  const _ContactAvatar({required this.name});
+
+  final String name;
+
+  @override
+  Widget build(BuildContext context) {
+    final initial =
+        name.trim().isEmpty ? '?' : name.trim().substring(0, 1).toUpperCase();
+    return CircleAvatar(child: Text(initial));
+  }
+}
+
 class _CreateGroupFromContactsSheet extends ConsumerStatefulWidget {
-  const _CreateGroupFromContactsSheet({required this.contacts});
+  const _CreateGroupFromContactsSheet({
+    required this.contacts,
+    this.initialTemporary = false,
+  });
 
   final List<ContactEntry> contacts;
+  final bool initialTemporary;
 
   @override
   ConsumerState<_CreateGroupFromContactsSheet> createState() =>
@@ -468,9 +681,15 @@ class _CreateGroupFromContactsSheetState
   final _titleController = TextEditingController();
   final _maxMembersController = TextEditingController(text: '20');
   final Set<String> _selected = <String>{};
-  bool _temporary = false;
+  late bool _temporary;
   bool _creating = false;
   String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _temporary = widget.initialTemporary;
+  }
 
   @override
   void dispose() {
@@ -481,9 +700,10 @@ class _CreateGroupFromContactsSheetState
 
   Future<void> _createGroup() async {
     if (!_temporary && _selected.isEmpty) {
-      setState(() => _error = '请至少选择 1 个联系人');
+      setState(() => _error = '请至少选择 1 位联系人');
       return;
     }
+
     setState(() {
       _creating = true;
       _error = null;
@@ -504,11 +724,12 @@ class _CreateGroupFromContactsSheetState
         }
         return;
       }
+
       final selectedContacts = widget.contacts
           .where((contact) => _selected.contains(contact.id))
           .toList(growable: false);
       final fallbackTitle =
-          selectedContacts.map((contact) => contact.title).join(', ');
+          selectedContacts.map((contact) => contact.title).join('、');
       final rawTitle = _titleController.text.trim().isEmpty
           ? fallbackTitle
           : _titleController.text.trim();
@@ -517,7 +738,11 @@ class _CreateGroupFromContactsSheetState
         memberUserIds: selectedContacts.map((contact) => contact.id).toList(),
       );
       createdConversation = conversation;
-      final members = await repository.listMemberKeys(conversation.id);
+
+      final members = await repository.listMemberKeys(
+        conversation.id,
+        verifySignatures: false,
+      );
       final localRecord = await ref.read(identityKeyManagerProvider).read();
       final senderDeviceId = localRecord?.serverDeviceId;
       final currentUserId = ref.read(sessionControllerProvider).user?.id;
@@ -526,10 +751,23 @@ class _CreateGroupFromContactsSheetState
           currentUserId == null) {
         throw const AppError('请先上传本设备公钥');
       }
+
       final crypto = MessageCryptoService(
         identityKeyManager: ref.read(identityKeyManagerProvider),
         groupKeyStore: ref.read(groupKeyStoreProvider),
       );
+      final missingMembers = members
+          .where((member) =>
+              member.removedAt == null &&
+              member.devices.where((device) => device.isActive).isEmpty)
+          .map((member) =>
+              member.displayName.isEmpty ? member.userId : member.displayName)
+          .toList(growable: false);
+      if (missingMembers.isNotEmpty) {
+        throw AppError(
+          '以下成员缺少可用设备密钥，暂时无法建群：${missingMembers.join('、')}',
+        );
+      }
       final nextKeyVersion = (conversation.currentKeyVersion ?? 0) + 1;
       final envelopes = await crypto.createGroupKeyEnvelopes(
         conversationId: conversation.id,
@@ -549,9 +787,7 @@ class _CreateGroupFromContactsSheetState
       }
     } on AppError catch (error) {
       if (mounted) {
-        setState(() => _error = error.code == 'INVALID_KEY_ENVELOPES'
-            ? '群成员设备密钥不完整或不可验证。请让相关成员先上传设备密钥后再重试。'
-            : error.message);
+        setState(() => _error = error.message);
       }
       if (error.code == 'INVALID_KEY_ENVELOPES' &&
           createdConversation != null) {
@@ -585,6 +821,7 @@ class _CreateGroupFromContactsSheetState
   ) {
     final roomCode = result.roomCode;
     if (roomCode == null || roomCode.isEmpty) return Future.value();
+
     final payload = jsonEncode({
       'kind': 'e2ee-temporary-room-v1',
       'roomCode': roomCode,
@@ -608,13 +845,13 @@ class _CreateGroupFromContactsSheetState
               style: Theme.of(context).textTheme.headlineSmall,
             ),
             const SizedBox(height: 8),
-            Text('到期时间：${result.closesAt.toLocal()}'),
+            Text('关闭时间：${result.closesAt.toLocal()}'),
           ],
         ),
         actions: [
           FilledButton(
             onPressed: () => Navigator.of(context).pop(),
-            child: const Text('进入房间'),
+            child: const Text('进入群组'),
           ),
         ],
       ),
@@ -631,14 +868,17 @@ class _CreateGroupFromContactsSheetState
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text('创建群聊', style: Theme.of(context).textTheme.titleLarge),
+            Text(
+              _temporary ? '创建临时群组' : '创建群聊',
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
             const SizedBox(height: 12),
             SegmentedButton<bool>(
               segments: const [
                 ButtonSegment(
                   value: false,
                   icon: Icon(Icons.groups_outlined),
-                  label: Text('普通群聊'),
+                  label: Text('群聊'),
                 ),
                 ButtonSegment(
                   value: true,
@@ -655,7 +895,7 @@ class _CreateGroupFromContactsSheetState
             TextField(
               controller: _titleController,
               decoration: const InputDecoration(
-                labelText: '群名称',
+                labelText: '名称',
                 prefixIcon: Icon(Icons.groups_outlined),
               ),
             ),
@@ -670,8 +910,8 @@ class _CreateGroupFromContactsSheetState
                 ),
               ),
             ],
-            const SizedBox(height: 12),
-            if (!_temporary)
+            if (!_temporary) ...[
+              const SizedBox(height: 12),
               ConstrainedBox(
                 constraints: const BoxConstraints(maxHeight: 360),
                 child: ListView.separated(
@@ -684,7 +924,7 @@ class _CreateGroupFromContactsSheetState
                     return CheckboxListTile(
                       value: selected,
                       title: Text(contact.title),
-                      subtitle: Text(contact.summaryText),
+                      subtitle: Text(ContactsPage._contactSubtitle(contact)),
                       onChanged: _creating
                           ? null
                           : (value) {
@@ -700,6 +940,7 @@ class _CreateGroupFromContactsSheetState
                   },
                 ),
               ),
+            ],
             if (_error != null) ...[
               const SizedBox(height: 8),
               Text(
@@ -717,7 +958,7 @@ class _CreateGroupFromContactsSheetState
                     )
                   : const Icon(Icons.group_add_outlined),
               label: Text(
-                _temporary ? '创建临时群组' : '创建群聊（${_selected.length + 1}人）',
+                _temporary ? '创建临时群组' : '创建群聊（${_selected.length + 1} 人）',
               ),
             ),
           ],
@@ -728,7 +969,9 @@ class _CreateGroupFromContactsSheetState
 }
 
 class _AddContactSheet extends ConsumerStatefulWidget {
-  const _AddContactSheet();
+  const _AddContactSheet({this.initialScan = false});
+
+  final bool initialScan;
 
   @override
   ConsumerState<_AddContactSheet> createState() => _AddContactSheetState();
@@ -737,10 +980,22 @@ class _AddContactSheet extends ConsumerStatefulWidget {
 class _AddContactSheetState extends ConsumerState<_AddContactSheet> {
   final _controller = TextEditingController();
   bool _searching = false;
+  bool _didAutoScan = false;
   String? _error;
   UserSearchResult? _result;
   String? _resolvedKind;
   String? _resolvedValue;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (widget.initialScan && !_didAutoScan && mounted) {
+        _didAutoScan = true;
+        _scan();
+      }
+    });
+  }
 
   @override
   void dispose() {
@@ -790,6 +1045,7 @@ class _AddContactSheetState extends ConsumerState<_AddContactSheet> {
       setState(() => _error = '请输入至少 3 个字符');
       return;
     }
+
     setState(() {
       _searching = true;
       _error = null;
@@ -852,7 +1108,7 @@ class _AddContactSheetState extends ConsumerState<_AddContactSheet> {
                       children: [
                         const Expanded(
                           child: Text(
-                            '扫描联系人二维码',
+                            '扫描二维码',
                             style: TextStyle(
                               color: Colors.white,
                               fontSize: 18,
@@ -874,6 +1130,7 @@ class _AddContactSheetState extends ConsumerState<_AddContactSheet> {
         ),
       );
       if (raw == null) return;
+
       final parsed = _parseContactQr(raw);
       if (parsed == null) {
         final roomCode = _parseRoomCode(raw);
@@ -881,7 +1138,7 @@ class _AddContactSheetState extends ConsumerState<_AddContactSheet> {
           await _joinRoom(roomCode);
           return;
         }
-        setState(() => _error = '二维码不是有效的联系人或临时群组二维码');
+        setState(() => _error = '二维码不是有效的联系人或临时群组邀请');
         return;
       }
       await _resolve(kind: parsed.kind, value: parsed.value);
@@ -893,6 +1150,7 @@ class _AddContactSheetState extends ConsumerState<_AddContactSheet> {
   Future<void> _pickImage() async {
     final picked = await KeyBackupFileHelper.pickImageFromGallery();
     if (picked == null) return;
+
     final scanController = MobileScannerController(
       autoStart: false,
       formats: const [BarcodeFormat.qrCode],
@@ -943,6 +1201,7 @@ class _AddContactSheetState extends ConsumerState<_AddContactSheet> {
         );
     controller.dispose();
     if (code == null || code.trim().isEmpty) return;
+
     setState(() {
       _searching = true;
       _error = null;
@@ -982,7 +1241,7 @@ class _AddContactSheetState extends ConsumerState<_AddContactSheet> {
               controller: _controller,
               textInputAction: TextInputAction.search,
               decoration: const InputDecoration(
-                labelText: '联络码或 email',
+                labelText: '联络码或邮箱',
                 prefixIcon: Icon(Icons.search),
               ),
               onSubmitted: (_) => _resolve(),
@@ -1034,16 +1293,18 @@ class _AddContactSheetState extends ConsumerState<_AddContactSheet> {
             if (_result != null) ...[
               const SizedBox(height: 10),
               Card(
+                elevation: 0,
                 child: ListTile(
                   leading: const CircleAvatar(child: Icon(Icons.person)),
                   title: Text(_result!.displayName),
-                  subtitle: Text(_result!.contactCode == null
-                      ? _result!.email
-                      : '${_result!.email}\n联络码：${_result!.contactCode}'),
-isThreeLine: _result!.contactCode != null,
-
+                  subtitle: Text(
+                    _result!.contactCode == null
+                        ? _result!.email
+                        : '${_result!.email}\n联络码：${_result!.contactCode}',
+                  ),
+                  isThreeLine: _result!.contactCode != null,
                 ),
-                ),
+              ),
               const SizedBox(height: 10),
               FilledButton(
                 onPressed: _searching

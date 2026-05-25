@@ -1,33 +1,28 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../app/app_bottom_nav.dart';
-import '../../../app/theme_mode_controller.dart';
 import '../../../app/app_version.dart';
+import '../../../app/theme_mode_controller.dart';
 import '../../../config/api_base_url_controller.dart';
 import '../../../config/api_settings_dialog.dart';
 import '../../../core/auth/session_controller.dart';
 import '../../../core/network/dio_factory.dart';
 import '../../../core/platform/platform_info.dart';
 import '../../../core/sync/message_sync_controller.dart';
+import '../../../core/sync/sync_settings.dart';
 import '../../auth/data/auth_repository.dart';
 import '../../conversations/data/conversation_cache_repository.dart';
 import '../../conversations/data/conversation_local_settings.dart';
 import '../../keys/data/device_key_repository.dart';
+import '../../settings/presentation/widgets/settings_group.dart';
+import '../../update/update_service.dart';
 import '../data/version_check_provider.dart';
 import '../data/version_check_service.dart';
-import '../../update/update_service.dart';
-
-final globalPrivacyBlurEnabledProvider = FutureProvider.autoDispose<bool>((ref) {
-  final userId = ref.watch(sessionControllerProvider).user?.id;
-  if (userId == null) return true;
-  return ref
-      .watch(conversationLocalSettingsProvider)
-      .globalPrivacyBlurEnabled(userId);
-});
 
 class MyPage extends ConsumerWidget {
   const MyPage({super.key});
@@ -43,6 +38,7 @@ class MyPage extends ConsumerWidget {
         content: TextField(
           controller: controller,
           decoration: const InputDecoration(labelText: '昵称'),
+          textInputAction: TextInputAction.done,
         ),
         actions: [
           TextButton(
@@ -68,6 +64,7 @@ class MyPage extends ConsumerWidget {
   Future<void> _editEmail(BuildContext context, WidgetRef ref) async {
     final user = ref.read(sessionControllerProvider).user;
     if (user == null) return;
+
     final emailController = TextEditingController(text: user.email);
     final passwordController = TextEditingController();
     final next = await showDialog<({String email, String password})>(
@@ -108,6 +105,7 @@ class MyPage extends ConsumerWidget {
     emailController.dispose();
     passwordController.dispose();
     if (next == null || next.email.isEmpty || next.password.isEmpty) return;
+
     final updated = await ref.read(authRepositoryProvider).updateEmail(
           email: next.email,
           currentPassword: next.password,
@@ -121,6 +119,7 @@ class MyPage extends ConsumerWidget {
     final currentController = TextEditingController();
     final nextController = TextEditingController();
     final confirmController = TextEditingController();
+
     final result = await showDialog<({String current, String next})>(
       context: context,
       builder: (context) => AlertDialog(
@@ -174,6 +173,7 @@ class MyPage extends ConsumerWidget {
     nextController.dispose();
     confirmController.dispose();
     if (result == null) return;
+
     await ref.read(authRepositoryProvider).updatePassword(
           currentPassword: result.current,
           nextPassword: result.next,
@@ -185,50 +185,141 @@ class MyPage extends ConsumerWidget {
     }
   }
 
-  Future<void> _logout(BuildContext context, WidgetRef ref) async {
-    final deleteLocal = await showDialog<bool>(
-          context: context,
-          builder: (context) => AlertDialog(
-            title: const Text('退出登录'),
-            content: const Text('是否同时删除本地缓存记录和本地设备密钥？不删除时，本地密钥会保留在此设备。'),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(context).pop(false),
-                child: const Text('仅退出'),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.of(context).pop(true),
-                child: const Text('删除并退出'),
-              ),
-            ],
-          ),
-        );
-    if (deleteLocal == null) return;
-    try {
-      await ref.read(authRepositoryProvider).logout();
-    } finally {
-      await ref.read(sessionCookieStoreProvider).clear();
-      ref.read(messageSyncControllerProvider.notifier).stop();
-      if (deleteLocal) {
-        try {
-          await ref.read(deviceKeyRepositoryProvider).deleteLocalIdentityKey();
-        } catch (_) {}
-      }
-      await ref.read(sessionControllerProvider.notifier).clear();
+  Future<void> _copyContactCode(BuildContext context, WidgetRef ref) async {
+    final contactCode = ref.read(sessionControllerProvider).user?.contactCode;
+    if (contactCode == null || contactCode.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('当前账号还没有联络码')),
+      );
+      return;
     }
+    await Clipboard.setData(ClipboardData(text: contactCode));
     if (context.mounted) {
-      context.go('/login');
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('联络码已复制')),
+      );
+    }
+  }
+
+  Future<void> _chooseThemeMode(BuildContext context, WidgetRef ref) async {
+    final next = await showModalBottomSheet<ThemeMode>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              title: const Text('跟随系统'),
+              onTap: () => Navigator.of(context).pop(ThemeMode.system),
+            ),
+            ListTile(
+              title: const Text('浅色模式'),
+              onTap: () => Navigator.of(context).pop(ThemeMode.light),
+            ),
+            ListTile(
+              title: const Text('深色模式'),
+              onTap: () => Navigator.of(context).pop(ThemeMode.dark),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (next != null) {
+      ref.read(themeModeProvider.notifier).state = next;
+    }
+  }
+
+  Future<void> _chooseAutoDownload(BuildContext context, WidgetRef ref) async {
+    final userId = ref.read(sessionControllerProvider).user?.id;
+    if (userId == null) return;
+
+    final next = await showModalBottomSheet<int>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              title: const Text('不自动下载'),
+              onTap: () => Navigator.of(context).pop(0),
+            ),
+            ListTile(
+              title: const Text('小于 1 MB'),
+              onTap: () => Navigator.of(context).pop(1024 * 1024),
+            ),
+            ListTile(
+              title: const Text('小于 10 MB'),
+              onTap: () => Navigator.of(context).pop(10 * 1024 * 1024),
+            ),
+            ListTile(
+              title: const Text('小于 50 MB'),
+              onTap: () => Navigator.of(context).pop(50 * 1024 * 1024),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (next != null) {
+      await ref
+          .read(conversationLocalSettingsProvider)
+          .setAutoDownloadBytes(userId, next);
+    }
+  }
+
+  String _formatPlaintextMode(PlaintextCacheMode mode) {
+    return switch (mode) {
+      PlaintextCacheMode.none => '不保存明文缓存',
+      PlaintextCacheMode.fifteenMinutes => '缓存 15 分钟',
+      PlaintextCacheMode.session => '本次打开期间缓存',
+    };
+  }
+
+  Future<void> _choosePlaintextMode(BuildContext context, WidgetRef ref) async {
+    final next = await showModalBottomSheet<PlaintextCacheMode>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              title: const Text('不保存明文缓存'),
+              onTap: () => Navigator.of(context).pop(PlaintextCacheMode.none),
+            ),
+            ListTile(
+              title: const Text('缓存 15 分钟'),
+              onTap: () =>
+                  Navigator.of(context).pop(PlaintextCacheMode.fifteenMinutes),
+            ),
+            ListTile(
+              title: const Text('本次打开期间缓存'),
+              onTap: () =>
+                  Navigator.of(context).pop(PlaintextCacheMode.session),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (next != null) {
+      await ref
+          .read(messageSyncControllerProvider.notifier)
+          .setPlaintextCacheMode(next);
     }
   }
 
   Future<void> _clearCache(BuildContext context, WidgetRef ref) async {
     final userId = ref.read(sessionControllerProvider).user?.id;
     if (userId == null) return;
+
     final confirmed = await showDialog<bool>(
           context: context,
           builder: (context) => AlertDialog(
             title: const Text('清理缓存'),
-            content: const Text('将清理本机聊天缓存和本机隐藏记录，不会删除服务端会话。'),
+            content: const Text('将清理本机聊天缓存与下载缓存，不会删除服务端记录。'),
             actions: [
               TextButton(
                 onPressed: () => Navigator.of(context).pop(false),
@@ -243,15 +334,16 @@ class MyPage extends ConsumerWidget {
         ) ??
         false;
     if (!confirmed) return;
+
     await ref.read(conversationCacheRepositoryProvider).clearAll(userId);
-    // Also clear downloaded update APKs and report freed space
-    final updateService = UpdateService();
-    final freedBytes = await updateService.clearCache();
+    final freedBytes = await UpdateService().clearCache();
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-            content: Text(
-                '缓存已清理，释放 ${(freedBytes / (1024 * 1024)).toStringAsFixed(2)} MB')),
+          content: Text(
+            '缓存已清理，释放 ${(freedBytes / (1024 * 1024)).toStringAsFixed(2)} MB',
+          ),
+        ),
       );
     }
   }
@@ -260,21 +352,26 @@ class MyPage extends ConsumerWidget {
     if (!PlatformInfo.isAndroid) return;
     try {
       UpdateService().installApk(apkPath);
-    } catch (e) {
-      debugPrint('Failed to invoke native installApk: $e');
+    } catch (error) {
+      debugPrint('Failed to invoke native installApk: $error');
     }
   }
 
   Future<void> _checkUpdate(BuildContext context, WidgetRef ref) async {
-    if (!context.mounted) return;
+    if (!PlatformInfo.isAndroid) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('当前平台暂不支持应用内更新')),
+      );
+      return;
+    }
+
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('正在检查更新...')),
+      const SnackBar(content: Text('正在检查更新')),
     );
 
     try {
       final versionCheckService = ref.read(versionCheckServiceProvider);
       final latestInfo = await versionCheckService.checkLatestVersion();
-
       if (!context.mounted) return;
 
       if (latestInfo == null) {
@@ -288,16 +385,13 @@ class MyPage extends ConsumerWidget {
         currentVersion: appVersion,
         latestInfo: latestInfo,
       );
-
       if (!hasNew) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('已是最新版本')),
+          const SnackBar(content: Text('已经是最新版本')),
         );
         return;
       }
 
-      // 有新版本，显示对话框
-      if (!context.mounted) return;
       final shouldDownload = await showDialog<bool>(
             context: context,
             builder: (context) => AlertDialog(
@@ -306,9 +400,9 @@ class MyPage extends ConsumerWidget {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('新版本: ${latestInfo.versionName}'),
+                  Text('版本号：${latestInfo.versionName}'),
                   const SizedBox(height: 12),
-                  Text('更新说明:'),
+                  const Text('更新说明'),
                   const SizedBox(height: 8),
                   Text(latestInfo.releaseNotes),
                 ],
@@ -327,246 +421,249 @@ class MyPage extends ConsumerWidget {
           ) ??
           false;
 
-      if (shouldDownload && context.mounted) {
-        // 开始下载APK
-        showDialog(
-          context: context,
-          barrierDismissible: false,
-          builder: (context) => _DownloadProgressDialog(
-            apkUrl: latestInfo.apkUrl,
-            versionName: latestInfo.versionName,
-            versionCheckService: ref.read(versionCheckServiceProvider),
-            onDownloadComplete: (apkPath) {
-              Navigator.of(context).pop();
-              _installApk(apkPath);
-            },
-            onError: (error) {
-              Navigator.of(context).pop();
-              if (context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(content: Text('下载失败: $error')),
-                );
-              }
-            },
-          ),
-        );
-      }
-    } catch (e) {
+      if (!shouldDownload || !context.mounted) return;
+
+      showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (context) => _DownloadProgressDialog(
+          apkUrl: latestInfo.apkUrl,
+          versionCheckService: ref.read(versionCheckServiceProvider),
+          onDownloadComplete: (apkPath) {
+            Navigator.of(context).pop();
+            _installApk(apkPath);
+          },
+          onError: (error) {
+            Navigator.of(context).pop();
+            if (context.mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(content: Text('下载失败：$error')),
+              );
+            }
+          },
+        ),
+      );
+    } catch (error) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('检查更新失败: $e')),
+          SnackBar(content: Text('检查更新失败：$error')),
         );
       }
     }
   }
 
+  Future<void> _logout(BuildContext context, WidgetRef ref) async {
+    final deleteLocal = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('退出登录'),
+        content: const Text('是否同时删除本地聊天缓存和设备密钥？'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('仅退出登录'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('删除并退出'),
+          ),
+        ],
+      ),
+    );
+    if (deleteLocal == null) return;
+
+    try {
+      await ref.read(authRepositoryProvider).logout();
+    } finally {
+      await ref.read(sessionCookieStoreProvider).clear();
+      ref.read(messageSyncControllerProvider.notifier).stop();
+      if (deleteLocal) {
+        try {
+          await ref.read(deviceKeyRepositoryProvider).deleteLocalIdentityKey();
+        } catch (_) {}
+      }
+      await ref.read(sessionControllerProvider.notifier).clear();
+    }
+
+    if (context.mounted) {
+      context.go('/login');
+    }
+  }
+
+  String _themeModeText(ThemeMode mode) {
+    return switch (mode) {
+      ThemeMode.system => '跟随系统',
+      ThemeMode.light => '浅色模式',
+      ThemeMode.dark => '深色模式',
+    };
+  }
+
+  String _formatAutoDownload(int bytes) {
+    if (bytes <= 0) return '不自动下载';
+    if (bytes < 1024 * 1024) {
+      return '小于 ${(bytes / 1024).toStringAsFixed(0)} KB';
+    }
+    return '小于 ${(bytes / 1024 / 1024).toStringAsFixed(0)} MB';
+  }
+
+  Future<void> _openSection(
+    BuildContext context,
+    Widget page,
+  ) async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(builder: (_) => page),
+    );
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final user = ref.watch(sessionControllerProvider).user;
-    final syncState = ref.watch(messageSyncControllerProvider);
-    final apiBaseUrl = ref.watch(apiBaseUrlControllerProvider);
-    final themeMode = ref.watch(themeModeProvider);
-    final privacyBlur = ref.watch(globalPrivacyBlurEnabledProvider);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final backgroundColor = isDark ? Colors.black : const Color(0xFFF2F2F7);
 
     return Scaffold(
+      backgroundColor: backgroundColor,
       appBar: AppBar(
         centerTitle: false,
-        title: const Text('我的', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w700)),
+        backgroundColor: backgroundColor,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        title: const Text(
+          '我的',
+          style: TextStyle(fontSize: 30, fontWeight: FontWeight.w700),
+        ),
       ),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
         children: [
-          Card(
-            elevation: 0,
-            child: ListTile(
-              leading: const CircleAvatar(child: Icon(Icons.person_outline)),
-              title: Text(user?.displayName ?? '未知用户'),
-              subtitle: Text([
-                if (user?.email != null) user!.email,
-                if (user?.contactCode != null) '联络码：${user!.contactCode}',
-              ].join('\n')),
-              isThreeLine: user?.contactCode != null,
+          _ProfileOverviewCard(
+            displayName: user?.displayName ?? '未登录用户',
+            email: user?.email ?? '临时身份',
+            contactCode: user?.contactCode,
+            isGuest: user?.isGuest ?? true,
+            onTap: () => _openSection(
+              context,
+              _SectionScaffold(
+                title: '账号',
+                child: _AccountSection(
+                  onEditDisplayName: () => _editDisplayName(context, ref),
+                  onEditEmail: () => _editEmail(context, ref),
+                  onEditPassword: () => _editPassword(context, ref),
+                  onCopyContactCode: () => _copyContactCode(context, ref),
+                ),
+              ),
             ),
           ),
-          const SizedBox(height: 12),
-          _Section(
-            title: '个人信息',
+          const SizedBox(height: 16),
+          SettingsGroup(
+            title: '',
             children: [
-              ListTile(
-                leading: const Icon(Icons.badge_outlined),
-                title: const Text('昵称'),
-                subtitle: Text(user?.displayName ?? ''),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => _editDisplayName(context, ref),
-              ),
-            ],
-          ),
-          _Section(
-            title: '安全设置',
-            children: [
-              ListTile(
-                leading: const Icon(Icons.email_outlined),
-                title: const Text('邮箱'),
-                subtitle: Text(user?.email ?? ''),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => _editEmail(context, ref),
-              ),
-              ListTile(
-                leading: const Icon(Icons.lock_outline),
-                title: const Text('修改密码'),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => _editPassword(context, ref),
-              ),
-              ListTile(
-                leading: const Icon(Icons.vpn_key_outlined),
-                title: const Text('密钥设置'),
-                subtitle: const Text('设备密钥、备份、导入和二维码'),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => context.push('/device-keys'),
-              ),
-              privacyBlur.when(
-                data: (enabled) => SwitchListTile(
-                  secondary: const Icon(Icons.visibility_off_outlined),
-                  title: const Text('切到后台时隐藏聊天内容'),
-                  subtitle: const Text('进入多任务或切换应用时显示隐藏层，保护聊天预览'),
-                  value: enabled,
-                  onChanged: user == null
-                      ? null
-                      : (value) {
-                          unawaited(() async {
-                            await ref
-                                .read(conversationLocalSettingsProvider)
-                                .setGlobalPrivacyBlurEnabled(user.id, value);
-                            ref.invalidate(globalPrivacyBlurEnabledProvider);
-                          }());
-                        },
-                ),
-                loading: () => const SwitchListTile(
-                  secondary: Icon(Icons.visibility_off_outlined),
-                  title: Text('切到后台时隐藏聊天内容'),
-                  subtitle: Text('正在读取设置…'),
-                  value: true,
-                  onChanged: null,
-                ),
-                error: (_, __) => SwitchListTile(
-                  secondary: const Icon(Icons.visibility_off_outlined),
-                  title: const Text('切到后台时隐藏聊天内容'),
-                  subtitle: const Text('暂时无法读取设置'),
-                  value: true,
-                  onChanged: user == null
-                      ? null
-                      : (value) {
-                          unawaited(() async {
-                            await ref
-                                .read(conversationLocalSettingsProvider)
-                                .setGlobalPrivacyBlurEnabled(user.id, value);
-                            ref.invalidate(globalPrivacyBlurEnabledProvider);
-                          }());
-                        },
-                ),
-              ),
-            ],
-          ),
-          _Section(
-            title: '应用设置',
-            children: [
-              ListTile(
-                leading: const Icon(Icons.cloud_outlined),
-                title: const Text('后端 API'),
-                subtitle: Text(apiBaseUrl),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => showApiBaseUrlDialog(context, ref),
-              ),
-              ListTile(
-                leading: const Icon(Icons.cleaning_services_outlined),
-                title: const Text('清理缓存'),
-                subtitle: const Text('清理本机聊天缓存'),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => _clearCache(context, ref),
-              ),
-              _GlobalAutoDownloadTile(),
-              SwitchListTile(
-                secondary: const Icon(Icons.sync),
-                title: const Text('消息自动同步'),
-                subtitle: Text(syncState.isRunning ? '同步运行中' : '同步未运行'),
-                value: syncState.autoSyncEnabled,
-                onChanged: (enabled) {
-                  unawaited(
-                    ref
-                        .read(messageSyncControllerProvider.notifier)
-                        .setInterval(
-                          enabled
-                              ? Duration(
-                                  seconds: syncState.pollingIntervalSeconds,
-                                )
-                              : null,
-                        ),
-                  );
-                },
-              ),
-              const ListTile(
-                leading: Icon(Icons.info_outline),
-                title: Text('软件版本'),
-                subtitle: Text(appVersion),
-              ),
-              ListTile(
-                leading: const Icon(Icons.dark_mode_outlined),
-                title: const Text('主题模式'),
-                subtitle: Text(switch (themeMode) {
-                  ThemeMode.dark => '深色模式',
-                  ThemeMode.light => '浅色模式',
-                  ThemeMode.system => '跟随系统',
-                }),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () async {
-                  final next = await showModalBottomSheet<ThemeMode>(
-                    context: context,
-                    showDragHandle: true,
-                    builder: (context) => SafeArea(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          ListTile(
-                            title: const Text('跟随系统'),
-                            onTap: () => Navigator.of(context).pop(ThemeMode.system),
-                          ),
-                          ListTile(
-                            title: const Text('浅色模式'),
-                            onTap: () => Navigator.of(context).pop(ThemeMode.light),
-                          ),
-                          ListTile(
-                            title: const Text('深色模式'),
-                            onTap: () => Navigator.of(context).pop(ThemeMode.dark),
-                          ),
-                        ],
-                      ),
+              SettingsRow(
+                title: '账号',
+                subtitle: '昵称、邮箱与登录安全',
+                leading: const Icon(Icons.person_outline),
+                onTap: () => _openSection(
+                  context,
+                  _SectionScaffold(
+                    title: '账号',
+                    child: _AccountSection(
+                      onEditDisplayName: () => _editDisplayName(context, ref),
+                      onEditEmail: () => _editEmail(context, ref),
+                      onEditPassword: () => _editPassword(context, ref),
+                      onCopyContactCode: () => _copyContactCode(context, ref),
                     ),
-                  );
-                  if (next != null) {
-                    ref.read(themeModeProvider.notifier).state = next;
-                  }
-                },
-              ),
-              if (PlatformInfo.isAndroid)
-                ListTile(
-                  leading: const Icon(Icons.system_update),
-                  title: const Text('检查更新'),
-                  subtitle: const Text('检查是否有新版本可用'),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => _checkUpdate(context, ref),
+                  ),
                 ),
+              ),
+              SettingsRow(
+                title: '安全',
+                subtitle: '密钥、备份与隐私保护',
+                leading: const Icon(Icons.shield_outlined),
+                onTap: () => _openSection(
+                  context,
+                  _SectionScaffold(
+                    title: '安全',
+                    child: _SecuritySection(
+                      plaintextModeText: _formatPlaintextMode,
+                      onChoosePlaintextMode: () =>
+                          _choosePlaintextMode(context, ref),
+                    ),
+                  ),
+                ),
+              ),
+              SettingsRow(
+                title: '聊天',
+                subtitle: '附件与消息体验',
+                leading: const Icon(Icons.chat_bubble_outline),
+                onTap: () => _openSection(
+                  context,
+                  _SectionScaffold(
+                    title: '聊天',
+                    child: _ChatSection(
+                      autoDownloadText: _formatAutoDownload,
+                      onChooseAutoDownload: () =>
+                          _chooseAutoDownload(context, ref),
+                    ),
+                  ),
+                ),
+              ),
+              SettingsRow(
+                title: '应用',
+                subtitle: '外观、服务器与更新',
+                leading: const Icon(Icons.app_settings_alt_outlined),
+                onTap: () => _openSection(
+                  context,
+                  _SectionScaffold(
+                    title: '应用',
+                    child: _AppSection(
+                      themeModeText: _themeModeText,
+                      onChooseThemeMode: () => _chooseThemeMode(context, ref),
+                      onOpenApiSettings: () =>
+                          showApiBaseUrlDialog(context, ref),
+                      onCheckUpdate: () => _checkUpdate(context, ref),
+                    ),
+                  ),
+                ),
+              ),
+              SettingsRow(
+                title: '存储',
+                subtitle: '缓存与本机数据',
+                leading: const Icon(Icons.storage_outlined),
+                onTap: () => _openSection(
+                  context,
+                  _SectionScaffold(
+                    title: '存储',
+                    child: _StorageSection(
+                      onClearCache: () => _clearCache(context, ref),
+                    ),
+                  ),
+                ),
+              ),
+              SettingsRow(
+                title: '关于',
+                subtitle: '项目状态与安全边界',
+                leading: const Icon(Icons.info_outline),
+                onTap: () => _openSection(
+                  context,
+                  _SectionScaffold(
+                    title: '关于',
+                    child: _AboutSection(
+                      onOpenAdvancedSettings: () => context.push('/settings'),
+                    ),
+                  ),
+                ),
+              ),
             ],
           ),
-          const SizedBox(height: 12),
-          ElevatedButton.icon(
-            onPressed: () => _logout(context, ref),
-            icon: const Icon(Icons.logout),
-            label: const Text('退出登录'),
-            style: ElevatedButton.styleFrom(
-              shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12)),
-              padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 18),
-            ),
+          SettingsGroup(
+            title: '',
+            children: [
+              SettingsRow(
+                title: '退出登录',
+                leading: const Icon(Icons.logout),
+                onTap: () => _logout(context, ref),
+              ),
+            ],
           ),
         ],
       ),
@@ -575,75 +672,376 @@ class MyPage extends ConsumerWidget {
   }
 }
 
-class _GlobalAutoDownloadTile extends ConsumerWidget {
-  const _GlobalAutoDownloadTile();
+class _ProfileOverviewCard extends StatelessWidget {
+  const _ProfileOverviewCard({
+    required this.displayName,
+    required this.email,
+    required this.contactCode,
+    required this.isGuest,
+    required this.onTap,
+  });
 
-  String _formatBytes(int bytes) {
-    if (bytes <= 0) return '不自动下载';
-    if (bytes < 1024) return '$bytes B';
-    if (bytes < 1024 * 1024) {
-      return '${(bytes / 1024).toStringAsFixed(1)} KB';
-    }
-    return '${(bytes / 1024 / 1024).toStringAsFixed(1)} MB';
+  final String displayName;
+  final String email;
+  final String? contactCode;
+  final bool isGuest;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final initial = displayName.trim().isEmpty
+        ? '?'
+        : displayName.trim().substring(0, 1).toUpperCase();
+
+    return InkWell(
+      borderRadius: BorderRadius.circular(16),
+      onTap: onTap,
+      child: Ink(
+        decoration: BoxDecoration(
+          color: Theme.of(context).brightness == Brightness.dark
+              ? const Color(0xFF1C1C1E)
+              : Colors.white,
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Row(
+            children: [
+              CircleAvatar(
+                radius: 30,
+                child: Text(
+                  initial,
+                  style: const TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            displayName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 22,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                        if (isGuest)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: scheme.surfaceContainerHighest,
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              '临时身份',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: scheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      email,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 15,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '联络码：${contactCode?.trim().isNotEmpty == true ? contactCode!.trim() : '暂未生成'}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(Icons.chevron_right, color: scheme.onSurfaceVariant),
+            ],
+          ),
+        ),
+      ),
+    );
   }
+}
+
+class _SectionScaffold extends StatelessWidget {
+  const _SectionScaffold({
+    required this.title,
+    required this.child,
+  });
+
+  final String title;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Scaffold(
+      backgroundColor: isDark ? Colors.black : const Color(0xFFF2F2F7),
+      appBar: AppBar(title: Text(title)),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [child],
+      ),
+    );
+  }
+}
+
+class _AccountSection extends StatelessWidget {
+  const _AccountSection({
+    required this.onEditDisplayName,
+    required this.onEditEmail,
+    required this.onEditPassword,
+    required this.onCopyContactCode,
+  });
+
+  final VoidCallback onEditDisplayName;
+  final VoidCallback onEditEmail;
+  final VoidCallback onEditPassword;
+  final VoidCallback onCopyContactCode;
+
+  @override
+  Widget build(BuildContext context) {
+    return SettingsGroup(
+      title: '',
+      children: [
+        SettingsRow(
+          title: '昵称',
+          subtitle: '修改展示名称',
+          leading: const Icon(Icons.badge_outlined),
+          onTap: onEditDisplayName,
+        ),
+        SettingsRow(
+          title: '邮箱',
+          subtitle: '修改登录邮箱',
+          leading: const Icon(Icons.mail_outline),
+          onTap: onEditEmail,
+        ),
+        SettingsRow(
+          title: '修改密码',
+          subtitle: '更新当前账号密码',
+          leading: const Icon(Icons.lock_outline),
+          onTap: onEditPassword,
+        ),
+        SettingsRow(
+          title: '复制联络码',
+          subtitle: '复制当前账号联络码',
+          leading: const Icon(Icons.qr_code_2_outlined),
+          onTap: onCopyContactCode,
+        ),
+      ],
+    );
+  }
+}
+
+class _SecuritySection extends ConsumerWidget {
+  const _SecuritySection({
+    required this.plaintextModeText,
+    required this.onChoosePlaintextMode,
+  });
+
+  final String Function(PlaintextCacheMode mode) plaintextModeText;
+  final VoidCallback onChoosePlaintextMode;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return FutureBuilder<SyncSettings>(
+      future: ref.watch(syncSettingsRepositoryProvider).load(),
+      builder: (context, snapshot) {
+        final settings = snapshot.data ?? SyncSettings.defaultSettings;
+        return SettingsGroup(
+          title: '',
+          children: [
+            SettingsRow(
+              title: '设备密钥',
+              subtitle: '查看当前设备密钥与指纹',
+              leading: const Icon(Icons.vpn_key_outlined),
+              onTap: () => context.push('/device-keys'),
+            ),
+            SettingsRow(
+              title: '密钥备份',
+              subtitle: '备份、恢复或导入设备密钥',
+              leading: const Icon(Icons.backup_outlined),
+              onTap: () => context.push('/device-keys'),
+            ),
+            SettingsRow(
+              title: '明文缓存策略',
+              subtitle: plaintextModeText(settings.plaintextCacheMode),
+              leading: const Icon(Icons.visibility_off_outlined),
+              onTap: onChoosePlaintextMode,
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _ChatSection extends ConsumerWidget {
+  const _ChatSection({
+    required this.autoDownloadText,
+    required this.onChooseAutoDownload,
+  });
+
+  final String Function(int bytes) autoDownloadText;
+  final VoidCallback onChooseAutoDownload;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final userId = ref.watch(sessionControllerProvider).user?.id;
-    return ListTile(
-      leading: const Icon(Icons.download_for_offline_outlined),
-      title: const Text('附件自动下载阈值（全局）'),
-      subtitle: FutureBuilder<int>(
-        future: userId == null
-            ? Future.value(0)
-            : ref
-                .read(conversationLocalSettingsProvider)
-                .autoDownloadBytes(userId),
-        builder: (context, snapshot) {
-          final value = snapshot.data ?? 0;
-          return Text('当前：${_formatBytes(value)}');
-        },
-      ),
-      trailing: const Icon(Icons.chevron_right),
-      onTap: userId == null
-          ? null
-          : () async {
-              final next = await showModalBottomSheet<int>(
-                context: context,
-                showDragHandle: true,
-                builder: (context) => SafeArea(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      ListTile(
-                        title: const Text('不自动下载'),
-                        onTap: () => Navigator.of(context).pop(0),
-                      ),
-                      ListTile(
-                        title: const Text('小于 1 MB'),
-                        onTap: () =>
-                            Navigator.of(context).pop(1024 * 1024),
-                      ),
-                      ListTile(
-                        title: const Text('小于 10 MB'),
-                        onTap: () =>
-                            Navigator.of(context).pop(10 * 1024 * 1024),
-                      ),
-                      ListTile(
-                        title: const Text('小于 50 MB'),
-                        onTap: () =>
-                            Navigator.of(context).pop(50 * 1024 * 1024),
-                      ),
-                    ],
-                  ),
-                ),
-              );
-              if (next != null) {
-                await ref
-                    .read(conversationLocalSettingsProvider)
-                    .setAutoDownloadBytes(userId, next);
-              }
-            },
+    return FutureBuilder<int>(
+      future: userId == null
+          ? Future.value(0)
+          : ref
+              .watch(conversationLocalSettingsProvider)
+              .autoDownloadBytes(userId),
+      builder: (context, snapshot) {
+        final autoDownloadBytes = snapshot.data ?? 0;
+        return SettingsGroup(
+          title: '',
+          children: [
+            SettingsRow(
+              title: '附件自动下载',
+              subtitle: autoDownloadText(autoDownloadBytes),
+              leading: const Icon(Icons.download_for_offline_outlined),
+              onTap: onChooseAutoDownload,
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _AppSection extends ConsumerWidget {
+  const _AppSection({
+    required this.themeModeText,
+    required this.onChooseThemeMode,
+    required this.onOpenApiSettings,
+    required this.onCheckUpdate,
+  });
+
+  final String Function(ThemeMode mode) themeModeText;
+  final VoidCallback onChooseThemeMode;
+  final VoidCallback onOpenApiSettings;
+  final VoidCallback onCheckUpdate;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final apiBaseUrl = ref.watch(apiBaseUrlControllerProvider);
+    final themeMode = ref.watch(themeModeProvider);
+
+    return SettingsGroup(
+      title: '',
+      children: [
+        SettingsRow(
+          title: '主题模式',
+          subtitle: themeModeText(themeMode),
+          leading: const Icon(Icons.palette_outlined),
+          onTap: onChooseThemeMode,
+        ),
+        SettingsRow(
+          title: '后端 API',
+          subtitle: apiBaseUrl,
+          leading: const Icon(Icons.cloud_outlined),
+          onTap: onOpenApiSettings,
+        ),
+        SettingsRow(
+          title: '检查更新',
+          subtitle: PlatformInfo.isAndroid ? '检查并下载新版本' : '当前平台暂不支持',
+          leading: const Icon(Icons.system_update_outlined),
+          onTap: onCheckUpdate,
+        ),
+      ],
+    );
+  }
+}
+
+class _StorageSection extends StatelessWidget {
+  const _StorageSection({
+    required this.onClearCache,
+  });
+
+  final VoidCallback onClearCache;
+
+  @override
+  Widget build(BuildContext context) {
+    return SettingsGroup(
+      title: '',
+      children: [
+        SettingsRow(
+          title: '清理缓存',
+          subtitle: '清理本机聊天缓存与下载缓存',
+          leading: const Icon(Icons.cleaning_services_outlined),
+          onTap: onClearCache,
+        ),
+      ],
+    );
+  }
+}
+
+class _AboutSection extends StatelessWidget {
+  const _AboutSection({
+    required this.onOpenAdvancedSettings,
+  });
+
+  final VoidCallback onOpenAdvancedSettings;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        SettingsGroup(
+          title: '',
+          children: [
+            const SettingsRow(
+              title: '软件版本',
+              subtitle: appVersion,
+              leading: Icon(Icons.info_outline),
+            ),
+            const SettingsRow(
+              title: '项目状态',
+              subtitle: '当前为端到端加密聊天 MVP',
+              leading: Icon(Icons.flag_outlined),
+            ),
+            const SettingsRow(
+              title: '安全边界',
+              subtitle: '服务端不保存明文消息和用户私钥',
+              leading: Icon(Icons.shield_outlined),
+            ),
+            SettingsRow(
+              title: '高级设置',
+              subtitle: '更新验证与其他高级选项',
+              leading: const Icon(Icons.tune_outlined),
+              onTap: onOpenAdvancedSettings,
+            ),
+          ],
+        ),
+      ],
     );
   }
 }
@@ -651,17 +1049,15 @@ class _GlobalAutoDownloadTile extends ConsumerWidget {
 class _DownloadProgressDialog extends StatefulWidget {
   const _DownloadProgressDialog({
     required this.apkUrl,
-    required this.versionName,
     required this.versionCheckService,
     required this.onDownloadComplete,
     required this.onError,
   });
 
   final String apkUrl;
-  final String versionName;
   final VersionCheckService versionCheckService;
-  final Function(String apkPath) onDownloadComplete;
-  final Function(String error) onError;
+  final void Function(String apkPath) onDownloadComplete;
+  final void Function(String error) onError;
 
   @override
   State<_DownloadProgressDialog> createState() =>
@@ -669,38 +1065,32 @@ class _DownloadProgressDialog extends StatefulWidget {
 }
 
 class _DownloadProgressDialogState extends State<_DownloadProgressDialog> {
-  late Future<void> _downloadFuture;
-  int _progress = 0;
+  double _progress = 0;
 
   @override
   void initState() {
     super.initState();
-    _downloadFuture = _startDownload();
+    unawaited(_download());
   }
 
-  Future<void> _startDownload() async {
+  Future<void> _download() async {
     try {
       final apkPath = await widget.versionCheckService.downloadApk(
         apkUrl: widget.apkUrl,
         onProgress: (received, total) {
-          final progress = ((received / total) * 100).toInt();
-          if (progress != _progress && mounted) {
-            setState(() {
-              _progress = progress;
-            });
-          }
+          if (!mounted || total <= 0) return;
+          setState(() => _progress = received / total);
         },
       );
-
-      if (apkPath != null && mounted) {
-        widget.onDownloadComplete(apkPath);
-      } else if (mounted) {
+      if (!mounted) return;
+      if (apkPath == null || apkPath.isEmpty) {
         widget.onError('下载失败');
+        return;
       }
-    } catch (e) {
-      if (mounted) {
-        widget.onError(e.toString());
-      }
+      widget.onDownloadComplete(apkPath);
+    } catch (error) {
+      if (!mounted) return;
+      widget.onError(error.toString());
     }
   }
 
@@ -711,60 +1101,10 @@ class _DownloadProgressDialogState extends State<_DownloadProgressDialog> {
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text('正在下载 ${widget.versionName}...'),
-          const SizedBox(height: 16),
-          FutureBuilder<void>(
-            future: _downloadFuture,
-            builder: (context, snapshot) {
-              if (snapshot.connectionState == ConnectionState.done) {
-                if (snapshot.hasError) {
-                  return const Text('下载失败');
-                }
-                return const Text('下载完成');
-              }
-              return Column(
-                children: [
-                  LinearProgressIndicator(value: _progress / 100),
-                  const SizedBox(height: 8),
-                  Text('$_progress%'),
-                ],
-              );
-            },
-          ),
+          LinearProgressIndicator(value: _progress <= 0 ? null : _progress),
+          const SizedBox(height: 12),
+          Text('${(_progress * 100).toStringAsFixed(0)}%'),
         ],
-      ),
-    );
-  }
-}
-
-class _Section extends StatelessWidget {
-  const _Section({
-    required this.title,
-    required this.children,
-  });
-
-  final String title;
-  final List<Widget> children;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Card(
-        elevation: 0,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-              child: Text(
-                title,
-                style: Theme.of(context).textTheme.titleSmall,
-              ),
-            ),
-            ...children,
-          ],
-        ),
       ),
     );
   }
