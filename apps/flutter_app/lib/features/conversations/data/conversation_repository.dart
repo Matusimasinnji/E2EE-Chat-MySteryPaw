@@ -670,4 +670,28 @@ class ConversationRepository {
           const AppError('Unable to update conversation settings.');
     }
   }
+
+  Future<bool> getScreenshotProtectionEnabled(String conversationId) async {
+    final response = await _apiClient.getJson(
+      '/conversations/$conversationId/settings',
+    );
+    if (!response.ok) {
+      return false;
+    }
+    return response.data?['screenshotProtectionEnabled'] == true;
+  }
+
+  Future<void> setScreenshotProtectionEnabled(
+    String conversationId,
+    bool enabled,
+  ) async {
+    final response = await _apiClient.patchJson(
+      '/conversations/$conversationId/settings',
+      body: {'screenshotProtectionEnabled': enabled},
+    );
+    if (!response.ok) {
+      throw response.error?.toAppError() ??
+          const AppError('Unable to update screenshot protection setting.');
+    }
+  }
 }

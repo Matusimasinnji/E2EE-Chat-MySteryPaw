@@ -474,8 +474,9 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
     _syncingPrivacyControls = true;
     try {
       final settings = ref.read(conversationLocalSettingsProvider);
-      final secureScreen =
-          await settings.secureScreenEnabled(userId, widget.conversationId);
+      final secureScreen = await ref
+          .read(conversationRepositoryProvider)
+          .getScreenshotProtectionEnabled(widget.conversationId);
       final privacyBlur = await settings.globalPrivacyBlurEnabled(userId);
       if (!mounted) return;
       _lastPrivacyBlurPreference = privacyBlur;
@@ -2163,8 +2164,11 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
         await settings.savePeerPlaintext(currentUserId, widget.conversationId);
     var autoDownloadBytes = await settings.autoDownloadBytesForConversation(
         currentUserId, widget.conversationId);
-    var secureScreen = await settings.secureScreenEnabled(
-        currentUserId, widget.conversationId);
+    var secureScreen = conversation != null
+        ? await ref
+            .read(conversationRepositoryProvider)
+            .getScreenshotProtectionEnabled(conversation.id)
+        : false;
     if (!mounted) return;
     ConversationMemberKeys? peer;
     for (final member in members) {
@@ -2352,9 +2356,10 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
                         ? (value) {
                             setSheetState(() => secureScreen = value);
                             unawaited(() async {
-                              await settings.setSecureScreenEnabled(
-                                currentUserId,
-                                widget.conversationId,
+                              await ref
+                                  .read(conversationRepositoryProvider)
+                                  .setScreenshotProtectionEnabled(
+                                conversation?.id ?? widget.conversationId,
                                 value,
                               );
                               _lastSecureScreenPreference = null;
