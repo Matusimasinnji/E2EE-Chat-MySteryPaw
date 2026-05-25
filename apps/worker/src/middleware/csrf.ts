@@ -1,6 +1,6 @@
 import { createMiddleware } from "hono/factory";
 import type { AppEnv } from "../env";
-import { isAllowedOrigin } from "./cors";
+import { isAllowedOrigin, normalizeOriginHeader } from "./cors";
 import { fail } from "../utils/json";
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
@@ -15,7 +15,7 @@ export const csrfMiddleware = () =>
       return;
     }
 
-    const origin = c.req.header("Origin") ?? null;
+    const origin = normalizeOriginHeader(c.req.header("Origin") ?? null);
     if (origin == null) {
       if (isBrowserCrossSiteRequestWithoutOrigin(c.req.header("Sec-Fetch-Site"))) {
         return fail(c, 403, "CSRF_ORIGIN_DENIED", "Request origin is not allowed.");
@@ -23,7 +23,7 @@ export const csrfMiddleware = () =>
       await next();
       return;
     }
-    if (!isAllowedOrigin(c.env, origin)) {
+    if (!isAllowedOrigin(c.env, origin, c.req.url)) {
       return fail(c, 403, "CSRF_ORIGIN_DENIED", "Request origin is not allowed.");
     }
 
