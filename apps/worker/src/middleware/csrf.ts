@@ -7,6 +7,7 @@ const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
 const isBrowserCrossSiteRequestWithoutOrigin = (secFetchSite: string | undefined) =>
   secFetchSite === "cross-site";
+const isHttpOrigin = (origin: string) => origin.startsWith("http://") || origin.startsWith("https://");
 
 export const csrfMiddleware = () =>
   createMiddleware<AppEnv>(async (c, next) => {
@@ -23,7 +24,9 @@ export const csrfMiddleware = () =>
       await next();
       return;
     }
-    if (!isAllowedOrigin(c.env, origin, c.req.url)) {
+    const secFetchSite = c.req.header("Sec-Fetch-Site");
+    const shouldEnforceAllowList = secFetchSite != null || isHttpOrigin(origin);
+    if (shouldEnforceAllowList && !isAllowedOrigin(c.env, origin, c.req.url)) {
       return fail(c, 403, "CSRF_ORIGIN_DENIED", "Request origin is not allowed.");
     }
 
