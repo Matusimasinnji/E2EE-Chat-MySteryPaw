@@ -19,6 +19,22 @@ const isSameOriginRequest = (origin: string, requestUrl?: string) => {
 
 export const isAllowedOrigin = (env: Bindings, origin: string | null, requestUrl?: string) => {
   if (!origin) {
+    return null;
+  }
+  const normalized = origin.trim();
+  if (!normalized || normalized.toLowerCase() === "null") {
+    return null;
+  }
+  return normalized;
+};
+
+const isSameOriginRequest = (origin: string, requestUrl?: string) => {
+  if (!requestUrl) {
+    return false;
+  }
+  try {
+    return new URL(requestUrl).origin === origin;
+  } catch {
     return false;
   }
   if (isSameOriginRequest(origin, requestUrl)) {
