@@ -42,6 +42,7 @@ import {
   updateConversationMemberRetainHistory,
   updateConversationMemberRole,
   updateConversationAllowRetainHistory,
+  updateConversationScreenshotProtection,
   updateConversationTitle
 } from "../db/queries";
 import { hmacSha256Base64Url } from "../services/crypto-safe";
@@ -1103,7 +1104,8 @@ conversationsRoutes.get("/:conversationId/settings", async (c) => {
     return fail(c, 404, "CONVERSATION_NOT_FOUND", "Conversation was not found.");
   }
   return ok(c, {
-    allowRetainHistoryOnLeave: conversation.allow_retain_history_on_leave !== 0
+    allowRetainHistoryOnLeave: conversation.allow_retain_history_on_leave !== 0,
+    screenshotProtectionEnabled: conversation.screenshot_protection_enabled !== 0
   });
 });
 
@@ -1121,7 +1123,13 @@ conversationsRoutes.patch("/:conversationId/settings", async (c) => {
   );
   const actor = await selectConversationMember(c.env.DB, params.data.conversationId, user.id);
   if (!conversation || !actor || actor.role !== "owner") {
-    return fail(c, 403, "CONVERSATION_ACCESS_DENIED", "Only the group owner can modify settings.");
+    const canEditDirect =
+      conversation?.kind === "direct" &&
+      actor != null &&
+      (actor.role === "owner" || actor.role === "member");
+    if (!canEditDirect) {
+      return fail(c, 403, "CONVERSATION_ACCESS_DENIED", "Only the group owner can modify settings.");
+    }
   }
   if (parsed.data.allowRetainHistoryOnLeave !== undefined) {
     await updateConversationAllowRetainHistory(
@@ -1130,8 +1138,18 @@ conversationsRoutes.patch("/:conversationId/settings", async (c) => {
       parsed.data.allowRetainHistoryOnLeave ? 1 : 0
     );
   }
+  if (parsed.data.screenshotProtectionEnabled !== undefined) {
+    await updateConversationScreenshotProtection(
+      c.env.DB,
+      params.data.conversationId,
+      parsed.data.screenshotProtectionEnabled ? 1 : 0
+    );
+  }
   return ok(c, {
-    allowRetainHistoryOnLeave: parsed.data.allowRetainHistoryOnLeave ?? (conversation.allow_retain_history_on_leave !== 0)
+    allowRetainHistoryOnLeave:
+      parsed.data.allowRetainHistoryOnLeave ?? (conversation.allow_retain_history_on_leave !== 0),
+    screenshotProtectionEnabled:
+      parsed.data.screenshotProtectionEnabled ?? (conversation.screenshot_protection_enabled !== 0)
   });
 });
 

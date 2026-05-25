@@ -93,6 +93,7 @@ export type ConversationRow = {
   current_key_version: number | null;
   created_by_user_id: string;
   allow_retain_history_on_leave?: number;
+  screenshot_protection_enabled?: number;
   first_message_at?: number | null;
   last_message_at?: number | null;
   message_count?: number;
@@ -1353,6 +1354,20 @@ export const updateConversationAllowRetainHistory = (
       WHERE id = ? AND deleted_at IS NULL`
     )
     .bind(allow, Date.now(), conversationId)
+    .run();
+
+export const updateConversationScreenshotProtection = (
+  db: D1Database,
+  conversationId: string,
+  enabled: number
+) =>
+  db
+    .prepare(
+      `UPDATE conversations
+      SET screenshot_protection_enabled = ?, updated_at = ?
+      WHERE id = ? AND deleted_at IS NULL`
+    )
+    .bind(enabled, Date.now(), conversationId)
     .run();
 
 export const listConversationMembersIncludingRetained = (db: D1Database, conversationId: string) =>
