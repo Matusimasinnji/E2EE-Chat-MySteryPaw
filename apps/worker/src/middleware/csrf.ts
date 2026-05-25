@@ -26,7 +26,10 @@ export const csrfMiddleware = () =>
     }
     const secFetchSite = c.req.header("Sec-Fetch-Site");
     const shouldEnforceAllowList = secFetchSite != null || isHttpOrigin(origin);
-    if (shouldEnforceAllowList && !isAllowedOrigin(c.env, origin, c.req.url)) {
+    if (
+      shouldEnforceAllowList &&
+      !isAllowedOrigin(c.env, origin, c.req.url, c.req.header("Host") ?? undefined)
+    ) {
       return fail(c, 403, "CSRF_ORIGIN_DENIED", "Request origin is not allowed.");
     }
 

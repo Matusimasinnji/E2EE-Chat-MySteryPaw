@@ -17,7 +17,17 @@ export const normalizeOriginHeader = (origin: string | null) => {
   return normalized;
 };
 
-const isSameOriginRequest = (origin: string, requestUrl?: string) => {
+const isSameOriginRequest = (origin: string, requestUrl?: string, hostHeader?: string) => {
+  if (hostHeader) {
+    try {
+      const originUrl = new URL(origin);
+      if (originUrl.host === hostHeader.trim()) {
+        return true;
+      }
+    } catch {
+      // fall through to requestUrl based check
+    }
+  }
   if (!requestUrl) {
     return false;
   }
@@ -28,11 +38,16 @@ const isSameOriginRequest = (origin: string, requestUrl?: string) => {
   }
 };
 
-export const isAllowedOrigin = (env: Bindings, origin: string | null, requestUrl?: string) => {
+export const isAllowedOrigin = (
+  env: Bindings,
+  origin: string | null,
+  requestUrl?: string,
+  hostHeader?: string
+) => {
   if (!origin) {
     return false;
   }
-  if (isSameOriginRequest(origin, requestUrl)) {
+  if (isSameOriginRequest(origin, requestUrl, hostHeader)) {
     return true;
   }
 
@@ -44,7 +59,9 @@ export const isAllowedOrigin = (env: Bindings, origin: string | null, requestUrl
 export const corsMiddleware = () =>
   createMiddleware<AppEnv>(async (c, next) => {
     const origin = normalizeOriginHeader(c.req.header("Origin") ?? null);
-    const allowed = origin == null || isAllowedOrigin(c.env, origin, c.req.url);
+    const allowed =
+      origin == null ||
+      isAllowedOrigin(c.env, origin, c.req.url, c.req.header("Host") ?? undefined);
 
     if (origin && allowed) {
       c.header("Access-Control-Allow-Origin", origin);
