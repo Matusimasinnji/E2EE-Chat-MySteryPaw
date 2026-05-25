@@ -684,10 +684,14 @@ class ConversationRepository {
   Future<void> setScreenshotProtectionEnabled(
     String conversationId,
     bool enabled,
+    {bool approveDisable = false}
   ) async {
     final response = await _apiClient.patchJson(
       '/conversations/$conversationId/settings',
-      body: {'screenshotProtectionEnabled': enabled},
+      body: {
+        'screenshotProtectionEnabled': enabled,
+        if (approveDisable) 'approveDisableScreenshotProtection': true,
+      },
     );
     if (!response.ok) {
       throw response.error?.toAppError() ??

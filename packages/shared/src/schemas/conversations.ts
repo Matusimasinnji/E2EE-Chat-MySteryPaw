@@ -59,7 +59,8 @@ export const removeConversationMemberRequestSchema = z
 export const updateConversationSettingRequestSchema = z
   .object({
     allowRetainHistoryOnLeave: z.boolean().optional(),
-    screenshotProtectionEnabled: z.boolean().optional()
+    screenshotProtectionEnabled: z.boolean().optional(),
+    approveDisableScreenshotProtection: z.boolean().optional()
   })
   .strict();
 

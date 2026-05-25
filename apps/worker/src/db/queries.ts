@@ -1370,6 +1370,41 @@ export const updateConversationScreenshotProtection = (
     .bind(enabled, Date.now(), conversationId)
     .run();
 
+export const upsertScreenshotDisableApproval = (
+  db: D1Database,
+  conversationId: string,
+  requestedByUserId: string,
+  requestedAt: number
+) =>
+  db
+    .prepare(
+      `INSERT INTO screenshot_disable_approvals (
+        conversation_id, requested_by_user_id, requested_at
+      ) VALUES (?, ?, ?)
+      ON CONFLICT(conversation_id) DO UPDATE SET
+        requested_by_user_id = excluded.requested_by_user_id,
+        requested_at = excluded.requested_at`
+    )
+    .bind(conversationId, requestedByUserId, requestedAt)
+    .run();
+
+export const selectScreenshotDisableApproval = (db: D1Database, conversationId: string) =>
+  db
+    .prepare(
+      `SELECT conversation_id, requested_by_user_id, requested_at
+      FROM screenshot_disable_approvals
+      WHERE conversation_id = ?
+      LIMIT 1`
+    )
+    .bind(conversationId)
+    .first<{ conversation_id: string; requested_by_user_id: string; requested_at: number }>();
+
+export const deleteScreenshotDisableApproval = (db: D1Database, conversationId: string) =>
+  db
+    .prepare("DELETE FROM screenshot_disable_approvals WHERE conversation_id = ?")
+    .bind(conversationId)
+    .run();
+
 export const listConversationMembersIncludingRetained = (db: D1Database, conversationId: string) =>
   db
     .prepare(
