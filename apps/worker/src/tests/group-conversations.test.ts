@@ -42,6 +42,39 @@ const envelope = (userId: string, deviceId: string, version: number) => ({
 });
 
 describe("group conversation routes", () => {
+  it("allows group creation before the client writes the first key version", async () => {
+    const db = new TestD1Database();
+    const app = createApp();
+    const env = createTestEnv(db);
+    const alice = await register(app, env, "alice@example.com", "Alice");
+    const bob = await register(app, env, "bob@example.com", "Bob");
+
+    const response = await app.request(
+      "/conversations",
+      {
+        method: "POST",
+        headers: {
+          Cookie: alice.cookie,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          kind: "group",
+          title: "Two-step group",
+          memberUserIds: [bob.userId]
+        })
+      },
+      env
+    );
+    const body = (await response.json()) as {
+      ok: true;
+      data: { conversation: { id: string; currentKeyVersion: number | null } };
+    };
+
+    expect(response.status).toBe(201);
+    expect(body.data.conversation.id).toBeTruthy();
+    expect(body.data.conversation.currentKeyVersion).toBeNull();
+  });
+
   it("stores encrypted group key envelopes and hides pre-join messages from new members", async () => {
     const db = new TestD1Database();
     const app = createApp();

@@ -753,7 +753,9 @@ class _NewConversationSheetState extends ConsumerState<_NewConversationSheet> {
       }
     } on AppError catch (error) {
       if (mounted) {
-        setState(() => _error = error.message);
+        setState(() => _error = error.code == 'INVALID_KEY_ENVELOPES'
+            ? '群成员设备密钥不完整或不可验证。请让相关成员先上传设备密钥后再重试。'
+            : error.message);
       }
     } finally {
       if (mounted) {
@@ -964,6 +966,7 @@ class _NewConversationSheetState extends ConsumerState<_NewConversationSheet> {
       _error = null;
     });
 
+    ConversationSummary? createdConversation;
     try {
       final repository = ref.read(conversationRepositoryProvider);
       final title = _selected.map((user) => user.displayName).join(', ');
@@ -971,6 +974,7 @@ class _NewConversationSheetState extends ConsumerState<_NewConversationSheet> {
         title: title.length > 120 ? title.substring(0, 120) : title,
         memberUserIds: _selected.map((user) => user.id).toList(),
       );
+      createdConversation = conversation;
       final members = await repository.listMemberKeys(conversation.id);
       final localRecord = await ref.read(identityKeyManagerProvider).read();
       final senderDeviceId = localRecord?.serverDeviceId;
@@ -984,7 +988,7 @@ class _NewConversationSheetState extends ConsumerState<_NewConversationSheet> {
         identityKeyManager: ref.read(identityKeyManagerProvider),
         groupKeyStore: ref.read(groupKeyStoreProvider),
       );
-      final nextKeyVersion = (conversation.currentKeyVersion ?? 1) + 1;
+      final nextKeyVersion = (conversation.currentKeyVersion ?? 0) + 1;
       final envelopes = await crypto.createGroupKeyEnvelopes(
         conversationId: conversation.id,
         keyVersion: nextKeyVersion,
@@ -1005,9 +1009,24 @@ class _NewConversationSheetState extends ConsumerState<_NewConversationSheet> {
       if (mounted) {
         setState(() => _error = error.message);
       }
+      if (error.code == 'INVALID_KEY_ENVELOPES' &&
+          createdConversation != null) {
+        try {
+          await ref
+              .read(conversationRepositoryProvider)
+              .dissolveConversation(createdConversation.id);
+        } catch (_) {}
+      }
     } on StateError catch (error) {
       if (mounted) {
         setState(() => _error = error.message);
+      }
+      if (createdConversation != null) {
+        try {
+          await ref
+              .read(conversationRepositoryProvider)
+              .dissolveConversation(createdConversation.id);
+        } catch (_) {}
       }
     } finally {
       if (mounted) {

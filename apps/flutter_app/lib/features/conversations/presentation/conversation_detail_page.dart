@@ -51,6 +51,13 @@ final memberKeysProvider =
       .listMemberKeys(conversationId);
 });
 
+final memberDeviceDisplayProvider =
+    FutureProvider.autoDispose.family((ref, String conversationId) {
+  return ref
+      .watch(conversationRepositoryProvider)
+      .listMemberKeys(conversationId, verifySignatures: false);
+});
+
 final conversationDetailProvider =
     FutureProvider.autoDispose.family((ref, String conversationId) {
   return ref
@@ -308,6 +315,7 @@ class _ConversationDetailPageState
       case 'device_added':
         ref.invalidate(conversationEventsProvider(widget.conversationId));
         ref.invalidate(memberKeysProvider(widget.conversationId));
+        ref.invalidate(memberDeviceDisplayProvider(widget.conversationId));
         ref.invalidate(conversationDetailProvider(widget.conversationId));
         unawaited(_refreshGroupKeysFromState(
           silent: true,
@@ -463,7 +471,7 @@ class _ConversationDetailPageState
       final secureScreen =
           await settings.secureScreenEnabled(userId, widget.conversationId);
       final privacyBlur =
-          await settings.privacyBlurEnabled(userId, widget.conversationId);
+          await settings.globalPrivacyBlurEnabled(userId);
       if (!mounted) return;
       _lastPrivacyBlurPreference = privacyBlur;
       if (!privacyBlur && _privacyOverlayVisible) {
@@ -1916,6 +1924,7 @@ class _ConversationDetailPageState
         return;
       }
       ref.invalidate(memberKeysProvider(widget.conversationId));
+      ref.invalidate(memberDeviceDisplayProvider(widget.conversationId));
       ref.invalidate(conversationMembersProvider(widget.conversationId));
       ref.invalidate(conversationDetailProvider(widget.conversationId));
     } on AppError catch (error) {
@@ -2147,8 +2156,6 @@ class _ConversationDetailPageState
         currentUserId, widget.conversationId);
     var secureScreen =
         await settings.secureScreenEnabled(currentUserId, widget.conversationId);
-    var privacyBlur =
-        await settings.privacyBlurEnabled(currentUserId, widget.conversationId);
     if (!mounted) return;
     ConversationMemberKeys? peer;
     for (final member in members) {
@@ -2344,24 +2351,6 @@ class _ConversationDetailPageState
                         }
                       : null,
                 ),
-                SwitchListTile(
-                  secondary: const Icon(Icons.visibility_off_outlined),
-                  title: const Text('切到后台时隐藏聊天内容'),
-                  subtitle: const Text('进入多任务或切换应用时显示模糊保护层'),
-                  value: privacyBlur,
-                  onChanged: (value) {
-                    setSheetState(() => privacyBlur = value);
-                    unawaited(settings.setPrivacyBlurEnabled(
-                      currentUserId,
-                      widget.conversationId,
-                      value,
-                    ));
-                    _lastPrivacyBlurPreference = value;
-                    if (!value && mounted && _privacyOverlayVisible) {
-                      setState(() => _privacyOverlayVisible = false);
-                    }
-                  },
-                ),
                 if (isGroup && isOwner)
                   SwitchListTile(
                     secondary: const Icon(Icons.history_toggle_off_outlined),
@@ -2470,6 +2459,7 @@ class _ConversationDetailPageState
                                     existing?.preferredContactValue,
                               ),
                             );
+                        ref.invalidate(contactsProvider);
                         if (context.mounted) Navigator.of(context).pop();
                         if (mounted) {
                           ScaffoldMessenger.of(this.context).showSnackBar(
@@ -2651,6 +2641,8 @@ class _ConversationDetailPageState
     final conversation =
         ref.watch(conversationDetailProvider(widget.conversationId));
     final memberKeys = ref.watch(memberKeysProvider(widget.conversationId));
+    final memberDeviceDisplay =
+        ref.watch(memberDeviceDisplayProvider(widget.conversationId));
     final memberProfilesValue =
         ref.watch(conversationMembersProvider(widget.conversationId));
     final eventsValue =
@@ -2717,15 +2709,19 @@ class _ConversationDetailPageState
     final localRecord = localKey.valueOrNull;
     final keyedMembers =
         memberKeys.valueOrNull ?? const <ConversationMemberKeys>[];
+    final displayKeyedMembers =
+        memberDeviceDisplay.valueOrNull ?? keyedMembers;
     final memberProfiles =
         memberProfilesValue.valueOrNull ?? const <ConversationMemberKeys>[];
     final members = _mergeMemberProfilesAndKeys(keyedMembers, memberProfiles);
+    final displayMembers =
+        _mergeMemberProfilesAndKeys(displayKeyedMembers, memberProfiles);
     final events = eventsValue.valueOrNull ?? const <ConversationEvent>[];
     final conversationValue = conversation.valueOrNull;
     final isGroup = conversationValue?.kind == 'group';
 
     if (isGroup && currentUser != null && memberKeys.hasValue) {
-      final self = members.cast<ConversationMemberKeys?>().firstWhere(
+      final self = displayMembers.cast<ConversationMemberKeys?>().firstWhere(
         (m) => m?.userId == currentUser.id,
         orElse: () => null,
       );
@@ -2833,7 +2829,7 @@ class _ConversationDetailPageState
           builder: (context, snapshot) {
             final remark = snapshot.data?.trim();
             String? peerName;
-            for (final member in members) {
+            for (final member in displayMembers) {
               if (member.userId != currentUser?.id) {
                 peerName = member.displayName;
                 break;
@@ -2870,7 +2866,7 @@ class _ConversationDetailPageState
             tooltip: '聊天设置',
             onPressed: () async => _showConversationSettings(
               conversationValue,
-              members,
+              displayMembers,
               memberProfiles,
               events,
               currentUser?.id,

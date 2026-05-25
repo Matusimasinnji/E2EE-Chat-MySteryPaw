@@ -21,6 +21,14 @@ import '../data/version_check_provider.dart';
 import '../data/version_check_service.dart';
 import '../../update/update_service.dart';
 
+final globalPrivacyBlurEnabledProvider = FutureProvider.autoDispose<bool>((ref) {
+  final userId = ref.watch(sessionControllerProvider).user?.id;
+  if (userId == null) return true;
+  return ref
+      .watch(conversationLocalSettingsProvider)
+      .globalPrivacyBlurEnabled(userId);
+});
+
 class MyPage extends ConsumerWidget {
   const MyPage({super.key});
 
@@ -358,6 +366,7 @@ class MyPage extends ConsumerWidget {
     final syncState = ref.watch(messageSyncControllerProvider);
     final apiBaseUrl = ref.watch(apiBaseUrlControllerProvider);
     final themeMode = ref.watch(themeModeProvider);
+    final privacyBlur = ref.watch(globalPrivacyBlurEnabledProvider);
 
     return Scaffold(
       appBar: AppBar(
@@ -414,6 +423,47 @@ class MyPage extends ConsumerWidget {
                 subtitle: const Text('设备密钥、备份、导入和二维码'),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => context.push('/device-keys'),
+              ),
+              privacyBlur.when(
+                data: (enabled) => SwitchListTile(
+                  secondary: const Icon(Icons.visibility_off_outlined),
+                  title: const Text('切到后台时隐藏聊天内容'),
+                  subtitle: const Text('进入多任务或切换应用时显示隐藏层，保护聊天预览'),
+                  value: enabled,
+                  onChanged: user == null
+                      ? null
+                      : (value) {
+                          unawaited(() async {
+                            await ref
+                                .read(conversationLocalSettingsProvider)
+                                .setGlobalPrivacyBlurEnabled(user.id, value);
+                            ref.invalidate(globalPrivacyBlurEnabledProvider);
+                          }());
+                        },
+                ),
+                loading: () => const SwitchListTile(
+                  secondary: Icon(Icons.visibility_off_outlined),
+                  title: Text('切到后台时隐藏聊天内容'),
+                  subtitle: Text('正在读取设置…'),
+                  value: true,
+                  onChanged: null,
+                ),
+                error: (_, __) => SwitchListTile(
+                  secondary: const Icon(Icons.visibility_off_outlined),
+                  title: const Text('切到后台时隐藏聊天内容'),
+                  subtitle: const Text('暂时无法读取设置'),
+                  value: true,
+                  onChanged: user == null
+                      ? null
+                      : (value) {
+                          unawaited(() async {
+                            await ref
+                                .read(conversationLocalSettingsProvider)
+                                .setGlobalPrivacyBlurEnabled(user.id, value);
+                            ref.invalidate(globalPrivacyBlurEnabledProvider);
+                          }());
+                        },
+                ),
               ),
             ],
           ),

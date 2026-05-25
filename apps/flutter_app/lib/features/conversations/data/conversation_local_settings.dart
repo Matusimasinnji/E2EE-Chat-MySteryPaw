@@ -24,6 +24,8 @@ class ConversationLocalSettings {
       'conversation.$userId.$conversationId.secureScreen';
   String _privacyBlurKey(String userId, String conversationId) =>
       'conversation.$userId.$conversationId.privacyBlur';
+  String _globalPrivacyBlurKey(String userId) =>
+      'conversation.$userId.globalPrivacyBlur';
   String _autoDownloadBytesKey(String userId) =>
       'conversation.$userId.autoDownloadBytes';
   String _autoDownloadBytesPerConversationKey(String userId, String conversationId) =>
@@ -125,6 +127,21 @@ class ConversationLocalSettings {
     bool enabled,
   ) {
     final key = _privacyBlurKey(userId, conversationId);
+    return enabled
+        ? _storage.delete(key: key)
+        : _storage.write(key: key, value: '0');
+  }
+
+  Future<bool> globalPrivacyBlurEnabled(String userId) async {
+    final value = await _storage.read(key: _globalPrivacyBlurKey(userId));
+    return value != '0';
+  }
+
+  Future<void> setGlobalPrivacyBlurEnabled(
+    String userId,
+    bool enabled,
+  ) {
+    final key = _globalPrivacyBlurKey(userId);
     return enabled
         ? _storage.delete(key: key)
         : _storage.write(key: key, value: '0');

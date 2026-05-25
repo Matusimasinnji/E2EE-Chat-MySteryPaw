@@ -323,7 +323,9 @@ conversationsRoutes.post("/", async (c) => {
   const conversationId = newConversationId();
   const memberUserIds = Array.from(new Set([user.id, ...parsed.data.memberUserIds]));
   const kind = parsed.data.kind ?? (memberUserIds.length > 2 ? "group" : "direct");
-  const initialKeyVersion = kind === "group" ? (parsed.data.initialKeyVersion ?? 1) : null;
+  const initialKeyEnvelopes = parsed.data.keyEnvelopes ?? [];
+  const hasInitialGroupKeys = kind === "group" && initialKeyEnvelopes.length > 0;
+  const initialKeyVersion = hasInitialGroupKeys ? (parsed.data.initialKeyVersion ?? 1) : null;
 
   if (kind === "direct" && memberUserIds.length === 2) {
     const peerUserId = memberUserIds.find((memberUserId) => memberUserId !== user.id);
@@ -369,8 +371,8 @@ conversationsRoutes.post("/", async (c) => {
   }
 
   if (
-    kind === "group" &&
-    !(await assertKeyEnvelopeRecipients(c.env.DB, parsed.data.keyEnvelopes ?? [], memberUserIds))
+    hasInitialGroupKeys &&
+    !(await assertKeyEnvelopeRecipients(c.env.DB, initialKeyEnvelopes, memberUserIds))
   ) {
     return fail(c, 422, "INVALID_KEY_ENVELOPES", "Key envelopes must cover active member devices.");
   }
@@ -404,7 +406,7 @@ conversationsRoutes.post("/", async (c) => {
         )
         .bind(conversationId, memberUserId, memberUserId === user.id ? "owner" : "member", null, now)
     ),
-    ...(kind === "group"
+    ...(hasInitialGroupKeys
       ? keyVersionStatements(c.env.DB, {
           conversationId,
           keyVersion: initialKeyVersion ?? 1,
@@ -412,7 +414,7 @@ conversationsRoutes.post("/", async (c) => {
           senderDeviceId: null,
           reason: "created",
           createdAt: now,
-          envelopes: parsed.data.keyEnvelopes ?? []
+          envelopes: initialKeyEnvelopes
         }).slice(0, -1)
       : []),
     eventStatement(c.env.DB, {

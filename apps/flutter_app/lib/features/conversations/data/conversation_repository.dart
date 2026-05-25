@@ -277,7 +277,9 @@ class ConversationRepository {
   }
 
   Future<List<ConversationMemberKeys>> listMemberKeys(
-      String conversationId) async {
+    String conversationId, {
+    bool verifySignatures = true,
+  }) async {
     final response =
         await _apiClient.getJson('/conversations/$conversationId/member-keys');
     if (!response.ok) {
@@ -294,6 +296,9 @@ class ConversationRepository {
         .whereType<Map<String, dynamic>>()
         .map(ConversationMemberKeys.fromJson)
         .toList(growable: false);
+    if (!verifySignatures) {
+      return parsed;
+    }
     final verified = <ConversationMemberKeys>[];
     for (final member in parsed) {
       final devices = <DevicePublicKeys>[];

@@ -243,6 +243,12 @@ class ContactRepository {
             contactCode: (entry.contactCode != null && entry.contactCode!.trim().isNotEmpty)
                 ? entry.contactCode!.trim()
                 : existing.contactCode,
+            remark: entry.remark ?? existing.remark,
+            conversationId: entry.conversationId ?? existing.conversationId,
+            preferredContactKind:
+                entry.preferredContactKind ?? existing.preferredContactKind,
+            preferredContactValue:
+                entry.preferredContactValue ?? existing.preferredContactValue,
           );
     final next = [
       merged,
