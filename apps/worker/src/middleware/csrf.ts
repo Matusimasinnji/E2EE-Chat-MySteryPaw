@@ -7,8 +7,6 @@ const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
 const isBrowserCrossSiteRequestWithoutOrigin = (secFetchSite: string | undefined) =>
   secFetchSite === "cross-site";
-const isHttpOrigin = (origin: string) => origin.startsWith("http://") || origin.startsWith("https://");
-
 export const csrfMiddleware = () =>
   createMiddleware<AppEnv>(async (c, next) => {
     if (SAFE_METHODS.has(c.req.method)) {
@@ -25,7 +23,8 @@ export const csrfMiddleware = () =>
       return;
     }
     const secFetchSite = c.req.header("Sec-Fetch-Site");
-    const shouldEnforceAllowList = secFetchSite != null || isHttpOrigin(origin);
+    const hasCookieHeader = (c.req.header("Cookie") ?? "").trim().length > 0;
+    const shouldEnforceAllowList = secFetchSite != null || hasCookieHeader;
     if (
       shouldEnforceAllowList &&
       !isAllowedOrigin(c.env, origin, c.req.url, c.req.header("Host") ?? undefined)
