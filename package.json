@@ -8,11 +8,11 @@
     "lint": "eslint .",
     "typecheck": "pnpm -r --if-present typecheck",
     "test": "pnpm -r --if-present test",
-    "worker:dev": "pnpm --filter @e2ee-chat/worker dev",
-    "worker:deploy": "pnpm --filter @e2ee-chat/worker deploy",
-    "db:migrate:local": "pnpm --filter @e2ee-chat/worker db:migrate:local",
-    "db:migrate:remote": "pnpm --filter @e2ee-chat/worker db:migrate:remote",
-    "cf:types": "pnpm --filter @e2ee-chat/worker cf:types",
+    "worker:dev": "pnpm --filter @e2ee-chat/worker run dev",
+    "worker:deploy": "pnpm --filter @e2ee-chat/worker run deploy",
+    "db:migrate:local": "pnpm --filter @e2ee-chat/worker run db:migrate:local",
+    "db:migrate:remote": "pnpm --filter @e2ee-chat/worker run db:migrate:remote",
+    "cf:types": "pnpm --filter @e2ee-chat/worker run cf:types",
     "format": "prettier --write ."
   },
   "devDependencies": {

@@ -596,7 +596,7 @@ class _DeviceKeysPageState extends ConsumerState<DeviceKeysPage> {
             }
           },
         ),
-        title: const Text('Device keys'),
+        title: const Text('设备安全'),
       ),
       body: record.when(
         loading: () => const Center(child: CircularProgressIndicator()),
@@ -1450,34 +1450,47 @@ class _DeviceKeyBody extends StatelessWidget {
                     const SizedBox(width: 12),
                     Expanded(
                       child: Text(
-                        key == null ? '本地设备密钥未生成' : '本地设备密钥已生成',
+                        key == null ? '此设备尚未启用加密身份' : '此设备已启用端到端加密',
                         style: Theme.of(context).textTheme.titleMedium,
                       ),
                     ),
                   ],
                 ),
+                const SizedBox(height: 8),
+                Text(
+                  key == null
+                      ? '生成设备密钥后，才能发送和接收端到端加密消息。'
+                      : '你的私钥只保存在本机。请备份密钥，避免换机或重装后无法读取旧消息。',
+                ),
                 if (key != null) ...[
                   const SizedBox(height: 16),
-                  _KeyValue(label: 'Active key id', value: key.keyId),
-                  const SizedBox(height: 10),
-                  _KeyValue(
-                    label: 'Active fingerprint',
-                    value: key.fingerprint,
-                  ),
-                  const SizedBox(height: 10),
-                  _KeyValue(
-                    label: 'Ed25519 public key',
-                    value: key.identityPublicKey,
-                  ),
-                  const SizedBox(height: 10),
-                  _KeyValue(
-                    label: 'X25519 public key',
-                    value: key.encryptionPublicKey,
-                  ),
-                  const SizedBox(height: 10),
-                  _KeyValue(
-                    label: 'Worker device',
-                    value: key.serverDeviceId ?? '尚未上传 public key',
+                  ExpansionTile(
+                    tilePadding: EdgeInsets.zero,
+                    title: const Text('高级信息'),
+                    subtitle: const Text('仅用于调试、验证和故障排查。普通使用无需查看。'),
+                    children: [
+                      _KeyValue(label: 'Active key id', value: key.keyId),
+                      const SizedBox(height: 10),
+                      _KeyValue(
+                        label: 'Active fingerprint',
+                        value: key.fingerprint,
+                      ),
+                      const SizedBox(height: 10),
+                      _KeyValue(
+                        label: 'Ed25519 public key',
+                        value: key.identityPublicKey,
+                      ),
+                      const SizedBox(height: 10),
+                      _KeyValue(
+                        label: 'X25519 public key',
+                        value: key.encryptionPublicKey,
+                      ),
+                      const SizedBox(height: 10),
+                      _KeyValue(
+                        label: 'Worker device',
+                        value: key.serverDeviceId ?? '尚未上传公钥',
+                      ),
+                    ],
                   ),
                 ],
               ],
@@ -1526,7 +1539,7 @@ class _DeviceKeyBody extends StatelessWidget {
               child: FilledButton.icon(
                 onPressed: busy ? null : onGenerate,
                 icon: const Icon(Icons.add_moderator_outlined),
-                label: Text(key == null ? '生成设备密钥' : '生成/轮换新密钥'),
+                label: Text(key == null ? '生成设备密钥' : '更换此设备密钥'),
               ),
             ),
             const SizedBox(height: 12),
@@ -1550,7 +1563,7 @@ class _DeviceKeyBody extends StatelessWidget {
               child: OutlinedButton.icon(
                 onPressed: onExport,
                 icon: const Icon(Icons.lock_outline),
-                label: const Text('导出加密密钥备份'),
+                label: const Text('备份密钥'),
               ),
             ),
             SizedBox(
@@ -1558,7 +1571,7 @@ class _DeviceKeyBody extends StatelessWidget {
               child: OutlinedButton.icon(
                 onPressed: onImport,
                 icon: const Icon(Icons.upload_file_outlined),
-                label: const Text('导入密钥备份'),
+                label: const Text('恢复密钥'),
               ),
             ),
             SizedBox(

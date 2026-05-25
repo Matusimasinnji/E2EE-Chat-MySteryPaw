@@ -41,41 +41,25 @@ class OnboardingDrawerPage extends StatelessWidget {
 const _steps = <_OnboardingStep>[
   _OnboardingStep(
     iconAsset: 'assets/onboarding/user_shield.svg',
-    title: '安全，从知道边界开始。',
-    description1: '我们会尽力保护消息内容，\n但没有任何聊天软件能替你解决所有风险。',
-    description2: '继续之前，请先了解\n这个应用能保护什么，不能保护什么。',
+    title: '你的消息，只属于你们。',
+    description1: '消息会在本机加密后发送。服务器只能保存密文，无法读取内容。',
+    description2: '',
     primaryLabel: '继续',
     secondaryLabel: '稍后阅读',
   ),
   _OnboardingStep(
     iconAsset: 'assets/onboarding/device_mobile_question.svg',
-    title: '如果设备已经不安全，\n加密也帮不了你。',
-    description1: '如果你的设备被恶意软件、远程控制、\n录屏工具或系统监控影响，\n消息可能在加密前或解密后被看到。',
-    description2: '端到端加密保护传输过程，\n无法保护一台已经被污染的设备。',
+    title: '请备份你的密钥。',
+    description1: '换手机、重装 App 或清除数据后，你需要密钥备份才能恢复旧消息。备份密码无法找回。',
+    description2: '',
     primaryLabel: '继续',
     secondaryLabel: '返回',
   ),
   _OnboardingStep(
     iconAsset: 'assets/onboarding/screen_share.svg',
-    title: '对方看到的内容，\n对方就可能保存。',
-    description1: '即使消息是加密发送的，\n接收方仍然可以截图、录屏、\n复制、拍照或再次转发。',
-    description2: '加密能限制旁观者，\n不能限制你正在发送给的人。',
-    primaryLabel: '继续',
-    secondaryLabel: '返回',
-  ),
-  _OnboardingStep(
-    iconAsset: 'assets/onboarding/world_x.svg',
-    title: '内容可以加密，\n痕迹不一定会消失。',
-    description1: '账号、设备、公钥、登录状态、\n消息时间或网络请求，\n仍可能留下使用线索。',
-    description2: '应用致力于减少暴露，\n但它不是匿名网络，\n也不能隐藏一切信息。',
-    primaryLabel: '继续',
-    secondaryLabel: '返回',
-  ),
-  _OnboardingStep(
-    iconAsset: 'assets/onboarding/brand_safari.svg',
-    title: '这不是完整的安全解决方案。',
-    description1: '这个项目还在早期阶段，\n有些功能和安全设计仍在完善。\n它可以帮助减少风险，\n但不能覆盖所有情况。',
-    description2: '在更敏感的场景中，\n请不要只依赖一个工具来保障安全。',
+    title: '安全也有边界。',
+    description1: '如果设备已被控制，或对方截图、录屏、转发，任何聊天软件都无法完全阻止。请根据场景谨慎使用。',
+    description2: '',
     primaryLabel: '我已了解，继续使用',
     secondaryLabel: '返回',
   ),
@@ -174,6 +158,24 @@ class _OnboardingDrawerPanelState
                             setState(() => _pageIndex = index),
                         itemBuilder: (context, index) => _OnboardingCardContent(
                           step: _steps[index],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: List.generate(
+                        _steps.length,
+                        (index) => Container(
+                          width: 8,
+                          height: 8,
+                          margin: const EdgeInsets.symmetric(horizontal: 4),
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: index == _pageIndex
+                                ? theme.colorScheme.primary
+                                : theme.colorScheme.outlineVariant,
+                          ),
                         ),
                       ),
                     ),

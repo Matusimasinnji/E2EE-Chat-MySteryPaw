@@ -562,6 +562,22 @@ class _ConversationTile extends ConsumerWidget {
   final bool selected;
   final ValueChanged<bool?> onSelected;
 
+  String _formatChatTime(DateTime time) {
+    final local = time.toLocal();
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final day = DateTime(local.year, local.month, local.day);
+    final diff = today.difference(day).inDays;
+    final hh = local.hour.toString().padLeft(2, '0');
+    final mm = local.minute.toString().padLeft(2, '0');
+    if (diff == 0) return '今天 $hh:$mm';
+    if (diff == 1) return '昨天 $hh:$mm';
+    if (now.year == local.year) {
+      return '${local.month.toString().padLeft(2, '0')}月${local.day.toString().padLeft(2, '0')}日';
+    }
+    return '${local.year}年${local.month.toString().padLeft(2, '0')}月${local.day.toString().padLeft(2, '0')}日';
+  }
+
   Future<String> _resolveTitle(WidgetRef ref) async {
     final userId = currentUserId;
     if (userId != null) {
@@ -592,9 +608,9 @@ class _ConversationTile extends ConsumerWidget {
     }
 
     return switch (item.kind) {
-      'group' => item.title ?? 'Group chat',
-      'temporary' => item.title ?? 'Temporary room',
-      _ => item.title ?? 'Encrypted chat',
+      'group' => item.title ?? '群聊',
+      'temporary' => item.title ?? '临时群组',
+      _ => item.title ?? '加密聊天',
     };
   }
 
@@ -617,9 +633,9 @@ class _ConversationTile extends ConsumerWidget {
         final title = snapshot.data ??
             (
               title: switch (item.kind) {
-              'group' => item.title ?? 'Group chat',
-              'temporary' => item.title ?? 'Temporary room',
-              _ => item.title ?? 'Encrypted chat',
+              'group' => item.title ?? '群聊',
+              'temporary' => item.title ?? '临时群组',
+              _ => item.title ?? '加密聊天',
             },
               unread: false
             );
@@ -628,12 +644,11 @@ class _ConversationTile extends ConsumerWidget {
           'temporary' => Icons.timer_outlined,
           _ => Icons.lock_outline,
         };
+        final timeText = _formatChatTime(item.updatedAt);
         final subtitle = switch (item.kind) {
-          'group' =>
-            'Group - key v${item.currentKeyVersion ?? '-'} - ${item.updatedAt.toLocal()}',
-          'temporary' =>
-            'Temporary room - key from room code - ${item.updatedAt.toLocal()}',
-          _ => 'Direct encrypted chat - ${item.updatedAt.toLocal()}',
+          'group' => '群聊 · 已加密 · $timeText',
+          'temporary' => '临时群组 · $timeText',
+          _ => '端到端加密 · $timeText',
         };
         return Card(
           elevation: 0,
@@ -1092,7 +1107,7 @@ class _NewConversationSheetState extends ConsumerState<_NewConversationSheet> {
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
                     : const Icon(Icons.group_add_outlined),
-                label: Text('Create group (${_selected.length + 1})'),
+                label: Text('创建群聊（${_selected.length + 1} 人）'),
               ),
             ],
             if (_error != null) ...[
@@ -1128,7 +1143,7 @@ class _NewConversationSheetState extends ConsumerState<_NewConversationSheet> {
                           title: Text(user.displayName),
                           subtitle: Text(
                             selected
-                                ? 'Selected for group · ${user.email}'
+                                ? '已加入群聊候选 · ${user.email}'
                                 : user.email,
                           ),
                           selected: selected,

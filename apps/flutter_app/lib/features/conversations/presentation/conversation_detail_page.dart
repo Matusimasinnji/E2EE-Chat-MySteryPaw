@@ -792,7 +792,7 @@ class _ConversationDetailPageState
     final keyVersion = conversation.currentKeyVersion;
     if (keyVersion == null || keyVersion <= 0) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('缇ゅ瘑閽ョ増鏈笉鍙敤')),
+        const SnackBar(content: Text('群组密钥不可用，暂时无法发送消息')),
       );
       return;
     }
@@ -2308,8 +2308,8 @@ class _ConversationDetailPageState
                 ),
                 SwitchListTile(
                   secondary: const Icon(Icons.save_alt_outlined),
-                  title: const Text('明文保存对方消息到本机'),
-                  subtitle: const Text('仅保存在本机，用于搜索和减少重复解密'),
+                  title: const Text('允许本机搜索此聊天'),
+                  subtitle: const Text('开启后，已解密消息会保存在此设备，用于搜索和减少重复解密。不会上传到服务器。'),
                   value: savePeerPlaintext,
                   onChanged: (value) {
                     setSheetState(() => savePeerPlaintext = value);
@@ -2840,7 +2840,7 @@ class _ConversationDetailPageState
               }
             }
             final fallbackTitle = isGroup
-                ? (conversationValue?.title ?? 'Group chat')
+                ? (conversationValue?.title ?? '群聊')
                 : (peerName ?? '会话');
             final title =
                 remark == null || remark.isEmpty ? fallbackTitle : remark;
@@ -2855,19 +2855,12 @@ class _ConversationDetailPageState
                           color: Theme.of(context).colorScheme.error,
                         ),
                   ),
-                if (connectivity.reachable && isGroup)
-                  Text(
-                    '${members.length} members · key v${conversationValue?.currentKeyVersion ?? '-'}',
-                    style: Theme.of(context).textTheme.labelSmall,
-                  ),
-                if (_wsStatus == 'disconnected')
-                  Text(
-                    '实时连接状态：已断开',
-                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                          fontSize: 11,
-                          color: Theme.of(context).colorScheme.error,
-                        ),
-                  ),
+                Text(
+                  _wsStatus == 'disconnected'
+                      ? (isGroup ? '🔒 群聊已加密 · 实时连接断开' : '🔒 已加密 · 实时连接断开')
+                      : (isGroup ? '🔒 群聊已加密' : '🔒 已加密'),
+                  style: Theme.of(context).textTheme.labelSmall,
+                ),
               ],
             );
           },
@@ -3108,7 +3101,7 @@ class _ConversationDetailPageState
                   ),
                   const SizedBox(width: 8),
                   IconButton.filled(
-                    tooltip: 'Send',
+                    tooltip: '发送',
                     onPressed: canSend
                         ? () {
                             if (isGroup && conversationValue != null) {
@@ -3701,7 +3694,7 @@ class _GroupKeyStatusBanner extends ConsumerWidget {
         }
         return _StatusBanner(
           text:
-              'Group key v$keyVersion is not in local secure storage. Open chat settings and refresh group keys.',
+              '当前设备缺少群组密钥 v$keyVersion，请在聊天设置中刷新群组密钥。',
         );
       },
     );

@@ -299,23 +299,15 @@ class SettingsPage extends ConsumerWidget {
             }
           },
         ),
-        title: const Text('Settings'),
+        title: const Text('设置'),
       ),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
           Card(
             child: ListTile(
-              title: const Text('API baseUrl'),
-              subtitle: Text(apiBaseUrl),
-              trailing: const Icon(Icons.edit_outlined),
-              onTap: () => showApiBaseUrlDialog(context, ref),
-            ),
-          ),
-          const SizedBox(height: 12),
-          Card(
-            child: ListTile(
-              title: Text(user?.displayName ?? 'Unknown user'),
+              leading: const Icon(Icons.account_circle_outlined),
+              title: Text(user?.displayName ?? '未登录用户'),
               subtitle: Text(user?.email ?? ''),
             ),
           ),
@@ -339,8 +331,7 @@ class SettingsPage extends ConsumerWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('消息自动同步',
-                      style: Theme.of(context).textTheme.titleMedium),
+                  Text('聊天体验', style: Theme.of(context).textTheme.titleMedium),
                   const SizedBox(height: 8),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
@@ -364,7 +355,7 @@ class SettingsPage extends ConsumerWidget {
                   DropdownButtonFormField<int>(
                     key: ValueKey(syncState.pollingIntervalSeconds),
                     initialValue: syncState.pollingIntervalSeconds,
-                    decoration: const InputDecoration(labelText: '轮询频率'),
+                    decoration: const InputDecoration(labelText: '同步频率'),
                     items: const [
                       DropdownMenuItem(value: 5, child: Text('5 秒')),
                       DropdownMenuItem(value: 10, child: Text('10 秒')),
@@ -392,20 +383,20 @@ class SettingsPage extends ConsumerWidget {
                       return DropdownButtonFormField<PlaintextCacheMode>(
                         initialValue: mode,
                         decoration: const InputDecoration(
-                          labelText: 'Plaintext cache',
+                          labelText: '本机消息搜索',
                         ),
                         items: const [
                           DropdownMenuItem(
                             value: PlaintextCacheMode.none,
-                            child: Text('Do not cache plaintext'),
+                            child: Text('不保存已解密消息'),
                           ),
                           DropdownMenuItem(
                             value: PlaintextCacheMode.fifteenMinutes,
-                            child: Text('Cache for 15 minutes'),
+                            child: Text('保存 15 分钟'),
                           ),
                           DropdownMenuItem(
                             value: PlaintextCacheMode.session,
-                            child: Text('Cache until app exit'),
+                            child: Text('保存到 App 关闭'),
                           ),
                         ],
                         onChanged: (value) {
@@ -449,6 +440,25 @@ class SettingsPage extends ConsumerWidget {
                   Text('最近同步结果：${syncState.lastResult}'),
                 ],
               ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.verified_user_outlined),
+              title: const Text('设备安全'),
+              subtitle: const Text('管理设备密钥、备份和恢复'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => context.push('/device-keys'),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Card(
+            child: ListTile(
+              title: const Text('API 地址'),
+              subtitle: Text(apiBaseUrl),
+              trailing: const Icon(Icons.edit_outlined),
+              onTap: () => showApiBaseUrlDialog(context, ref),
             ),
           ),
           const SizedBox(height: 20),

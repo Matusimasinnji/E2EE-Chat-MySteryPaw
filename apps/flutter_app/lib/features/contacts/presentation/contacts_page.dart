@@ -271,6 +271,64 @@ class ContactsPage extends ConsumerWidget {
     controller.dispose();
   }
 
+  Future<void> _showAddActions(
+    BuildContext context,
+    WidgetRef ref,
+    List<ContactEntry> contacts,
+  ) async {
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const ListTile(title: Text('添加')),
+            ListTile(
+              leading: const Icon(Icons.person_add_alt_1_outlined),
+              title: const Text('添加联系人'),
+              onTap: () => Navigator.of(context).pop('add_contact'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.qr_code_2_outlined),
+              title: const Text('我的二维码'),
+              onTap: () => Navigator.of(context).pop('my_qr'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.group_add_outlined),
+              title: const Text('创建群聊'),
+              onTap: () => Navigator.of(context).pop('create_group'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.timer_outlined),
+              title: const Text('加入临时群组'),
+              onTap: () => Navigator.of(context).pop('join_temporary'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!context.mounted || action == null) return;
+    switch (action) {
+      case 'add_contact':
+      case 'join_temporary':
+        await _addContact(context, ref);
+        break;
+      case 'my_qr':
+        await _showMyQr(context, ref);
+        break;
+      case 'create_group':
+        if (contacts.length < 2) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('至少需要 2 位联系人才能创建群聊')),
+          );
+          return;
+        }
+        await _createGroupFromContacts(context, ref, contacts);
+        break;
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final contacts = ref.watch(contactsProvider);
@@ -289,20 +347,8 @@ class ContactsPage extends ConsumerWidget {
             icon: const Icon(Icons.search),
           ),
           IconButton(
-            tooltip: '创建群聊',
-            onPressed: contactItems.length < 2
-                ? null
-                : () => _createGroupFromContacts(context, ref, contactItems),
-            icon: const Icon(Icons.group_add_outlined),
-          ),
-          IconButton(
-            tooltip: '我的二维码',
-            onPressed: () => _showMyQr(context, ref),
-            icon: const Icon(Icons.qr_code_2_outlined),
-          ),
-          IconButton(
-            tooltip: '添加联系人',
-            onPressed: () => _addContact(context, ref),
+            tooltip: '添加',
+            onPressed: () => _showAddActions(context, ref, contactItems),
             icon: const Icon(Icons.person_add_alt_1_outlined),
           ),
         ],
@@ -400,26 +446,6 @@ return ListView(
     for (final contact in normalItems) buildContactCard(contact),
   ],
 );
-          // ignore: dead_code
-          return ListView(
-            padding: const EdgeInsets.all(12),
-            children: [
-              if (blockedItems.isNotEmpty)
-                Card(
-                  elevation: 0,
-                  child: ExpansionTile(
-                    leading: const Icon(Icons.block_outlined),
-                    title: const Text('本机黑名单'),
-                    subtitle: Text('已拉黑 ${blockedItems.length} 人'),
-                    initiallyExpanded: false,
-                    children: [
-                      for (final contact in blockedItems) buildContactCard(contact),
-                    ],
-                  ),
-                ),
-              for (final contact in normalItems) buildContactCard(contact),
-            ],
-          );
         },
       ),
       bottomNavigationBar: const AppBottomNav(currentIndex: 1),
