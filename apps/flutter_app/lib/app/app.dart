@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/auth/session_controller.dart';
 import '../core/notifications/local_notification_service.dart';
+import '../core/privacy/privacy_screen_controller.dart';
 import '../features/conversations/data/conversation_local_settings.dart';
 import '../core/sync/message_sync_controller.dart';
 import '../config/api_base_url_controller.dart';
@@ -24,6 +25,7 @@ class E2EEChatApp extends ConsumerStatefulWidget {
 class _E2EEChatAppState extends ConsumerState<E2EEChatApp> with WidgetsBindingObserver {
   bool _syncControllerStarted = false;
   bool _appBlurVisible = false;
+  bool _globalBlurEnabled = true;
 
   @override
   void initState() {
@@ -42,6 +44,15 @@ class _E2EEChatAppState extends ConsumerState<E2EEChatApp> with WidgetsBindingOb
       if (next.isAuthenticated) {
         unawaited(_ensureDeviceKey());
       }
+      if (next.isAuthenticated && next.user != null) {
+        unawaited(_refreshGlobalBlurPreference(next.user!.id));
+      } else if (_globalBlurEnabled != true || _appBlurVisible) {
+        unawaited(PrivacyScreenController.setSecureScreen(false));
+        setState(() {
+          _globalBlurEnabled = true;
+          _appBlurVisible = false;
+        });
+      }
     }, fireImmediately: true);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       unawaited(ref.read(localNotificationServiceProvider).initialize());
@@ -57,18 +68,32 @@ class _E2EEChatAppState extends ConsumerState<E2EEChatApp> with WidgetsBindingOb
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    final userId = ref.read(sessionControllerProvider).user?.id;
-    if (userId == null) return;
-    unawaited(() async {
-      final enabled = await ref
-          .read(conversationLocalSettingsProvider)
-          .globalPrivacyBlurEnabled(userId);
-      if (!mounted) return;
-      final shouldShow = enabled &&
-          (state == AppLifecycleState.paused || state == AppLifecycleState.inactive);
-      if (_appBlurVisible == shouldShow) return;
+    final shouldBlurForState =
+        state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden;
+    final shouldShow = _globalBlurEnabled && shouldBlurForState;
+    if (_appBlurVisible != shouldShow && mounted) {
       setState(() => _appBlurVisible = shouldShow);
-    }());
+    }
+  }
+
+  Future<void> _refreshGlobalBlurPreference(String userId) async {
+    final enabled = await ref
+        .read(conversationLocalSettingsProvider)
+        .globalPrivacyBlurEnabled(userId);
+    if (!mounted) return;
+    if (_globalBlurEnabled == enabled) {
+      unawaited(PrivacyScreenController.setSecureScreen(enabled));
+      return;
+    }
+    setState(() {
+      _globalBlurEnabled = enabled;
+      if (!enabled) {
+        _appBlurVisible = false;
+      }
+    });
+    unawaited(PrivacyScreenController.setSecureScreen(enabled));
   }
 
   Future<void> _loadConfigAndRestoreSession() async {
