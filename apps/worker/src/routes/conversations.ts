@@ -1214,7 +1214,19 @@ conversationsRoutes.patch("/:conversationId/settings", async (c) => {
             "Disable request sent. The other participant must approve to turn this off."
           );
         }
-        await deleteScreenshotDisableApproval(c.env.DB, params.data.conversationId);
+        try {
+          await deleteScreenshotDisableApproval(c.env.DB, params.data.conversationId);
+        } catch (error) {
+          if (isMissingScreenshotApprovalTableError(error)) {
+            return fail(
+              c,
+              500,
+              "SCREENSHOT_DISABLE_APPROVAL_UNAVAILABLE",
+              "Screenshot disable approval is temporarily unavailable. Please upgrade database migrations."
+            );
+          }
+          throw error;
+        }
         await addEvent(c.env, c.env.DB, {
           conversationId: params.data.conversationId,
           actorUserId: user.id,
@@ -1231,7 +1243,19 @@ conversationsRoutes.patch("/:conversationId/settings", async (c) => {
       parsed.data.screenshotProtectionEnabled ? 1 : 0
     );
     if (parsed.data.screenshotProtectionEnabled) {
-      await deleteScreenshotDisableApproval(c.env.DB, params.data.conversationId);
+      try {
+        await deleteScreenshotDisableApproval(c.env.DB, params.data.conversationId);
+      } catch (error) {
+        if (isMissingScreenshotApprovalTableError(error)) {
+          return fail(
+            c,
+            500,
+            "SCREENSHOT_DISABLE_APPROVAL_UNAVAILABLE",
+            "Screenshot disable approval is temporarily unavailable. Please upgrade database migrations."
+          );
+        }
+        throw error;
+      }
     }
   }
   if (conversation.kind === "direct" && parsed.data.rejectDisableScreenshotProtection === true) {
@@ -1250,7 +1274,19 @@ conversationsRoutes.patch("/:conversationId/settings", async (c) => {
       throw error;
     }
     if (pending && pending.requested_by_user_id !== user.id) {
-      await deleteScreenshotDisableApproval(c.env.DB, params.data.conversationId);
+      try {
+        await deleteScreenshotDisableApproval(c.env.DB, params.data.conversationId);
+      } catch (error) {
+        if (isMissingScreenshotApprovalTableError(error)) {
+          return fail(
+            c,
+            500,
+            "SCREENSHOT_DISABLE_APPROVAL_UNAVAILABLE",
+            "Screenshot disable approval is temporarily unavailable. Please upgrade database migrations."
+          );
+        }
+        throw error;
+      }
       await addEvent(c.env, c.env.DB, {
         conversationId: params.data.conversationId,
         actorUserId: user.id,
