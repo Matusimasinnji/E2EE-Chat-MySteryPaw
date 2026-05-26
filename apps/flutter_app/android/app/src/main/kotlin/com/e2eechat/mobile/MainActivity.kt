@@ -9,11 +9,13 @@ import androidx.core.content.FileProvider
 import android.os.Build
 import android.provider.Settings
 import android.view.WindowManager
+import android.os.StatFs
 import java.io.File
 
 class MainActivity : FlutterActivity() {
 	private val CHANNEL = "e2ee/update"
 	private val PRIVACY_CHANNEL = "e2ee/privacy"
+	private val STORAGE_CHANNEL = "e2ee/storage"
 
 	override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
 		super.configureFlutterEngine(flutterEngine)
@@ -50,6 +52,21 @@ class MainActivity : FlutterActivity() {
 						result.success(true)
 					} catch (e: Exception) {
 						result.error("privacy_error", e.message, null)
+					}
+				}
+				else -> result.notImplemented()
+			}
+		}
+
+		MethodChannel(flutterEngine.dartExecutor.binaryMessenger, STORAGE_CHANNEL).setMethodCallHandler { call, result ->
+			when (call.method) {
+				"getTotalStorageBytes" -> {
+					try {
+						val stat = StatFs(filesDir.absolutePath)
+						val total = stat.totalBytes
+						result.success(total)
+					} catch (e: Exception) {
+						result.error("storage_error", e.message, null)
 					}
 				}
 				else -> result.notImplemented()

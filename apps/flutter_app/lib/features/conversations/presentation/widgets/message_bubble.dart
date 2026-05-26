@@ -241,7 +241,7 @@ class _MessageBubbleState extends State<MessageBubble>
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final brightness = theme.brightness;
-    final maxWidth = math.min(MediaQuery.sizeOf(context).width * 0.72, 520.0);
+    final maxWidth = math.min(MediaQuery.sizeOf(context).width * 0.64, 460.0);
 
     final bubbleColor = widget.loading
         ? theme.colorScheme.surfaceContainerHighest

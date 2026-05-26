@@ -383,7 +383,9 @@ class _ConversationListPageState extends ConsumerState<ConversationListPage> {
     final conversationItems =
         conversations.valueOrNull ?? const <ConversationSummary>[];
 
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Scaffold(
+      backgroundColor: isDark ? Colors.black : const Color(0xFFF2F2F7),
       appBar: AppBar(
         leading: _selecting
             ? TextButton(
@@ -560,37 +562,43 @@ class _ConversationListPageState extends ConsumerState<ConversationListPage> {
     ({ConversationSummary item, bool pinned}) entry,
   ) {
     final item = entry.item;
-    return Dismissible(
-      key: ValueKey(item.id),
-      direction: DismissDirection.endToStart,
-      background: DecoratedBox(
-        decoration: BoxDecoration(
-          color: Theme.of(context).colorScheme.errorContainer,
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Align(
-          alignment: Alignment.centerRight,
-          child: Padding(
-            padding: const EdgeInsets.only(right: 20),
-            child: Icon(
-              Icons.delete_outline,
-              color: Theme.of(context).colorScheme.onErrorContainer,
+    return Align(
+      alignment: Alignment.center,
+      child: FractionallySizedBox(
+        widthFactor: 0.94,
+        child: Dismissible(
+          key: ValueKey(item.id),
+          direction: DismissDirection.endToStart,
+          background: DecoratedBox(
+            decoration: BoxDecoration(
+              color: Theme.of(context).colorScheme.errorContainer,
+              borderRadius: BorderRadius.circular(12),
             ),
           ),
+          child: Align(
+            alignment: Alignment.centerRight,
+            child: Padding(
+              padding: const EdgeInsets.only(right: 20),
+              child: Icon(
+                Icons.delete_outline,
+                color: Theme.of(context).colorScheme.onErrorContainer,
+              ),
+            ),
+          ),
+          confirmDismiss: (_) async {
+            await _showChatSwipeActions(context, ref, item, entry.pinned);
+            return false;
+          },
+          child: _ConversationTile(
+            item: item,
+            currentUserId: currentUserId,
+            pinned: entry.pinned,
+            selecting: _selecting,
+            selected: _selectedConversationIds.contains(item.id),
+            onSelected: (selected) => _toggleSelection(item.id, selected),
+            onLongPress: _selecting ? null : _startSelection,
+          ),
         ),
-      ),
-      confirmDismiss: (_) async {
-        await _showChatSwipeActions(context, ref, item, entry.pinned);
-        return false;
-      },
-      child: _ConversationTile(
-        item: item,
-        currentUserId: currentUserId,
-        pinned: entry.pinned,
-        selecting: _selecting,
-        selected: _selectedConversationIds.contains(item.id),
-        onSelected: (selected) => _toggleSelection(item.id, selected),
-        onLongPress: _selecting ? null : _startSelection,
       ),
     );
   }
@@ -691,7 +699,7 @@ class _ConversationTile extends ConsumerWidget {
     if (item.kind == 'group') {
       return unread ? '有新消息' : '群聊';
     }
-    return unread ? '有新消息' : '开始聊天';
+    return unread ? '有新消息' : null;
   }
 
   List<String> _buildTags() {
@@ -744,11 +752,19 @@ class _ConversationTile extends ConsumerWidget {
         final icon = switch (item.kind) {
           'group' => Icons.groups_outlined,
           'temporary' => Icons.timer_outlined,
-          _ => Icons.lock_outline,
+          _ => Icons.person_outline,
         };
         final tags = _buildTags();
+        final avatarText = data.title.trim().isEmpty ? '?' : data.title.trim().substring(0, 1).toUpperCase();
         return Card(
           elevation: 0,
+          color: Theme.of(context).brightness == Brightness.dark
+              ? const Color(0xFF1C1C1E)
+              : Colors.white,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+            side: BorderSide.none,
+          ),
           child: ListTile(
             contentPadding:
                 const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
@@ -757,10 +773,18 @@ class _ConversationTile extends ConsumerWidget {
                 : CircleAvatar(
                     backgroundColor:
                         Theme.of(context).colorScheme.primaryContainer,
-                    child: Icon(
-                      icon,
-                      color: Theme.of(context).colorScheme.onPrimaryContainer,
-                    ),
+                    child: item.kind == 'direct'
+                        ? Text(
+                            avatarText,
+                            style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              color: Theme.of(context).colorScheme.onPrimaryContainer,
+                            ),
+                          )
+                        : Icon(
+                            icon,
+                            color: Theme.of(context).colorScheme.onPrimaryContainer,
+                          ),
                   ),
             title: Row(
               children: [
@@ -784,7 +808,7 @@ class _ConversationTile extends ConsumerWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    data.preview ?? (data.unread ? '有新消息' : '开始聊天'),
+                    data.preview ?? (data.unread ? '有新消息' : ''),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
