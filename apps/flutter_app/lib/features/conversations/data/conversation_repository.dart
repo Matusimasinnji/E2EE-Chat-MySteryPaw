@@ -670,4 +670,45 @@ class ConversationRepository {
           const AppError('Unable to update conversation settings.');
     }
   }
+
+  Future<bool> getScreenshotProtectionEnabled(String conversationId) async {
+    final data = await getConversationSettings(conversationId);
+    return data['screenshotProtectionEnabled'] == true;
+  }
+
+  Future<void> setScreenshotProtectionEnabled(
+    String conversationId,
+    bool enabled,
+    {bool approveDisable = false}
+  ) async {
+    final response = await _apiClient.patchJson(
+      '/conversations/$conversationId/settings',
+      body: {
+        'screenshotProtectionEnabled': enabled,
+        if (approveDisable) 'approveDisableScreenshotProtection': true,
+      },
+    );
+    if (!response.ok) {
+      throw response.error?.toAppError() ??
+          const AppError('Unable to update screenshot protection setting.');
+    }
+  }
+
+  Future<void> rejectDisableScreenshotProtection(String conversationId) async {
+    final response = await _apiClient.patchJson(
+      '/conversations/$conversationId/settings',
+      body: {'rejectDisableScreenshotProtection': true},
+    );
+    if (!response.ok) {
+      throw response.error?.toAppError() ??
+          const AppError('Unable to reject disable screenshot protection request.');
+    }
+  }
 }
+  Future<Map<String, dynamic>> getConversationSettings(String conversationId) async {
+    final response = await _apiClient.getJson('/conversations/$conversationId/settings');
+    if (!response.ok) {
+      throw response.error?.toAppError() ?? const AppError('Unable to load conversation settings.');
+    }
+    return response.data ?? const <String, dynamic>{};
+  }

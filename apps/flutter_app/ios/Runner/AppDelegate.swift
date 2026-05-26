@@ -2,9 +2,12 @@ import Flutter
 import UIKit
 import Security
 import WebKit
+import QuartzCore
 
 @main
 @objc class AppDelegate: FlutterAppDelegate {
+  private let privacyChannelName = "e2ee/privacy"
+  private var privacyShieldView: UIView?
   override func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
@@ -13,7 +16,46 @@ import WebKit
     performInstallReinstallCheckAndCleanupIfNeeded()
 
     GeneratedPluginRegistrant.register(with: self)
+    if let controller = window?.rootViewController as? FlutterViewController {
+      let privacyChannel = FlutterMethodChannel(name: privacyChannelName, binaryMessenger: controller.binaryMessenger)
+      privacyChannel.setMethodCallHandler { [weak self] call, result in
+        guard call.method == "setSecureScreen" else {
+          result(FlutterMethodNotImplemented)
+          return
+        }
+        let enabled = (call.arguments as? [String: Any])?["enabled"] as? Bool ?? false
+        self?.setPrivacyShield(enabled: enabled)
+        result(true)
+      }
+    }
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
+  }
+
+  private func setPrivacyShield(enabled: Bool) {
+    guard let root = window else { return }
+    if enabled {
+      if privacyShieldView == nil {
+        let shield = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterialDark))
+        shield.frame = root.bounds
+        shield.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        let label = UILabel(frame: .zero)
+        label.text = "隐私保护已开启"
+        label.textColor = .white
+        label.font = UIFont.boldSystemFont(ofSize: 18)
+        label.translatesAutoresizingMaskIntoConstraints = false
+        shield.contentView.addSubview(label)
+        NSLayoutConstraint.activate([
+          label.centerXAnchor.constraint(equalTo: shield.contentView.centerXAnchor),
+          label.centerYAnchor.constraint(equalTo: shield.contentView.centerYAnchor)
+        ])
+        privacyShieldView = shield
+      }
+      if let shield = privacyShieldView, shield.superview == nil {
+        root.addSubview(shield)
+      }
+    } else {
+      privacyShieldView?.removeFromSuperview()
+    }
   }
 
   private func performInstallReinstallCheckAndCleanupIfNeeded() {

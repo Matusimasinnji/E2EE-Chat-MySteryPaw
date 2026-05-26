@@ -42,7 +42,11 @@ import {
   updateConversationMemberRetainHistory,
   updateConversationMemberRole,
   updateConversationAllowRetainHistory,
-  updateConversationTitle
+  updateConversationScreenshotProtection,
+  updateConversationTitle,
+  upsertScreenshotDisableApproval,
+  selectScreenshotDisableApproval,
+  deleteScreenshotDisableApproval
 } from "../db/queries";
 import { hmacSha256Base64Url } from "../services/crypto-safe";
 import { broadcastConversationEvent } from "../services/ws-events";
@@ -1102,8 +1106,12 @@ conversationsRoutes.get("/:conversationId/settings", async (c) => {
   if (!conversation) {
     return fail(c, 404, "CONVERSATION_NOT_FOUND", "Conversation was not found.");
   }
+  const pendingDisable = await selectScreenshotDisableApproval(c.env.DB, params.data.conversationId);
   return ok(c, {
-    allowRetainHistoryOnLeave: conversation.allow_retain_history_on_leave !== 0
+    allowRetainHistoryOnLeave: conversation.allow_retain_history_on_leave !== 0,
+    screenshotProtectionEnabled: conversation.screenshot_protection_enabled !== 0,
+    screenshotDisablePending: pendingDisable != null,
+    screenshotDisableRequestedByUserId: pendingDisable?.requested_by_user_id ?? null
   });
 });
 
@@ -1121,7 +1129,13 @@ conversationsRoutes.patch("/:conversationId/settings", async (c) => {
   );
   const actor = await selectConversationMember(c.env.DB, params.data.conversationId, user.id);
   if (!conversation || !actor || actor.role !== "owner") {
-    return fail(c, 403, "CONVERSATION_ACCESS_DENIED", "Only the group owner can modify settings.");
+    const canEditDirect =
+      conversation?.kind === "direct" &&
+      actor != null &&
+      (actor.role === "owner" || actor.role === "member");
+    if (!canEditDirect) {
+      return fail(c, 403, "CONVERSATION_ACCESS_DENIED", "Only the group owner can modify settings.");
+    }
   }
   if (parsed.data.allowRetainHistoryOnLeave !== undefined) {
     await updateConversationAllowRetainHistory(
@@ -1130,8 +1144,76 @@ conversationsRoutes.patch("/:conversationId/settings", async (c) => {
       parsed.data.allowRetainHistoryOnLeave ? 1 : 0
     );
   }
+  if (parsed.data.screenshotProtectionEnabled !== undefined) {
+    if (conversation.kind === "direct" && parsed.data.screenshotProtectionEnabled === false) {
+      const currentEnabled = conversation.screenshot_protection_enabled !== 0;
+      if (currentEnabled) {
+        const pending = await selectScreenshotDisableApproval(c.env.DB, params.data.conversationId);
+        const approvedByPeer =
+          parsed.data.approveDisableScreenshotProtection === true &&
+          pending != null &&
+          pending.requested_by_user_id !== user.id;
+        if (!approvedByPeer) {
+          await upsertScreenshotDisableApproval(
+            c.env.DB,
+            params.data.conversationId,
+            user.id,
+            nowUnixMs()
+          );
+          await addEvent(c.env, c.env.DB, {
+            conversationId: params.data.conversationId,
+            actorUserId: user.id,
+            eventType: "screenshot_protection_disable_requested",
+            targetUserId: null,
+            keyVersion: null,
+            createdAt: nowUnixMs()
+          });
+          return fail(
+            c,
+            409,
+            "SCREENSHOT_DISABLE_APPROVAL_REQUIRED",
+            "Disable request sent. The other participant must approve to turn this off."
+          );
+        }
+        await deleteScreenshotDisableApproval(c.env.DB, params.data.conversationId);
+        await addEvent(c.env, c.env.DB, {
+          conversationId: params.data.conversationId,
+          actorUserId: user.id,
+          eventType: "screenshot_protection_disable_approved",
+          targetUserId: pending?.requested_by_user_id ?? null,
+          keyVersion: null,
+          createdAt: nowUnixMs()
+        });
+      }
+    }
+    await updateConversationScreenshotProtection(
+      c.env.DB,
+      params.data.conversationId,
+      parsed.data.screenshotProtectionEnabled ? 1 : 0
+    );
+    if (parsed.data.screenshotProtectionEnabled) {
+      await deleteScreenshotDisableApproval(c.env.DB, params.data.conversationId);
+    }
+  }
+  if (conversation.kind === "direct" && parsed.data.rejectDisableScreenshotProtection === true) {
+    const pending = await selectScreenshotDisableApproval(c.env.DB, params.data.conversationId);
+    if (pending && pending.requested_by_user_id !== user.id) {
+      await deleteScreenshotDisableApproval(c.env.DB, params.data.conversationId);
+      await addEvent(c.env, c.env.DB, {
+        conversationId: params.data.conversationId,
+        actorUserId: user.id,
+        eventType: "screenshot_protection_disable_rejected",
+        targetUserId: pending.requested_by_user_id,
+        keyVersion: null,
+        createdAt: nowUnixMs()
+      });
+    }
+  }
   return ok(c, {
-    allowRetainHistoryOnLeave: parsed.data.allowRetainHistoryOnLeave ?? (conversation.allow_retain_history_on_leave !== 0)
+    allowRetainHistoryOnLeave:
+      parsed.data.allowRetainHistoryOnLeave ?? (conversation.allow_retain_history_on_leave !== 0),
+    screenshotProtectionEnabled:
+      parsed.data.screenshotProtectionEnabled ?? (conversation.screenshot_protection_enabled !== 0)
   });
 });
 

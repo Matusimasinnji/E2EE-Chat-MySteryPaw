@@ -474,8 +474,9 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
     _syncingPrivacyControls = true;
     try {
       final settings = ref.read(conversationLocalSettingsProvider);
-      final secureScreen =
-          await settings.secureScreenEnabled(userId, widget.conversationId);
+      final secureScreen = await ref
+          .read(conversationRepositoryProvider)
+          .getScreenshotProtectionEnabled(widget.conversationId);
       final privacyBlur = await settings.globalPrivacyBlurEnabled(userId);
       if (!mounted) return;
       _lastPrivacyBlurPreference = privacyBlur;
@@ -2163,8 +2164,18 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
         await settings.savePeerPlaintext(currentUserId, widget.conversationId);
     var autoDownloadBytes = await settings.autoDownloadBytesForConversation(
         currentUserId, widget.conversationId);
-    var secureScreen = await settings.secureScreenEnabled(
-        currentUserId, widget.conversationId);
+    var secureScreen = false;
+    var screenshotDisablePending = false;
+    String? screenshotDisableRequestedByUserId;
+    if (conversation != null) {
+      final settingsPayload = await ref
+          .read(conversationRepositoryProvider)
+          .getConversationSettings(conversation.id);
+      secureScreen = settingsPayload['screenshotProtectionEnabled'] == true;
+      screenshotDisablePending = settingsPayload['screenshotDisablePending'] == true;
+      screenshotDisableRequestedByUserId =
+          settingsPayload['screenshotDisableRequestedByUserId']?.toString();
+    }
     if (!mounted) return;
     ConversationMemberKeys? peer;
     for (final member in members) {
@@ -2324,6 +2335,57 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
                       ));
                     },
                   ),
+                  if (conversation?.kind == 'direct' &&
+                      screenshotDisablePending &&
+                      screenshotDisableRequestedByUserId != null &&
+                      screenshotDisableRequestedByUserId != currentUserId)
+                    ListTile(
+                      leading: const Icon(Icons.mark_email_unread_outlined),
+                      title: const Text('对方申请关闭截图保护'),
+                      subtitle: const Text('请手动选择同意或拒绝'),
+                      trailing: Wrap(
+                        spacing: 8,
+                        children: [
+                          TextButton(
+                            onPressed: () {
+                              unawaited(() async {
+                                await ref
+                                    .read(conversationRepositoryProvider)
+                                    .rejectDisableScreenshotProtection(
+                                        conversation!.id);
+                                if (context.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(content: Text('已拒绝')));
+                                }
+                                _lastSecureScreenPreference = null;
+                                await _syncPrivacyControls(currentUserId);
+                              }());
+                            },
+                            child: const Text('拒绝'),
+                          ),
+                          FilledButton(
+                            onPressed: () {
+                              unawaited(() async {
+                                await ref
+                                    .read(conversationRepositoryProvider)
+                                    .setScreenshotProtectionEnabled(
+                                      conversation!.id,
+                                      false,
+                                      approveDisable: true,
+                                    );
+                                if (context.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(content: Text('已同意关闭')));
+                                }
+                                _lastSecureScreenPreference = null;
+                                await _syncPrivacyControls(currentUserId);
+                              }());
+                            },
+                            child: const Text('同意关闭'),
+                          ),
+                        ],
+                      ),
+                    ),
                   SwitchListTile(
                     secondary: const Icon(Icons.save_alt_outlined),
                     title: const Text('允许本机搜索此聊天'),
@@ -2350,13 +2412,52 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
                     value: secureScreen,
                     onChanged: (!isGroup || isOwner)
                         ? (value) {
-                            setSheetState(() => secureScreen = value);
                             unawaited(() async {
-                              await settings.setSecureScreenEnabled(
-                                currentUserId,
-                                widget.conversationId,
-                                value,
-                              );
+                              final repository =
+                                  ref.read(conversationRepositoryProvider);
+                              try {
+                                if (!value &&
+                                    conversation?.kind == 'direct' &&
+                                    secureScreen) {
+                                  final approve = await showDialog<bool>(
+                                    context: context,
+                                    builder: (context) => AlertDialog(
+                                      title: const Text('关闭需对方同意'),
+                                      content: const Text(
+                                          '已启用截图保护的一对一聊天，关闭时需要对方手动同意。\n\n是否作为“同意方”执行关闭？\n如果不是同意方，将仅发送关闭请求给对方。'),
+                                      actions: [
+                                        TextButton(
+                                          onPressed: () =>
+                                              Navigator.of(context).pop(false),
+                                          child: const Text('发送请求'),
+                                        ),
+                                        FilledButton(
+                                          onPressed: () =>
+                                              Navigator.of(context).pop(true),
+                                          child: const Text('同意并关闭'),
+                                        ),
+                                      ],
+                                    ),
+                                  );
+                                  await repository.setScreenshotProtectionEnabled(
+                                    conversation?.id ?? widget.conversationId,
+                                    false,
+                                    approveDisable: approve == true,
+                                  );
+                                } else {
+                                  await repository.setScreenshotProtectionEnabled(
+                                    conversation?.id ?? widget.conversationId,
+                                    value,
+                                  );
+                                }
+                                setSheetState(() => secureScreen = value);
+                              } on AppError catch (error) {
+                                if (context.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(content: Text(error.message)),
+                                  );
+                                }
+                              }
                               _lastSecureScreenPreference = null;
                               await _syncPrivacyControls(currentUserId);
                             }());
@@ -2595,7 +2696,7 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
                       ListTile(
                         dense: true,
                         leading: const Icon(Icons.history_outlined),
-                        title: Text(event.eventType),
+                        title: Text(_eventLabel(event.eventType)),
                         subtitle: Text(
                           [
                             if (event.actorUserId != null)
@@ -2632,6 +2733,19 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
       profile.role ?? 'member',
       if (profile.tempAlias != null) '临时编号 ${profile.tempAlias}',
     ].join(' · ');
+  }
+
+  String _eventLabel(String eventType) {
+    switch (eventType) {
+      case 'screenshot_protection_disable_requested':
+        return '对方发起了关闭截图保护请求';
+      case 'screenshot_protection_disable_approved':
+        return '截图保护已由对方同意关闭';
+      case 'screenshot_protection_disable_rejected':
+        return '对方拒绝了关闭截图保护请求';
+      default:
+        return eventType;
+    }
   }
 
   @override
