@@ -1047,12 +1047,12 @@ class _AboutSection extends StatelessWidget {
             ),
             const SettingsRow(
               title: '相关文档',
-              subtitle: '产品文档（占位）',
+              subtitle: '了解我们做出的行动',
               leading: Icon(Icons.description_outlined),
             ),
             SettingsRow(
               title: '关于开发者',
-              subtitle: '',
+              subtitle: '联系我们，项目详情',
               leading: const Icon(Icons.groups_outlined),
               onTap: onOpenDeveloperInfo,
             ),
@@ -1101,6 +1101,7 @@ class _DeveloperInfoPage extends StatelessWidget {
 
 class _StorageDetailsPage extends ConsumerWidget {
   const _StorageDetailsPage();
+  static const MethodChannel _storageChannel = MethodChannel('e2ee/storage');
 
   static String _fmt(int bytes) {
     if (bytes < 1024) return '$bytes B';
@@ -1108,9 +1109,33 @@ class _StorageDetailsPage extends ConsumerWidget {
     return '${(bytes / 1024 / 1024).toStringAsFixed(2)} MB';
   }
 
-  Future<({int essential, int cache, int total})> _load(WidgetRef ref) async {
+  Future<int?> _deviceTotalBytes() async {
+    try {
+      return await _storageChannel.invokeMethod<int>('getTotalStorageBytes');
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<int> _dirSize(Directory dir) async {
+    if (!await dir.exists()) return 0;
+    var size = 0;
+    await for (final entity in dir.list(recursive: true, followLinks: false)) {
+      if (entity is File) {
+        try {
+          size += await entity.length();
+        } catch (_) {}
+      }
+    }
+    return size;
+  }
+
+  Future<({int essential, int cache, int total, int? deviceTotal})> _load(
+      WidgetRef ref) async {
     final userId = ref.read(sessionControllerProvider).user?.id;
-    if (userId == null) return (essential: 0, cache: 0, total: 0);
+    if (userId == null) {
+      return (essential: 0, cache: 0, total: 0, deviceTotal: null);
+    }
     final cacheRepo = ref.read(conversationCacheRepositoryProvider);
     final conversations = await cacheRepo.readConversations(userId);
     var cacheBytes = utf8.encode(jsonEncode(conversations.map((e) => e.toJson()).toList())).length;
@@ -1120,21 +1145,56 @@ class _StorageDetailsPage extends ConsumerWidget {
       final plaintext = await cacheRepo.readPlaintextIndex(userId, c.id);
       cacheBytes += utf8.encode(jsonEncode(plaintext)).length;
     }
-    const essentialBytes = 2 * 1024 * 1024;
-    return (essential: essentialBytes, cache: cacheBytes, total: essentialBytes + cacheBytes);
+    final supportDir = await getApplicationSupportDirectory();
+    final docsDir = await getApplicationDocumentsDirectory();
+    final tempDir = await getTemporaryDirectory();
+    final totalBytes = await _dirSize(supportDir) +
+        await _dirSize(docsDir) +
+        await _dirSize(tempDir);
+    final essentialBytes = (totalBytes - cacheBytes).clamp(0, totalBytes);
+    return (
+      essential: essentialBytes,
+      cache: cacheBytes,
+      total: totalBytes,
+      deviceTotal: await _deviceTotalBytes(),
+    );
   }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     return _SectionScaffold(
       title: '存储详情',
-      child: FutureBuilder<({int essential, int cache, int total})>(
+      child:
+          FutureBuilder<({int essential, int cache, int total, int? deviceTotal})>(
         future: _load(ref),
         builder: (context, snapshot) {
-          final data = snapshot.data ?? (essential: 0, cache: 0, total: 0);
+          final data = snapshot.data ??
+              (essential: 0, cache: 0, total: 0, deviceTotal: null);
+          final ratio = (data.deviceTotal != null && data.deviceTotal! > 0)
+              ? (data.total / data.deviceTotal!).clamp(0.0, 1.0)
+              : 0.0;
           return SettingsGroup(
             title: '',
             children: [
+              ListTile(
+                leading: const Icon(Icons.pie_chart_outline),
+                title: const Text('App 占用 / 手机总存储'),
+                subtitle: Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      LinearProgressIndicator(value: ratio),
+                      const SizedBox(height: 6),
+                      Text(
+                        data.deviceTotal == null
+                            ? '${_fmt(data.total)} / 无法读取总存储'
+                            : '${_fmt(data.total)} / ${_fmt(data.deviceTotal!)}',
+                      ),
+                    ],
+                  ),
+                ),
+              ),
               SettingsRow(title: '应用占用（估算）', subtitle: _fmt(data.total), leading: const Icon(Icons.sd_storage_outlined)),
               SettingsRow(title: '必要文件', subtitle: _fmt(data.essential), leading: const Icon(Icons.security_outlined)),
               SettingsRow(title: '缓存', subtitle: _fmt(data.cache), leading: const Icon(Icons.cleaning_services_outlined)),

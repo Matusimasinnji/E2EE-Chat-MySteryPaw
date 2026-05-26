@@ -562,37 +562,43 @@ class _ConversationListPageState extends ConsumerState<ConversationListPage> {
     ({ConversationSummary item, bool pinned}) entry,
   ) {
     final item = entry.item;
-    return Dismissible(
-      key: ValueKey(item.id),
-      direction: DismissDirection.endToStart,
-      background: DecoratedBox(
-        decoration: BoxDecoration(
-          color: Theme.of(context).colorScheme.errorContainer,
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Align(
-          alignment: Alignment.centerRight,
-          child: Padding(
-            padding: const EdgeInsets.only(right: 20),
-            child: Icon(
-              Icons.delete_outline,
-              color: Theme.of(context).colorScheme.onErrorContainer,
+    return Align(
+      alignment: Alignment.center,
+      child: FractionallySizedBox(
+        widthFactor: 0.94,
+        child: Dismissible(
+          key: ValueKey(item.id),
+          direction: DismissDirection.endToStart,
+          background: DecoratedBox(
+            decoration: BoxDecoration(
+              color: Theme.of(context).colorScheme.errorContainer,
+              borderRadius: BorderRadius.circular(12),
             ),
           ),
+          child: Align(
+            alignment: Alignment.centerRight,
+            child: Padding(
+              padding: const EdgeInsets.only(right: 20),
+              child: Icon(
+                Icons.delete_outline,
+                color: Theme.of(context).colorScheme.onErrorContainer,
+              ),
+            ),
+          ),
+          confirmDismiss: (_) async {
+            await _showChatSwipeActions(context, ref, item, entry.pinned);
+            return false;
+          },
+          child: _ConversationTile(
+            item: item,
+            currentUserId: currentUserId,
+            pinned: entry.pinned,
+            selecting: _selecting,
+            selected: _selectedConversationIds.contains(item.id),
+            onSelected: (selected) => _toggleSelection(item.id, selected),
+            onLongPress: _selecting ? null : _startSelection,
+          ),
         ),
-      ),
-      confirmDismiss: (_) async {
-        await _showChatSwipeActions(context, ref, item, entry.pinned);
-        return false;
-      },
-      child: _ConversationTile(
-        item: item,
-        currentUserId: currentUserId,
-        pinned: entry.pinned,
-        selecting: _selecting,
-        selected: _selectedConversationIds.contains(item.id),
-        onSelected: (selected) => _toggleSelection(item.id, selected),
-        onLongPress: _selecting ? null : _startSelection,
       ),
     );
   }

@@ -7,6 +7,7 @@ import QuartzCore
 @main
 @objc class AppDelegate: FlutterAppDelegate {
   private let privacyChannelName = "e2ee/privacy"
+  private let storageChannelName = "e2ee/storage"
   private var privacyShieldView: UIView?
   private var secureScreenEnabled = false
   private var secureTextField: UITextField?
@@ -32,6 +33,19 @@ import QuartzCore
         self?.applyScreenshotBlocking(enabled)
         self?.setPrivacyShield(enabled: enabled)
         result(true)
+      }
+      let storageChannel = FlutterMethodChannel(name: storageChannelName, binaryMessenger: controller.binaryMessenger)
+      storageChannel.setMethodCallHandler { call, result in
+        guard call.method == "getTotalStorageBytes" else {
+          result(FlutterMethodNotImplemented)
+          return
+        }
+        do {
+          let total = try self.totalStorageBytes()
+          result(total)
+        } catch {
+          result(FlutterError(code: "storage_error", message: "failed to read storage", details: nil))
+        }
       }
     }
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
@@ -99,6 +113,12 @@ import QuartzCore
     } else {
       privacyShieldView?.removeFromSuperview()
     }
+  }
+
+  private func totalStorageBytes() throws -> Int64 {
+    let home = URL(fileURLWithPath: NSHomeDirectory())
+    let values = try home.resourceValues(forKeys: [.volumeTotalCapacityKey])
+    return Int64(values.volumeTotalCapacity ?? 0)
   }
 
   private func performInstallReinstallCheckAndCleanupIfNeeded() {
