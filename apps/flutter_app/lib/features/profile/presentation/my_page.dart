@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -587,19 +588,6 @@ class MyPage extends ConsumerWidget {
                       plaintextModeText: _formatPlaintextMode,
                       onChoosePlaintextMode: () =>
                           _choosePlaintextMode(context, ref),
-                    ),
-                  ),
-                ),
-              ),
-              SettingsRow(
-                title: '聊天',
-                subtitle: '附件与消息体验',
-                leading: const Icon(Icons.chat_bubble_outline),
-                onTap: () => _openSection(
-                  context,
-                  _SectionScaffold(
-                    title: '聊天',
-                    child: _ChatSection(
                       autoDownloadText: _formatAutoDownload,
                       onChooseAutoDownload: () =>
                           _chooseAutoDownload(context, ref),
@@ -634,6 +622,10 @@ class MyPage extends ConsumerWidget {
                   _SectionScaffold(
                     title: '存储',
                     child: _StorageSection(
+                      onOpenStorageDetails: () => _openSection(
+                        context,
+                        const _StorageDetailsPage(),
+                      ),
                       onClearCache: () => _clearCache(context, ref),
                     ),
                   ),
@@ -648,7 +640,7 @@ class MyPage extends ConsumerWidget {
                   _SectionScaffold(
                     title: '关于',
                     child: _AboutSection(
-                      onOpenAdvancedSettings: () => context.push('/settings'),
+                      onCheckUpdate: () => _checkUpdate(context, ref),
                     ),
                   ),
                 ),
@@ -862,10 +854,14 @@ class _SecuritySection extends ConsumerWidget {
   const _SecuritySection({
     required this.plaintextModeText,
     required this.onChoosePlaintextMode,
+    required this.autoDownloadText,
+    required this.onChooseAutoDownload,
   });
 
   final String Function(PlaintextCacheMode mode) plaintextModeText;
   final VoidCallback onChoosePlaintextMode;
+  final String Function(int bytes) autoDownloadText;
+  final VoidCallback onChooseAutoDownload;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -891,11 +887,21 @@ class _SecuritySection extends ConsumerWidget {
                   leading: const Icon(Icons.vpn_key_outlined),
                   onTap: () => context.push('/device-keys'),
                 ),
-                SettingsRow(
-                  title: '密钥备份',
-                  subtitle: '备份、恢复或导入设备密钥',
-                  leading: const Icon(Icons.backup_outlined),
-                  onTap: () => context.push('/device-keys'),
+                FutureBuilder<int>(
+                  future: userId == null
+                      ? Future.value(0)
+                      : ref
+                          .watch(conversationLocalSettingsProvider)
+                          .autoDownloadBytes(userId),
+                  builder: (context, downloadSnapshot) {
+                    final autoDownloadBytes = downloadSnapshot.data ?? 0;
+                    return SettingsRow(
+                      title: '附件自动下载',
+                      subtitle: autoDownloadText(autoDownloadBytes),
+                      leading: const Icon(Icons.download_for_offline_outlined),
+                      onTap: userId == null ? null : onChooseAutoDownload,
+                    );
+                  },
                 ),
                 SettingsRow(
                   title: '明文缓存策略',
@@ -927,42 +933,6 @@ class _SecuritySection extends ConsumerWidget {
               ],
             );
           },
-        );
-      },
-    );
-  }
-}
-
-class _ChatSection extends ConsumerWidget {
-  const _ChatSection({
-    required this.autoDownloadText,
-    required this.onChooseAutoDownload,
-  });
-
-  final String Function(int bytes) autoDownloadText;
-  final VoidCallback onChooseAutoDownload;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final userId = ref.watch(sessionControllerProvider).user?.id;
-    return FutureBuilder<int>(
-      future: userId == null
-          ? Future.value(0)
-          : ref
-              .watch(conversationLocalSettingsProvider)
-              .autoDownloadBytes(userId),
-      builder: (context, snapshot) {
-        final autoDownloadBytes = snapshot.data ?? 0;
-        return SettingsGroup(
-          title: '',
-          children: [
-            SettingsRow(
-              title: '附件自动下载',
-              subtitle: autoDownloadText(autoDownloadBytes),
-              leading: const Icon(Icons.download_for_offline_outlined),
-              onTap: onChooseAutoDownload,
-            ),
-          ],
         );
       },
     );
@@ -1015,9 +985,11 @@ class _AppSection extends ConsumerWidget {
 
 class _StorageSection extends StatelessWidget {
   const _StorageSection({
+    required this.onOpenStorageDetails,
     required this.onClearCache,
   });
 
+  final VoidCallback onOpenStorageDetails;
   final VoidCallback onClearCache;
 
   @override
@@ -1025,6 +997,12 @@ class _StorageSection extends StatelessWidget {
     return SettingsGroup(
       title: '',
       children: [
+        SettingsRow(
+          title: '存储详情',
+          subtitle: '查看空间占用与缓存大小',
+          leading: const Icon(Icons.analytics_outlined),
+          onTap: onOpenStorageDetails,
+        ),
         SettingsRow(
           title: '清理缓存',
           subtitle: '清理本机聊天缓存与下载缓存',
@@ -1038,10 +1016,10 @@ class _StorageSection extends StatelessWidget {
 
 class _AboutSection extends StatelessWidget {
   const _AboutSection({
-    required this.onOpenAdvancedSettings,
+    required this.onCheckUpdate,
   });
 
-  final VoidCallback onOpenAdvancedSettings;
+  final VoidCallback onCheckUpdate;
 
   @override
   Widget build(BuildContext context) {
@@ -1055,25 +1033,72 @@ class _AboutSection extends StatelessWidget {
               subtitle: appVersion,
               leading: Icon(Icons.info_outline),
             ),
-            const SettingsRow(
-              title: '项目状态',
-              subtitle: '当前为端到端加密聊天 MVP',
-              leading: Icon(Icons.flag_outlined),
-            ),
-            const SettingsRow(
-              title: '安全边界',
-              subtitle: '服务端不保存明文消息和用户私钥',
-              leading: Icon(Icons.shield_outlined),
-            ),
             SettingsRow(
-              title: '高级设置',
-              subtitle: '更新验证与其他高级选项',
-              leading: const Icon(Icons.tune_outlined),
-              onTap: onOpenAdvancedSettings,
+              title: '检查更新',
+              subtitle: PlatformInfo.isAndroid ? '检查并下载新版本' : '当前平台暂不支持',
+              leading: const Icon(Icons.system_update_outlined),
+              onTap: onCheckUpdate,
+            ),
+            const SettingsRow(
+              title: '相关文档',
+              subtitle: '产品文档（占位）',
+              leading: Icon(Icons.description_outlined),
+            ),
+            const SettingsRow(
+              title: '关于开发者',
+              subtitle: '开发人员：MysteryPaw Team｜项目官网：https://example.com',
+              leading: Icon(Icons.groups_outlined),
             ),
           ],
         ),
       ],
+    );
+  }
+}
+
+class _StorageDetailsPage extends ConsumerWidget {
+  const _StorageDetailsPage();
+
+  static String _fmt(int bytes) {
+    if (bytes < 1024) return '$bytes B';
+    if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
+    return '${(bytes / 1024 / 1024).toStringAsFixed(2)} MB';
+  }
+
+  Future<({int essential, int cache, int total})> _load(WidgetRef ref) async {
+    final userId = ref.read(sessionControllerProvider).user?.id;
+    if (userId == null) return (essential: 0, cache: 0, total: 0);
+    final cacheRepo = ref.read(conversationCacheRepositoryProvider);
+    final conversations = await cacheRepo.readConversations(userId);
+    var cacheBytes = utf8.encode(jsonEncode(conversations.map((e) => e.toJson()).toList())).length;
+    for (final c in conversations) {
+      final messages = await cacheRepo.readMessages(userId, c.id);
+      cacheBytes += utf8.encode(jsonEncode(messages.map((e) => e.toJson()).toList())).length;
+      final plaintext = await cacheRepo.readPlaintextIndex(userId, c.id);
+      cacheBytes += utf8.encode(jsonEncode(plaintext)).length;
+    }
+    const essentialBytes = 2 * 1024 * 1024;
+    return (essential: essentialBytes, cache: cacheBytes, total: essentialBytes + cacheBytes);
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return _SectionScaffold(
+      title: '存储详情',
+      child: FutureBuilder<({int essential, int cache, int total})>(
+        future: _load(ref),
+        builder: (context, snapshot) {
+          final data = snapshot.data ?? (essential: 0, cache: 0, total: 0);
+          return SettingsGroup(
+            title: '',
+            children: [
+              SettingsRow(title: '应用占用（估算）', subtitle: _fmt(data.total), leading: const Icon(Icons.sd_storage_outlined)),
+              SettingsRow(title: '必要文件', subtitle: _fmt(data.essential), leading: const Icon(Icons.security_outlined)),
+              SettingsRow(title: '缓存', subtitle: _fmt(data.cache), leading: const Icon(Icons.cleaning_services_outlined)),
+            ],
+          );
+        },
+      ),
     );
   }
 }

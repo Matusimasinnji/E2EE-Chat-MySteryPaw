@@ -383,7 +383,9 @@ class _ConversationListPageState extends ConsumerState<ConversationListPage> {
     final conversationItems =
         conversations.valueOrNull ?? const <ConversationSummary>[];
 
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Scaffold(
+      backgroundColor: isDark ? Colors.black : const Color(0xFFF2F2F7),
       appBar: AppBar(
         leading: _selecting
             ? TextButton(
@@ -749,6 +751,9 @@ class _ConversationTile extends ConsumerWidget {
         final tags = _buildTags();
         return Card(
           elevation: 0,
+          color: Theme.of(context).brightness == Brightness.dark
+              ? const Color(0xFF1C1C1E)
+              : Colors.white,
           child: ListTile(
             contentPadding:
                 const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
