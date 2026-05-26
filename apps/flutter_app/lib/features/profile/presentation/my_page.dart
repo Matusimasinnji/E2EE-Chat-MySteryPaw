@@ -1052,7 +1052,7 @@ class _AboutSection extends StatelessWidget {
             ),
             SettingsRow(
               title: '关于开发者',
-              subtitle: '开发人员：MysteryPaw Team｜项目官网：https://example.com',
+              subtitle: '',
               leading: const Icon(Icons.groups_outlined),
               onTap: onOpenDeveloperInfo,
             ),

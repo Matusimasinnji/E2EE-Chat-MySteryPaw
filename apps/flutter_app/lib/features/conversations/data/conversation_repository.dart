@@ -704,7 +704,7 @@ class ConversationRepository {
           const AppError('Unable to reject disable screenshot protection request.');
     }
   }
-}
+
   Future<Map<String, dynamic>> getConversationSettings(String conversationId) async {
     final response = await _apiClient.getJson('/conversations/$conversationId/settings');
     if (!response.ok) {
@@ -712,3 +712,4 @@ class ConversationRepository {
     }
     return response.data ?? const <String, dynamic>{};
   }
+}
