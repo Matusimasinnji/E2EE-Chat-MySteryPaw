@@ -3076,7 +3076,8 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
                               anchor >= 0 && anchor <= displayItems.length)
                           .toList()
                         ..sort();
-                      if (!_hasInitialScrolledToLatest) {
+                      if (!_hasInitialScrolledToLatest &&
+                          displayItems.isNotEmpty) {
                         _hasInitialScrolledToLatest = true;
                         _scrollToLatest();
                       }
