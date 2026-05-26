@@ -8,6 +8,7 @@ import QuartzCore
 @objc class AppDelegate: FlutterAppDelegate {
   private let privacyChannelName = "e2ee/privacy"
   private var privacyShieldView: UIView?
+  private var secureScreenEnabled = false
   override func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
@@ -16,6 +17,8 @@ import QuartzCore
     performInstallReinstallCheckAndCleanupIfNeeded()
 
     GeneratedPluginRegistrant.register(with: self)
+    NotificationCenter.default.addObserver(self, selector: #selector(handleWillResignActive), name: UIApplication.willResignActiveNotification, object: nil)
+    NotificationCenter.default.addObserver(self, selector: #selector(handleDidBecomeActive), name: UIApplication.didBecomeActiveNotification, object: nil)
     if let controller = window?.rootViewController as? FlutterViewController {
       let privacyChannel = FlutterMethodChannel(name: privacyChannelName, binaryMessenger: controller.binaryMessenger)
       privacyChannel.setMethodCallHandler { [weak self] call, result in
@@ -24,11 +27,23 @@ import QuartzCore
           return
         }
         let enabled = (call.arguments as? [String: Any])?["enabled"] as? Bool ?? false
+        self?.secureScreenEnabled = enabled
         self?.setPrivacyShield(enabled: enabled)
         result(true)
       }
     }
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
+  }
+
+
+  @objc private func handleWillResignActive() {
+    guard secureScreenEnabled else { return }
+    setPrivacyShield(enabled: true)
+  }
+
+  @objc private func handleDidBecomeActive() {
+    guard !secureScreenEnabled else { return }
+    setPrivacyShield(enabled: false)
   }
 
   private func setPrivacyShield(enabled: Bool) {
