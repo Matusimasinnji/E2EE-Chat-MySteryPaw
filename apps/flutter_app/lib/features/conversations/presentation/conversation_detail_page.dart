@@ -2948,7 +2948,9 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
     }
     _lastBottomInset = bottomInset;
 
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Scaffold(
+      backgroundColor: isDark ? Colors.black : const Color(0xFFF2F2F7),
       appBar: AppBar(
         leading: BackButton(
           onPressed: () {
