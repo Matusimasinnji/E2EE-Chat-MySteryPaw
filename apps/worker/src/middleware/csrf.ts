@@ -14,17 +14,22 @@ export const csrfMiddleware = () =>
       return;
     }
 
-    const origin = normalizeOriginHeader(c.req.header("Origin") ?? null);
+    const rawOriginHeader = c.req.header("Origin") ?? null;
+    const origin = normalizeOriginHeader(rawOriginHeader);
+    const secFetchSite = c.req.header("Sec-Fetch-Site");
+    const hasCookieHeader = (c.req.header("Cookie") ?? "").trim().length > 0;
+    const shouldEnforceAllowList = secFetchSite != null || hasCookieHeader;
+    const isLiteralNullOrigin = rawOriginHeader?.trim().toLowerCase() === "null";
     if (origin == null) {
-      if (isBrowserCrossSiteRequestWithoutOrigin(c.req.header("Sec-Fetch-Site"))) {
+      if (
+        isBrowserCrossSiteRequestWithoutOrigin(secFetchSite) ||
+        (isLiteralNullOrigin && shouldEnforceAllowList)
+      ) {
         return fail(c, 403, "CSRF_ORIGIN_DENIED", "Request origin is not allowed.");
       }
       await next();
       return;
     }
-    const secFetchSite = c.req.header("Sec-Fetch-Site");
-    const hasCookieHeader = (c.req.header("Cookie") ?? "").trim().length > 0;
-    const shouldEnforceAllowList = secFetchSite != null || hasCookieHeader;
     if (
       shouldEnforceAllowList &&
       !isAllowedOrigin(c.env, origin, c.req.url, c.req.header("Host") ?? undefined)
