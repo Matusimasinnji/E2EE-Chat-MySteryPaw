@@ -193,6 +193,10 @@ class ContactDetailPage extends ConsumerWidget {
                         Card(
                           elevation: 0,
                           color: isDark ? const Color(0xFF1C1C1E) : Colors.white,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            side: BorderSide.none,
+                          ),
                           child: Padding(
                             padding: const EdgeInsets.all(16),
                             child: Column(
@@ -240,6 +244,10 @@ class ContactDetailPage extends ConsumerWidget {
                         Card(
                           elevation: 0,
                           color: isDark ? const Color(0xFF1C1C1E) : Colors.white,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            side: BorderSide.none,
+                          ),
                           child: Column(
                             children: [
                               ListTile(
@@ -273,6 +281,11 @@ class ContactDetailPage extends ConsumerWidget {
                         const SizedBox(height: 12),
                         Card(
                           elevation: 0,
+                          color: isDark ? const Color(0xFF1C1C1E) : Colors.white,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            side: BorderSide.none,
+                          ),
                           child: Column(
                             children: [
                               ListTile(

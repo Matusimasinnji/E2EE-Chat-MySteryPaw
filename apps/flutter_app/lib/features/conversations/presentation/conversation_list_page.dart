@@ -693,7 +693,7 @@ class _ConversationTile extends ConsumerWidget {
     if (item.kind == 'group') {
       return unread ? '有新消息' : '群聊';
     }
-    return unread ? '有新消息' : '开始聊天';
+    return unread ? '有新消息' : null;
   }
 
   List<String> _buildTags() {
@@ -746,14 +746,19 @@ class _ConversationTile extends ConsumerWidget {
         final icon = switch (item.kind) {
           'group' => Icons.groups_outlined,
           'temporary' => Icons.timer_outlined,
-          _ => Icons.lock_outline,
+          _ => Icons.person_outline,
         };
         final tags = _buildTags();
+        final avatarText = data.title.trim().isEmpty ? '?' : data.title.trim().substring(0, 1).toUpperCase();
         return Card(
           elevation: 0,
           color: Theme.of(context).brightness == Brightness.dark
               ? const Color(0xFF1C1C1E)
               : Colors.white,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+            side: BorderSide.none,
+          ),
           child: ListTile(
             contentPadding:
                 const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
@@ -762,10 +767,18 @@ class _ConversationTile extends ConsumerWidget {
                 : CircleAvatar(
                     backgroundColor:
                         Theme.of(context).colorScheme.primaryContainer,
-                    child: Icon(
-                      icon,
-                      color: Theme.of(context).colorScheme.onPrimaryContainer,
-                    ),
+                    child: item.kind == 'direct'
+                        ? Text(
+                            avatarText,
+                            style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              color: Theme.of(context).colorScheme.onPrimaryContainer,
+                            ),
+                          )
+                        : Icon(
+                            icon,
+                            color: Theme.of(context).colorScheme.onPrimaryContainer,
+                          ),
                   ),
             title: Row(
               children: [
@@ -789,7 +802,7 @@ class _ConversationTile extends ConsumerWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    data.preview ?? (data.unread ? '有新消息' : '开始聊天'),
+                    data.preview ?? (data.unread ? '有新消息' : ''),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),

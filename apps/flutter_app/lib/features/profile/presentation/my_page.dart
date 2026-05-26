@@ -641,6 +641,10 @@ class MyPage extends ConsumerWidget {
                     title: '关于',
                     child: _AboutSection(
                       onCheckUpdate: () => _checkUpdate(context, ref),
+                      onOpenDeveloperInfo: () => _openSection(
+                        context,
+                        const _DeveloperInfoPage(),
+                      ),
                     ),
                   ),
                 ),
@@ -1017,9 +1021,11 @@ class _StorageSection extends StatelessWidget {
 class _AboutSection extends StatelessWidget {
   const _AboutSection({
     required this.onCheckUpdate,
+    required this.onOpenDeveloperInfo,
   });
 
   final VoidCallback onCheckUpdate;
+  final VoidCallback onOpenDeveloperInfo;
 
   @override
   Widget build(BuildContext context) {
@@ -1044,14 +1050,51 @@ class _AboutSection extends StatelessWidget {
               subtitle: '产品文档（占位）',
               leading: Icon(Icons.description_outlined),
             ),
-            const SettingsRow(
+            SettingsRow(
               title: '关于开发者',
-              subtitle: '开发人员：MysteryPaw Team｜项目官网：https://example.com',
-              leading: Icon(Icons.groups_outlined),
+              subtitle: '',
+              leading: const Icon(Icons.groups_outlined),
+              onTap: onOpenDeveloperInfo,
             ),
           ],
         ),
       ],
+    );
+  }
+}
+
+class _DeveloperInfoPage extends StatelessWidget {
+  const _DeveloperInfoPage();
+
+  @override
+  Widget build(BuildContext context) {
+    return _SectionScaffold(
+      title: '关于开发者',
+      child: SettingsGroup(
+        title: '',
+        children: const [
+          SettingsRow(
+            title: '开发团队',
+            subtitle: 'MysteryPaw Team（占位）',
+            leading: Icon(Icons.groups_outlined),
+          ),
+          SettingsRow(
+            title: '核心开发',
+            subtitle: 'Flutter / Worker / 安全工程（占位）',
+            leading: Icon(Icons.code_outlined),
+          ),
+          SettingsRow(
+            title: '项目官网',
+            subtitle: 'https://example.com',
+            leading: Icon(Icons.language_outlined),
+          ),
+          SettingsRow(
+            title: '联系邮箱',
+            subtitle: 'dev@example.com',
+            leading: Icon(Icons.mail_outline),
+          ),
+        ],
+      ),
     );
   }
 }
