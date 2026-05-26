@@ -2948,7 +2948,9 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
     }
     _lastBottomInset = bottomInset;
 
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Scaffold(
+      backgroundColor: isDark ? Colors.black : const Color(0xFFF2F2F7),
       appBar: AppBar(
         leading: BackButton(
           onPressed: () {
@@ -3141,9 +3143,13 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
                             if (messageIndex >= displayItems.length) {
                               final pending = _pendingOutgoing[
                                   messageIndex - displayItems.length];
-                              return Padding(
-                                padding: const EdgeInsets.only(bottom: 10),
-                                child: _PendingMessageBubble(message: pending),
+                              return _MessageAppear(
+                                key: ValueKey('pending_${pending.id}'),
+                                child: Padding(
+                                  padding: const EdgeInsets.only(bottom: 10),
+                                  child:
+                                      _PendingMessageBubble(message: pending),
+                                ),
                               );
                             }
                             final message = displayItems[messageIndex];
@@ -3167,25 +3173,28 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
                                     : sameAsNext
                                         ? MessageBubbleGroupPosition.middle
                                         : MessageBubbleGroupPosition.last;
-                            return Padding(
-                              padding: const EdgeInsets.only(bottom: 10),
-                              child: _DecryptingMessageBubble(
-                                message: message,
-                                currentUserId: currentUser?.id,
-                                conversationId: widget.conversationId,
-                                senderDeviceId: senderDeviceId,
-                                isGroup: isGroup,
-                                members: members,
-                                contactRemarkByUserId: contactRemarkByUserId,
-                                onReply: _startReply,
-                                onRecall:
-                                    message.senderUserId == currentUser?.id
-                                        ? () => _recallMessage(message)
-                                        : null,
-                                highlightedMessageId: _highlightMessageId,
-                                showTimestamp: !sameAsNext,
-                                groupPosition: groupPosition,
-                                showSenderName: !sameAsPrevious,
+                            return _MessageAppear(
+                              key: ValueKey(message.id),
+                              child: Padding(
+                                padding: const EdgeInsets.only(bottom: 10),
+                                child: _DecryptingMessageBubble(
+                                  message: message,
+                                  currentUserId: currentUser?.id,
+                                  conversationId: widget.conversationId,
+                                  senderDeviceId: senderDeviceId,
+                                  isGroup: isGroup,
+                                  members: members,
+                                  contactRemarkByUserId: contactRemarkByUserId,
+                                  onReply: _startReply,
+                                  onRecall:
+                                      message.senderUserId == currentUser?.id
+                                          ? () => _recallMessage(message)
+                                          : null,
+                                  highlightedMessageId: _highlightMessageId,
+                                  showTimestamp: !sameAsNext,
+                                  groupPosition: groupPosition,
+                                  showSenderName: !sameAsPrevious,
+                                ),
                               ),
                             );
                           },
@@ -3583,6 +3592,45 @@ class _PendingMessageBubble extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _MessageAppear extends StatefulWidget {
+  const _MessageAppear({required this.child, super.key});
+
+  final Widget child;
+
+  @override
+  State<_MessageAppear> createState() => _MessageAppearState();
+}
+
+class _MessageAppearState extends State<_MessageAppear>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 220),
+  )..forward();
+  late final Animation<double> _fade = CurvedAnimation(
+    parent: _controller,
+    curve: Curves.easeOutCubic,
+  );
+  late final Animation<Offset> _slide = Tween<Offset>(
+    begin: const Offset(0, 0.06),
+    end: Offset.zero,
+  ).animate(CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic));
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FadeTransition(
+      opacity: _fade,
+      child: SlideTransition(position: _slide, child: widget.child),
     );
   }
 }
