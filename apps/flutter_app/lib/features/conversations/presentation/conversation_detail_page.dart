@@ -2842,6 +2842,7 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
           ref.read(identityKeyRecordProvider).valueOrNull?.serverDeviceId;
       if (conversation == null || sdId == null) return;
       if (conversation.kind != 'group') return;
+      if (_isRetainedMember) return;
       unawaited(_refreshGroupKeys(
         conversation: conversation,
         senderDeviceId: sdId,
@@ -2944,7 +2945,8 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
       recipientUserId:
           (isGroup || isTemporary) ? widget.conversationId : recipientUserId,
       sending: _sending,
-    );
+    ) &&
+        !(isGroup && _isRetainedMember);
     final titleFuture = currentUser == null
         ? Future<String?>.value(null)
         : ref
@@ -3086,6 +3088,7 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
                       if (displayItems.isEmpty && _pendingOutgoing.isEmpty) {
                         return RefreshIndicator(
                           onRefresh: () async {
+                            if (isGroup && _isRetainedMember) return;
                             ref.invalidate(
                                 messagesProvider(widget.conversationId));
                             await ref
@@ -3105,6 +3108,7 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
                       }
                       return RefreshIndicator(
                         onRefresh: () async {
+                          if (isGroup && _isRetainedMember) return;
                           ref.invalidate(
                               messagesProvider(widget.conversationId));
                           await ref
