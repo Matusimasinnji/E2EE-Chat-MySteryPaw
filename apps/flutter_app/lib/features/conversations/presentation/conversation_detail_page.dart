@@ -2582,39 +2582,41 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
                         },
                       );
                     }),
-                  const Divider(),
-                  Text(
-                    isGroup ? '群成员' : '成员设备',
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                  const SizedBox(height: 8),
-                  if (isGroup && conversation != null)
-                    ListTile(
-                      leading: const Icon(Icons.logout),
-                      title: const Text('退出群组'),
-                      subtitle: const Text('退出后将不再接收该群新消息'),
-                      onTap: () {
-                        Navigator.of(context).pop();
-                        unawaited(_leaveOrRemoveMember(
-                          conversation: conversation,
-                          currentUserId: currentUserId,
-                          memberUserId: currentUserId,
-                        ));
-                      },
-                    ),
-                  if (isGroup && isOwner && conversation != null)
-                    ListTile(
-                      leading: const Icon(Icons.person_add),
-                      title: const Text('添加成员'),
-                      onTap: () {
-                        Navigator.of(context).pop();
-                        unawaited(_showAddMemberSheet());
-                      },
-                    ),
-                  for (final member in members)
-                    Card(
-                      elevation: 0,
-                      child: ExpansionTile(
+                  Card(
+                    elevation: 0,
+                    child: ExpansionTile(
+                      initiallyExpanded: false,
+                      leading: const Icon(Icons.groups_outlined),
+                      title: Text(isGroup ? '群成员' : '成员设备'),
+                      subtitle: Text('共 ${members.length} 位'),
+                      children: [
+                        if (isGroup && conversation != null)
+                          ListTile(
+                            leading: const Icon(Icons.logout),
+                            title: const Text('退出群组'),
+                            subtitle: const Text('退出后将不再接收该群新消息'),
+                            onTap: () {
+                              Navigator.of(context).pop();
+                              unawaited(_leaveOrRemoveMember(
+                                conversation: conversation,
+                                currentUserId: currentUserId,
+                                memberUserId: currentUserId,
+                              ));
+                            },
+                          ),
+                        if (isGroup && isOwner && conversation != null)
+                          ListTile(
+                            leading: const Icon(Icons.person_add),
+                            title: const Text('添加成员'),
+                            onTap: () {
+                              Navigator.of(context).pop();
+                              unawaited(_showAddMemberSheet());
+                            },
+                          ),
+                        for (final member in members)
+                          Card(
+                            elevation: 0,
+                            child: ExpansionTile(
                         leading: Icon(
                           member.userId == currentUserId
                               ? Icons.person_outline
@@ -2676,8 +2678,11 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
                               ],
                             ),
                         ],
-                      ),
+                            ),
+                          ),
+                      ],
                     ),
+                  ),
                   if (isGroup && isOwner && conversation != null)
                     ListTile(
                       leading: const Icon(Icons.delete_forever_outlined),
@@ -2687,28 +2692,34 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
                         unawaited(_dissolveGroup(conversation));
                       },
                     ),
-                  if (isGroup && events.isNotEmpty) ...[
-                    const Divider(),
-                    Text('群状态记录',
-                        style: Theme.of(context).textTheme.titleMedium),
-                    const SizedBox(height: 8),
-                    for (final event in events.take(12))
-                      ListTile(
-                        dense: true,
+                  if (isGroup && events.isNotEmpty)
+                    Card(
+                      elevation: 0,
+                      child: ExpansionTile(
+                        initiallyExpanded: false,
                         leading: const Icon(Icons.history_outlined),
-                        title: Text(_eventLabel(event.eventType)),
-                        subtitle: Text(
-                          [
-                            if (event.actorUserId != null)
-                              'actor ${event.actorUserId}',
-                            if (event.targetUserId != null)
-                              'target ${event.targetUserId}',
-                            if (event.keyVersion != null)
-                              'key v${event.keyVersion}',
-                          ].join(' · '),
-                        ),
+                        title: const Text('群状态记录'),
+                        subtitle: Text('最近 ${events.take(12).length} 条'),
+                        children: [
+                          for (final event in events.take(12))
+                            ListTile(
+                              dense: true,
+                              leading: const Icon(Icons.history_outlined),
+                              title: Text(_eventLabel(event.eventType)),
+                              subtitle: Text(
+                                [
+                                  if (event.actorUserId != null)
+                                    'actor ${event.actorUserId}',
+                                  if (event.targetUserId != null)
+                                    'target ${event.targetUserId}',
+                                  if (event.keyVersion != null)
+                                    'key v${event.keyVersion}',
+                                ].join(' · '),
+                              ),
+                            ),
+                        ],
                       ),
-                  ],
+                    ),
                 ],
               ),
             ),
