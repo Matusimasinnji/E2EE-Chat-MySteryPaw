@@ -13,7 +13,7 @@ import '../shared/widgets/app_card.dart';
 import 'api_base_url_controller.dart';
 
 const _apiConfirmText = '我确认修改API';
-const _apiDrawerHeightFactor = 0.92;
+const _apiDrawerHeightFactor = 0.97;
 
 Future<void> showApiBaseUrlDialog(
   BuildContext context,
@@ -113,6 +113,10 @@ class _ApiChangeDrawerPanelState extends State<_ApiChangeDrawerPanel> {
     final height = MediaQuery.sizeOf(context).height * _apiDrawerHeightFactor;
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
     final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final panelColor = isDark ? Colors.black : Colors.white;
+    final titleColor = isDark ? Colors.white : const Color(0xFF1F2937);
+    final bodyColor = isDark ? const Color(0xFFCBD5E1) : const Color(0xFF52606D);
     final confirmValid = _confirmController.text.trim() == _apiConfirmText;
 
     return SafeArea(
@@ -125,11 +129,15 @@ class _ApiChangeDrawerPanelState extends State<_ApiChangeDrawerPanel> {
           child: SizedBox(
             height: height,
             width: double.infinity,
-            child: AppCard(
-              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-              borderRadius: const BorderRadius.only(
-                topLeft: Radius.circular(28),
-                topRight: Radius.circular(28),
+            child: Card(
+              margin: EdgeInsets.zero,
+              color: panelColor,
+              shape: const RoundedRectangleBorder(
+                borderRadius: BorderRadius.only(
+                  topLeft: Radius.circular(28),
+                  topRight: Radius.circular(28),
+                ),
+                side: BorderSide.none,
               ),
               child: Column(
                 children: [
@@ -146,6 +154,9 @@ class _ApiChangeDrawerPanelState extends State<_ApiChangeDrawerPanel> {
                           title: '修改后端 API',
                           body:
                               '非官方 API 可能记录你的登录状态、设备公钥、联络查询和网络请求元数据。它不能直接读取端到端加密消息明文，但仍可能影响账号与同步结果。\n\n这是你自己的选择，请只在确认信任新服务端时继续。',
+                          titleColor: titleColor,
+                          bodyColor: bodyColor,
+                          iconColor: titleColor,
                           child: const SizedBox.shrink(),
                         ),
                         _ApiDrawerPage(
@@ -153,6 +164,9 @@ class _ApiChangeDrawerPanelState extends State<_ApiChangeDrawerPanel> {
                           title: '输入新的 API 地址',
                           body:
                               '修改后会退出当前登录。你可以恢复默认地址，也可以输入你确认可信的 HTTPS API。',
+                          titleColor: titleColor,
+                          bodyColor: bodyColor,
+                          iconColor: titleColor,
                           child: TextField(
                             controller: _urlController,
                             keyboardType: TextInputType.url,
@@ -174,6 +188,9 @@ class _ApiChangeDrawerPanelState extends State<_ApiChangeDrawerPanel> {
                           title: '最后确认',
                           body:
                               '修改 API 后，当前设备会退出登录。请输入“$_apiConfirmText”继续。',
+                          titleColor: titleColor,
+                          bodyColor: bodyColor,
+                          iconColor: titleColor,
                           child: TextField(
                             controller: _confirmController,
                             onChanged: (_) => setState(() {}),
@@ -259,12 +276,18 @@ class _ApiDrawerPage extends StatelessWidget {
     required this.iconAsset,
     required this.title,
     required this.body,
+    required this.titleColor,
+    required this.bodyColor,
+    required this.iconColor,
     required this.child,
   });
 
   final String iconAsset;
   final String title;
   final String body;
+  final Color titleColor;
+  final Color bodyColor;
+  final Color iconColor;
   final Widget child;
 
   @override
@@ -280,7 +303,7 @@ class _ApiDrawerPage extends StatelessWidget {
             iconAsset,
             width: 64,
             height: 64,
-            color: const Color(0xFF1F2937),
+            color: iconColor,
           ),
           const SizedBox(height: 22),
           Text(
@@ -288,7 +311,7 @@ class _ApiDrawerPage extends StatelessWidget {
             textAlign: TextAlign.center,
             style: textTheme.headlineSmall?.copyWith(
               fontWeight: FontWeight.w800,
-              color: const Color(0xFF1F2937),
+              color: titleColor,
               height: 1.18,
               fontSize: 28,
             ),
@@ -299,7 +322,7 @@ class _ApiDrawerPage extends StatelessWidget {
             textAlign: TextAlign.center,
             style: textTheme.bodyLarge?.copyWith(
               height: 1.7,
-              color: const Color(0xFF52606D),
+              color: bodyColor,
               fontSize: 16,
             ),
           ),
