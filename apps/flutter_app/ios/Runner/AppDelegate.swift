@@ -7,7 +7,12 @@ import QuartzCore
 @main
 @objc class AppDelegate: FlutterAppDelegate {
   private let privacyChannelName = "e2ee/privacy"
+  private let storageChannelName = "e2ee/storage"
+  private let screenSecurityChannelName = "e2ee_chat/screen_security"
+  private var screenSecurityChannel: FlutterMethodChannel?
   private var privacyShieldView: UIView?
+  private var secureScreenEnabled = false
+  private var secureTextField: UITextField?
   override func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
@@ -16,7 +21,12 @@ import QuartzCore
     performInstallReinstallCheckAndCleanupIfNeeded()
 
     GeneratedPluginRegistrant.register(with: self)
+    NotificationCenter.default.addObserver(self, selector: #selector(handleWillResignActive), name: UIApplication.willResignActiveNotification, object: nil)
+    NotificationCenter.default.addObserver(self, selector: #selector(handleDidBecomeActive), name: UIApplication.didBecomeActiveNotification, object: nil)
+    NotificationCenter.default.addObserver(self, selector: #selector(userDidTakeScreenshot), name: UIApplication.userDidTakeScreenshotNotification, object: nil)
+    NotificationCenter.default.addObserver(self, selector: #selector(screenCaptureChanged), name: UIScreen.capturedDidChangeNotification, object: nil)
     if let controller = window?.rootViewController as? FlutterViewController {
+      screenSecurityChannel = FlutterMethodChannel(name: screenSecurityChannelName, binaryMessenger: controller.binaryMessenger)
       let privacyChannel = FlutterMethodChannel(name: privacyChannelName, binaryMessenger: controller.binaryMessenger)
       privacyChannel.setMethodCallHandler { [weak self] call, result in
         guard call.method == "setSecureScreen" else {
@@ -24,11 +34,66 @@ import QuartzCore
           return
         }
         let enabled = (call.arguments as? [String: Any])?["enabled"] as? Bool ?? false
+        self?.secureScreenEnabled = enabled
+        self?.applyScreenshotBlocking(enabled)
         self?.setPrivacyShield(enabled: enabled)
         result(true)
       }
+      let storageChannel = FlutterMethodChannel(name: storageChannelName, binaryMessenger: controller.binaryMessenger)
+      storageChannel.setMethodCallHandler { call, result in
+        guard call.method == "getTotalStorageBytes" else {
+          result(FlutterMethodNotImplemented)
+          return
+        }
+        do {
+          let total = try self.totalStorageBytes()
+          result(total)
+        } catch {
+          result(FlutterError(code: "storage_error", message: "failed to read storage", details: nil))
+        }
+      }
+    }
+    DispatchQueue.main.async {
+      self.pushCaptureState()
     }
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
+  }
+
+
+  @objc private func handleWillResignActive() {
+    guard secureScreenEnabled else { return }
+    setPrivacyShield(enabled: true)
+  }
+
+  @objc private func handleDidBecomeActive() {
+    guard !secureScreenEnabled else { return }
+    setPrivacyShield(enabled: false)
+  }
+
+
+  private func applyScreenshotBlocking(_ enabled: Bool) {
+    guard let root = window else { return }
+    if enabled {
+      if secureTextField == nil {
+        let textField = UITextField(frame: .zero)
+        textField.isSecureTextEntry = true
+        textField.isUserInteractionEnabled = false
+        textField.alpha = 0.01
+        textField.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(textField)
+        NSLayoutConstraint.activate([
+          textField.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+          textField.topAnchor.constraint(equalTo: root.topAnchor),
+          textField.widthAnchor.constraint(equalToConstant: 1),
+          textField.heightAnchor.constraint(equalToConstant: 1)
+        ])
+        secureTextField = textField
+      }
+      secureTextField?.isSecureTextEntry = true
+    } else {
+      secureTextField?.removeFromSuperview()
+      secureTextField = nil
+    }
   }
 
   private func setPrivacyShield(enabled: Bool) {
@@ -56,6 +121,27 @@ import QuartzCore
     } else {
       privacyShieldView?.removeFromSuperview()
     }
+  }
+
+  private func totalStorageBytes() throws -> Int64 {
+    let home = URL(fileURLWithPath: NSHomeDirectory())
+    let values = try home.resourceValues(forKeys: [.volumeTotalCapacityKey])
+    return Int64(values.volumeTotalCapacity ?? 0)
+  }
+
+  @objc private func userDidTakeScreenshot() {
+    screenSecurityChannel?.invokeMethod("userDidTakeScreenshot", arguments: nil)
+  }
+
+  @objc private func screenCaptureChanged() {
+    pushCaptureState()
+  }
+
+  private func pushCaptureState() {
+    screenSecurityChannel?.invokeMethod(
+      "screenCaptureChanged",
+      arguments: ["isCaptured": UIScreen.main.isCaptured]
+    )
   }
 
   private func performInstallReinstallCheckAndCleanupIfNeeded() {
