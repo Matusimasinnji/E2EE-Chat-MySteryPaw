@@ -2,11 +2,52 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/security/screen_security_provider.dart';
 
-class ScreenProtectionSettingTile extends ConsumerWidget {
+class ScreenProtectionSettingTile extends ConsumerStatefulWidget {
   const ScreenProtectionSettingTile({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ScreenProtectionSettingTile> createState() =>
+      _ScreenProtectionSettingTileState();
+}
+
+class _ScreenProtectionSettingTileState
+    extends ConsumerState<ScreenProtectionSettingTile>
+    with SingleTickerProviderStateMixin {
+  late AnimationController _animationController;
+  late Animation<double> _scaleAnimation;
+  late Animation<double> _rotateAnimation;
+
+  @override
+  void initState() {
+    super.initState();
+    _animationController = AnimationController(
+      duration: const Duration(milliseconds: 400),
+      vsync: this,
+    );
+
+    _scaleAnimation = Tween<double>(begin: 1.0, end: 1.1).animate(
+      CurvedAnimation(parent: _animationController, curve: Curves.easeInOut),
+    );
+
+    _rotateAnimation = Tween<double>(begin: 0, end: 0.5).animate(
+      CurvedAnimation(parent: _animationController, curve: Curves.easeInOut),
+    );
+  }
+
+  @override
+  void dispose() {
+    _animationController.dispose();
+    super.dispose();
+  }
+
+  void _playToggleAnimation() {
+    _animationController.forward().then((_) {
+      _animationController.reverse();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final isEnabled = ref.watch(screenProtectionEnabledProvider);
     final notifier = ref.read(screenProtectionEnabledProvider.notifier);
 
@@ -52,7 +93,13 @@ class ScreenProtectionSettingTile extends ConsumerWidget {
         ),
         trailing: _ScreenProtectionToggle(
           isEnabled: isEnabled,
-          onToggle: (value) => notifier.toggle(value),
+          animationController: _animationController,
+          scaleAnimation: _scaleAnimation,
+          rotateAnimation: _rotateAnimation,
+          onToggle: (value) async {
+            _playToggleAnimation();
+            await notifier.toggle(value);
+          },
         ),
       ),
     );
@@ -61,10 +108,16 @@ class ScreenProtectionSettingTile extends ConsumerWidget {
 
 class _ScreenProtectionToggle extends StatefulWidget {
   final bool isEnabled;
+  final AnimationController animationController;
+  final Animation<double> scaleAnimation;
+  final Animation<double> rotateAnimation;
   final Function(bool) onToggle;
 
   const _ScreenProtectionToggle({
     required this.isEnabled,
+    required this.animationController,
+    required this.scaleAnimation,
+    required this.rotateAnimation,
     required this.onToggle,
   });
 
@@ -73,49 +126,7 @@ class _ScreenProtectionToggle extends StatefulWidget {
       _ScreenProtectionToggleState();
 }
 
-class _ScreenProtectionToggleState extends State<_ScreenProtectionToggle>
-    with SingleTickerProviderStateMixin {
-  late AnimationController _animationController;
-  late Animation<double> _scaleAnimation;
-  late Animation<double> _rotateAnimation;
-
-  @override
-  void initState() {
-    super.initState();
-    _animationController = AnimationController(
-      duration: const Duration(milliseconds: 400),
-      vsync: this,
-    );
-
-    _scaleAnimation = Tween<double>(begin: 1.0, end: 1.1).animate(
-      CurvedAnimation(parent: _animationController, curve: Curves.easeInOut),
-    );
-
-    _rotateAnimation = Tween<double>(begin: 0, end: 0.5).animate(
-      CurvedAnimation(parent: _animationController, curve: Curves.easeInOut),
-    );
-
-    if (widget.isEnabled) {
-      _animationController.forward();
-    }
-  }
-
-  @override
-  void didUpdateWidget(_ScreenProtectionToggle oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.isEnabled && !oldWidget.isEnabled) {
-      _animationController.forward();
-    } else if (!widget.isEnabled && oldWidget.isEnabled) {
-      _animationController.reverse();
-    }
-  }
-
-  @override
-  void dispose() {
-    _animationController.dispose();
-    super.dispose();
-  }
-
+class _ScreenProtectionToggleState extends State<_ScreenProtectionToggle> {
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
@@ -123,10 +134,12 @@ class _ScreenProtectionToggleState extends State<_ScreenProtectionToggle>
         widget.onToggle(!widget.isEnabled);
       },
       child: ScaleTransition(
-        scale: _scaleAnimation,
+        scale: widget.scaleAnimation,
         child: Transform.rotate(
-          angle: _rotateAnimation.value * 3.14159,
-          child: Container(
+          angle: widget.rotateAnimation.value * 3.14159,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 300),
+            curve: Curves.easeInOut,
             width: 56,
             height: 32,
             decoration: BoxDecoration(
@@ -135,7 +148,8 @@ class _ScreenProtectionToggleState extends State<_ScreenProtectionToggle>
                   ? Colors.blue.withOpacity(0.2)
                   : Colors.grey.withOpacity(0.1),
               border: Border.all(
-                color: widget.isEnabled ? Colors.blue : Colors.grey[400]!,
+                color:
+                    widget.isEnabled ? Colors.blue : Colors.grey[400]!,
                 width: 1.5,
               ),
             ),
