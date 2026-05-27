@@ -4,16 +4,17 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'screen_security_controller.dart';
 import 'screen_security_provider.dart';
 
-class ScreenSecurityOverlay extends StatefulWidget {
+class ScreenSecurityOverlay extends ConsumerStatefulWidget {
   const ScreenSecurityOverlay({required this.child, super.key});
 
   final Widget child;
 
   @override
-  State<ScreenSecurityOverlay> createState() => _ScreenSecurityOverlayState();
+  ConsumerState<ScreenSecurityOverlay> createState() =>
+      _ScreenSecurityOverlayState();
 }
 
-class _ScreenSecurityOverlayState extends State<ScreenSecurityOverlay>
+class _ScreenSecurityOverlayState extends ConsumerState<ScreenSecurityOverlay>
     with WidgetsBindingObserver {
   StreamSubscription<ScreenSecurityEvent>? _sub;
   Timer? _t;
@@ -27,17 +28,19 @@ class _ScreenSecurityOverlayState extends State<ScreenSecurityOverlay>
     WidgetsBinding.instance.addObserver(this);
     _sub = ScreenSecurityController.instance.events.listen((e) {
       if (!mounted) return;
-      if (e == ScreenSecurityEvent.screenshot) {
-        _t?.cancel();
-        setState(() => _shot = true);
-        _t = Timer(const Duration(seconds: 5), () {
-          if (mounted) setState(() => _shot = false);
-        });
-      } else if (e == ScreenSecurityEvent.captureStarted) {
-        setState(() => _captured = true);
-      } else {
-        setState(() => _captured = false);
-      }
+      setState(() {
+        if (e == ScreenSecurityEvent.screenshot) {
+          _t?.cancel();
+          _shot = true;
+          _t = Timer(const Duration(seconds: 5), () {
+            if (mounted) setState(() => _shot = false);
+          });
+        } else if (e == ScreenSecurityEvent.captureStarted) {
+          _captured = true;
+        } else {
+          _captured = false;
+        }
+      });
     });
   }
 
@@ -46,7 +49,9 @@ class _ScreenSecurityOverlayState extends State<ScreenSecurityOverlay>
     final b = state == AppLifecycleState.inactive ||
         state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden;
-    if (b != _bg && mounted) setState(() => _bg = b);
+    if (b != _bg && mounted) {
+      setState(() => _bg = b);
+    }
   }
 
   @override
@@ -59,51 +64,47 @@ class _ScreenSecurityOverlayState extends State<ScreenSecurityOverlay>
 
   @override
   Widget build(BuildContext context) {
-    return Consumer(
-      builder: (context, ref, _) {
-        final screenProtectionEnabled =
-            ref.watch(screenProtectionEnabledProvider);
-        final shouldShowMask = screenProtectionEnabled && _mask;
+    final screenProtectionEnabled =
+        ref.watch(screenProtectionEnabledProvider);
+    final shouldShowMask = screenProtectionEnabled && _mask;
 
-        return Stack(
-          children: [
-            widget.child,
-            if (shouldShowMask)
-              const Positioned.fill(
-                child: ColoredBox(
-                  color: Colors.black,
-                  child: Center(
-                    child: Padding(
-                      padding: EdgeInsets.symmetric(horizontal: 24),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            '敏感内容已隐藏',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 22,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          SizedBox(height: 10),
-                          Text(
-                            '当前页面受到屏幕保护。录屏、投屏或后台预览期间不会显示敏感内容。',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              color: Color(0xFFE5E7EB),
-                              fontSize: 14,
-                            ),
-                          ),
-                        ],
+    return Stack(
+      children: [
+        widget.child,
+        if (shouldShowMask)
+          const Positioned.fill(
+            child: ColoredBox(
+              color: Colors.black,
+              child: Center(
+                child: Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        '敏感内容已隐藏',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 22,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
-                    ),
+                      SizedBox(height: 10),
+                      Text(
+                        '当前页面受到屏幕保护。录屏、投屏或后台预览期间不会显示敏感内容。',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: Color(0xFFE5E7EB),
+                          fontSize: 14,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
-          ],
-        );
-      },
+            ),
+          ),
+      ],
     );
   }
 }
