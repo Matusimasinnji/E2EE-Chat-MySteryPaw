@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:io';
+import 'package:path_provider/path_provider.dart';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -1119,7 +1121,7 @@ class _StorageDetailsPage extends ConsumerWidget {
 
   Future<int> _dirSize(Directory dir) async {
     if (!await dir.exists()) return 0;
-    var size = 0;
+    int size = 0;
     await for (final entity in dir.list(recursive: true, followLinks: false)) {
       if (entity is File) {
         try {
