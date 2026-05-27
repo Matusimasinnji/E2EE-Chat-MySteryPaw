@@ -18,6 +18,7 @@ import '../../../core/errors/app_error.dart';
 import '../../../core/network/authenticated_web_socket.dart';
 import '../../../core/network/dio_factory.dart';
 import '../../../core/privacy/privacy_screen_controller.dart';
+import '../../../core/security/screen_security_service.dart';
 import '../../../core/network/service_connectivity.dart';
 import '../../../core/sync/message_sync_controller.dart';
 import '../../../security/identity_key_manager.dart';
@@ -163,6 +164,7 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
   @override
   void initState() {
     super.initState();
+    unawaited(ScreenSecurityService.enableSecureMode());
     WidgetsBinding.instance.addObserver(this);
     _scrollController.addListener(_onScroll);
     _connectRoomWebSocket();
@@ -195,6 +197,7 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
     WidgetsBinding.instance.removeObserver(this);
     unawaited(_roomSocketSub?.cancel());
     unawaited(_roomSocket?.sink.close());
+    unawaited(ScreenSecurityService.disableSecureMode());
     unawaited(PrivacyScreenController.setSecureScreen(false));
     _messageController.dispose();
     _scrollController.dispose();

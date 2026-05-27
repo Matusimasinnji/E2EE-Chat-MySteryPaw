@@ -8,6 +8,8 @@ import QuartzCore
 @objc class AppDelegate: FlutterAppDelegate {
   private let privacyChannelName = "e2ee/privacy"
   private let storageChannelName = "e2ee/storage"
+  private let screenSecurityChannelName = "e2ee_chat/screen_security"
+  private var screenSecurityChannel: FlutterMethodChannel?
   private var privacyShieldView: UIView?
   private var secureScreenEnabled = false
   private var secureTextField: UITextField?
@@ -21,7 +23,10 @@ import QuartzCore
     GeneratedPluginRegistrant.register(with: self)
     NotificationCenter.default.addObserver(self, selector: #selector(handleWillResignActive), name: UIApplication.willResignActiveNotification, object: nil)
     NotificationCenter.default.addObserver(self, selector: #selector(handleDidBecomeActive), name: UIApplication.didBecomeActiveNotification, object: nil)
+    NotificationCenter.default.addObserver(self, selector: #selector(userDidTakeScreenshot), name: UIApplication.userDidTakeScreenshotNotification, object: nil)
+    NotificationCenter.default.addObserver(self, selector: #selector(screenCaptureChanged), name: UIScreen.capturedDidChangeNotification, object: nil)
     if let controller = window?.rootViewController as? FlutterViewController {
+      screenSecurityChannel = FlutterMethodChannel(name: screenSecurityChannelName, binaryMessenger: controller.binaryMessenger)
       let privacyChannel = FlutterMethodChannel(name: privacyChannelName, binaryMessenger: controller.binaryMessenger)
       privacyChannel.setMethodCallHandler { [weak self] call, result in
         guard call.method == "setSecureScreen" else {
@@ -47,6 +52,9 @@ import QuartzCore
           result(FlutterError(code: "storage_error", message: "failed to read storage", details: nil))
         }
       }
+    }
+    DispatchQueue.main.async {
+      self.pushCaptureState()
     }
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
@@ -119,6 +127,21 @@ import QuartzCore
     let home = URL(fileURLWithPath: NSHomeDirectory())
     let values = try home.resourceValues(forKeys: [.volumeTotalCapacityKey])
     return Int64(values.volumeTotalCapacity ?? 0)
+  }
+
+  @objc private func userDidTakeScreenshot() {
+    screenSecurityChannel?.invokeMethod("userDidTakeScreenshot", arguments: nil)
+  }
+
+  @objc private func screenCaptureChanged() {
+    pushCaptureState()
+  }
+
+  private func pushCaptureState() {
+    screenSecurityChannel?.invokeMethod(
+      "screenCaptureChanged",
+      arguments: ["isCaptured": UIScreen.main.isCaptured]
+    )
   }
 
   private func performInstallReinstallCheckAndCleanupIfNeeded() {
