@@ -47,7 +47,6 @@ class _E2EEChatAppState extends ConsumerState<E2EEChatApp> with WidgetsBindingOb
       if (next.isAuthenticated && next.user != null) {
         unawaited(_refreshGlobalBlurPreference(next.user!.id));
       } else if (_globalBlurEnabled != true || _appBlurVisible) {
-        unawaited(PrivacyScreenController.setSecureScreen(false));
         setState(() {
           _globalBlurEnabled = true;
           _appBlurVisible = false;
@@ -83,17 +82,13 @@ class _E2EEChatAppState extends ConsumerState<E2EEChatApp> with WidgetsBindingOb
         .read(conversationLocalSettingsProvider)
         .globalPrivacyBlurEnabled(userId);
     if (!mounted) return;
-    if (_globalBlurEnabled == enabled) {
-      unawaited(PrivacyScreenController.setSecureScreen(enabled));
-      return;
-    }
+    if (_globalBlurEnabled == enabled) return;
     setState(() {
       _globalBlurEnabled = enabled;
       if (!enabled) {
         _appBlurVisible = false;
       }
     });
-    unawaited(PrivacyScreenController.setSecureScreen(enabled));
   }
 
   Future<void> _loadConfigAndRestoreSession() async {

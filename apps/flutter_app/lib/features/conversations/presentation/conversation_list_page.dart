@@ -569,22 +569,22 @@ class _ConversationListPageState extends ConsumerState<ConversationListPage> {
         child: Dismissible(
           key: ValueKey(item.id),
           direction: DismissDirection.endToStart,
-           background: DecoratedBox(
-             decoration: BoxDecoration(
-               color: Theme.of(context).colorScheme.errorContainer,
-               borderRadius: BorderRadius.circular(12),
-             ),
-             child: Align(
-               alignment: Alignment.centerRight,
-               child: Padding(
-                 padding: const EdgeInsets.only(right: 20),
-                 child: Icon(
-                   Icons.delete_outline,
-                   color: Theme.of(context).colorScheme.onErrorContainer,
-                 ),
-               ),
-             ),
-           ),
+          background: DecoratedBox(
+            decoration: BoxDecoration(
+              color: Theme.of(context).colorScheme.errorContainer,
+              borderRadius: BorderRadius.circular(12),
+            ),
+          ),
+          child: Align(
+            alignment: Alignment.centerRight,
+            child: Padding(
+              padding: const EdgeInsets.only(right: 20),
+              child: Icon(
+                Icons.delete_outline,
+                color: Theme.of(context).colorScheme.onErrorContainer,
+              ),
+            ),
+          ),
           confirmDismiss: (_) async {
             await _showChatSwipeActions(context, ref, item, entry.pinned);
             return false;

@@ -1,6 +1,4 @@
 import 'dart:async';
-import 'dart:io';
-import 'package:path_provider/path_provider.dart';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -610,7 +608,6 @@ class MyPage extends ConsumerWidget {
                       onChooseThemeMode: () => _chooseThemeMode(context, ref),
                       onOpenApiSettings: () =>
                           showApiBaseUrlDialog(context, ref),
-                      onCheckUpdate: () => _checkUpdate(context, ref),
                     ),
                   ),
                 ),
@@ -950,13 +947,11 @@ class _AppSection extends ConsumerWidget {
     required this.themeModeText,
     required this.onChooseThemeMode,
     required this.onOpenApiSettings,
-    required this.onCheckUpdate,
   });
 
   final String Function(ThemeMode mode) themeModeText;
   final VoidCallback onChooseThemeMode;
   final VoidCallback onOpenApiSettings;
-  final VoidCallback onCheckUpdate;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -977,12 +972,6 @@ class _AppSection extends ConsumerWidget {
           subtitle: apiBaseUrl,
           leading: const Icon(Icons.cloud_outlined),
           onTap: onOpenApiSettings,
-        ),
-        SettingsRow(
-          title: '检查更新',
-          subtitle: PlatformInfo.isAndroid ? '检查并下载新版本' : '当前平台暂不支持',
-          leading: const Icon(Icons.system_update_outlined),
-          onTap: onCheckUpdate,
         ),
       ],
     );
@@ -1054,7 +1043,7 @@ class _AboutSection extends StatelessWidget {
             ),
             SettingsRow(
               title: '关于开发者',
-              subtitle: '联系我们，项目详情',
+              subtitle: '开发人员：MysteryPaw Team｜项目官网：https://example.com',
               leading: const Icon(Icons.groups_outlined),
               onTap: onOpenDeveloperInfo,
             ),
@@ -1121,7 +1110,7 @@ class _StorageDetailsPage extends ConsumerWidget {
 
   Future<int> _dirSize(Directory dir) async {
     if (!await dir.exists()) return 0;
-    int size = 0;
+    var size = 0;
     await for (final entity in dir.list(recursive: true, followLinks: false)) {
       if (entity is File) {
         try {

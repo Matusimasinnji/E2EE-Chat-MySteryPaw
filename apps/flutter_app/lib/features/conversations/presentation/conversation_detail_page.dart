@@ -2201,6 +2201,9 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
+      backgroundColor: Theme.of(context).brightness == Brightness.dark
+          ? Colors.black
+          : const Color(0xFFF2F2F7),
       builder: (context) => StatefulBuilder(
         builder: (context, setSheetState) => SafeArea(
           child: ConstrainedBox(
@@ -2214,6 +2217,11 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
                 shrinkWrap: true,
                 children: [
                   Text('聊天设置', style: Theme.of(context).textTheme.titleLarge),
+                  const SizedBox(height: 4),
+                  Text(
+                    '本机设置与会话安全选项',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
                   const SizedBox(height: 12),
                   if (isGroup && conversation != null) ...[
                     Card(
