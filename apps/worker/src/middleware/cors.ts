@@ -17,17 +17,7 @@ export const normalizeOriginHeader = (origin: string | null) => {
   return normalized;
 };
 
-const isSameOriginRequest = (origin: string, requestUrl?: string, hostHeader?: string) => {
-  if (hostHeader) {
-    try {
-      const originUrl = new URL(origin);
-      if (originUrl.host === hostHeader.trim()) {
-        return true;
-      }
-    } catch {
-      // fall through to requestUrl based check
-    }
-  }
+const isSameOriginRequest = (origin: string, requestUrl?: string) => {
   if (!requestUrl) {
     return false;
   }
@@ -47,7 +37,7 @@ export const isAllowedOrigin = (
   if (!origin) {
     return false;
   }
-  if (isSameOriginRequest(origin, requestUrl, hostHeader)) {
+  if (isSameOriginRequest(origin, requestUrl)) {
     return true;
   }
 

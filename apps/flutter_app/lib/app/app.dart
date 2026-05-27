@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/auth/session_controller.dart';
 import '../core/notifications/local_notification_service.dart';
+import '../core/privacy/privacy_screen_controller.dart';
 import '../features/conversations/data/conversation_local_settings.dart';
 import '../core/sync/message_sync_controller.dart';
 import '../config/api_base_url_controller.dart';
