@@ -8,7 +8,7 @@ import '../../../shared/widgets/app_card.dart';
 import '../../../shared/widgets/primary_button.dart';
 import '../data/onboarding_repository.dart';
 
-const _onboardingDrawerHeightFactor = 0.92;
+const _onboardingDrawerHeightFactor = 0.97;
 
 Future<void> showOnboardingDrawerSheet(BuildContext context) {
   return showModalBottomSheet<void>(

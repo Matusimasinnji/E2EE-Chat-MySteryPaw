@@ -2201,6 +2201,9 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
+      backgroundColor: Theme.of(context).brightness == Brightness.dark
+          ? Colors.black
+          : const Color(0xFFF2F2F7),
       builder: (context) => StatefulBuilder(
         builder: (context, setSheetState) => SafeArea(
           child: ConstrainedBox(
@@ -2214,6 +2217,11 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
                 shrinkWrap: true,
                 children: [
                   Text('聊天设置', style: Theme.of(context).textTheme.titleLarge),
+                  const SizedBox(height: 4),
+                  Text(
+                    '本机设置与会话安全选项',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
                   const SizedBox(height: 12),
                   if (isGroup && conversation != null) ...[
                     Card(
@@ -2582,39 +2590,41 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
                         },
                       );
                     }),
-                  const Divider(),
-                  Text(
-                    isGroup ? '群成员' : '成员设备',
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                  const SizedBox(height: 8),
-                  if (isGroup && conversation != null)
-                    ListTile(
-                      leading: const Icon(Icons.logout),
-                      title: const Text('退出群组'),
-                      subtitle: const Text('退出后将不再接收该群新消息'),
-                      onTap: () {
-                        Navigator.of(context).pop();
-                        unawaited(_leaveOrRemoveMember(
-                          conversation: conversation,
-                          currentUserId: currentUserId,
-                          memberUserId: currentUserId,
-                        ));
-                      },
-                    ),
-                  if (isGroup && isOwner && conversation != null)
-                    ListTile(
-                      leading: const Icon(Icons.person_add),
-                      title: const Text('添加成员'),
-                      onTap: () {
-                        Navigator.of(context).pop();
-                        unawaited(_showAddMemberSheet());
-                      },
-                    ),
-                  for (final member in members)
-                    Card(
-                      elevation: 0,
-                      child: ExpansionTile(
+                  Card(
+                    elevation: 0,
+                    child: ExpansionTile(
+                      initiallyExpanded: false,
+                      leading: const Icon(Icons.groups_outlined),
+                      title: Text(isGroup ? '群成员' : '成员设备'),
+                      subtitle: Text('共 ${members.length} 位'),
+                      children: [
+                        if (isGroup && conversation != null)
+                          ListTile(
+                            leading: const Icon(Icons.logout),
+                            title: const Text('退出群组'),
+                            subtitle: const Text('退出后将不再接收该群新消息'),
+                            onTap: () {
+                              Navigator.of(context).pop();
+                              unawaited(_leaveOrRemoveMember(
+                                conversation: conversation,
+                                currentUserId: currentUserId,
+                                memberUserId: currentUserId,
+                              ));
+                            },
+                          ),
+                        if (isGroup && isOwner && conversation != null)
+                          ListTile(
+                            leading: const Icon(Icons.person_add),
+                            title: const Text('添加成员'),
+                            onTap: () {
+                              Navigator.of(context).pop();
+                              unawaited(_showAddMemberSheet());
+                            },
+                          ),
+                        for (final member in members)
+                          Card(
+                            elevation: 0,
+                            child: ExpansionTile(
                         leading: Icon(
                           member.userId == currentUserId
                               ? Icons.person_outline
@@ -2676,8 +2686,11 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
                               ],
                             ),
                         ],
-                      ),
+                            ),
+                          ),
+                      ],
                     ),
+                  ),
                   if (isGroup && isOwner && conversation != null)
                     ListTile(
                       leading: const Icon(Icons.delete_forever_outlined),
@@ -2687,28 +2700,34 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
                         unawaited(_dissolveGroup(conversation));
                       },
                     ),
-                  if (isGroup && events.isNotEmpty) ...[
-                    const Divider(),
-                    Text('群状态记录',
-                        style: Theme.of(context).textTheme.titleMedium),
-                    const SizedBox(height: 8),
-                    for (final event in events.take(12))
-                      ListTile(
-                        dense: true,
+                  if (isGroup && events.isNotEmpty)
+                    Card(
+                      elevation: 0,
+                      child: ExpansionTile(
+                        initiallyExpanded: false,
                         leading: const Icon(Icons.history_outlined),
-                        title: Text(_eventLabel(event.eventType)),
-                        subtitle: Text(
-                          [
-                            if (event.actorUserId != null)
-                              'actor ${event.actorUserId}',
-                            if (event.targetUserId != null)
-                              'target ${event.targetUserId}',
-                            if (event.keyVersion != null)
-                              'key v${event.keyVersion}',
-                          ].join(' · '),
-                        ),
+                        title: const Text('群状态记录'),
+                        subtitle: Text('最近 ${events.take(12).length} 条'),
+                        children: [
+                          for (final event in events.take(12))
+                            ListTile(
+                              dense: true,
+                              leading: const Icon(Icons.history_outlined),
+                              title: Text(_eventLabel(event.eventType)),
+                              subtitle: Text(
+                                [
+                                  if (event.actorUserId != null)
+                                    'actor ${event.actorUserId}',
+                                  if (event.targetUserId != null)
+                                    'target ${event.targetUserId}',
+                                  if (event.keyVersion != null)
+                                    'key v${event.keyVersion}',
+                                ].join(' · '),
+                              ),
+                            ),
+                        ],
                       ),
-                  ],
+                    ),
                 ],
               ),
             ),
@@ -2831,6 +2850,7 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
           ref.read(identityKeyRecordProvider).valueOrNull?.serverDeviceId;
       if (conversation == null || sdId == null) return;
       if (conversation.kind != 'group') return;
+      if (_isRetainedMember) return;
       unawaited(_refreshGroupKeys(
         conversation: conversation,
         senderDeviceId: sdId,
@@ -2933,7 +2953,8 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
       recipientUserId:
           (isGroup || isTemporary) ? widget.conversationId : recipientUserId,
       sending: _sending,
-    );
+    ) &&
+        !(isGroup && _isRetainedMember);
     final titleFuture = currentUser == null
         ? Future<String?>.value(null)
         : ref
@@ -2948,7 +2969,9 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
     }
     _lastBottomInset = bottomInset;
 
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Scaffold(
+      backgroundColor: isDark ? Colors.black : const Color(0xFFF2F2F7),
       appBar: AppBar(
         leading: BackButton(
           onPressed: () {
@@ -3061,7 +3084,8 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
                               anchor >= 0 && anchor <= displayItems.length)
                           .toList()
                         ..sort();
-                      if (!_hasInitialScrolledToLatest) {
+                      if (!_hasInitialScrolledToLatest &&
+                          displayItems.isNotEmpty) {
                         _hasInitialScrolledToLatest = true;
                         _scrollToLatest();
                       }
@@ -3073,6 +3097,7 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
                       if (displayItems.isEmpty && _pendingOutgoing.isEmpty) {
                         return RefreshIndicator(
                           onRefresh: () async {
+                            if (isGroup && _isRetainedMember) return;
                             ref.invalidate(
                                 messagesProvider(widget.conversationId));
                             await ref
@@ -3092,6 +3117,7 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
                       }
                       return RefreshIndicator(
                         onRefresh: () async {
+                          if (isGroup && _isRetainedMember) return;
                           ref.invalidate(
                               messagesProvider(widget.conversationId));
                           await ref
@@ -3141,9 +3167,13 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
                             if (messageIndex >= displayItems.length) {
                               final pending = _pendingOutgoing[
                                   messageIndex - displayItems.length];
-                              return Padding(
-                                padding: const EdgeInsets.only(bottom: 10),
-                                child: _PendingMessageBubble(message: pending),
+                              return _MessageAppear(
+                                key: ValueKey('pending_${pending.id}'),
+                                child: Padding(
+                                  padding: const EdgeInsets.only(bottom: 10),
+                                  child:
+                                      _PendingMessageBubble(message: pending),
+                                ),
                               );
                             }
                             final message = displayItems[messageIndex];
@@ -3167,25 +3197,28 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
                                     : sameAsNext
                                         ? MessageBubbleGroupPosition.middle
                                         : MessageBubbleGroupPosition.last;
-                            return Padding(
-                              padding: const EdgeInsets.only(bottom: 10),
-                              child: _DecryptingMessageBubble(
-                                message: message,
-                                currentUserId: currentUser?.id,
-                                conversationId: widget.conversationId,
-                                senderDeviceId: senderDeviceId,
-                                isGroup: isGroup,
-                                members: members,
-                                contactRemarkByUserId: contactRemarkByUserId,
-                                onReply: _startReply,
-                                onRecall:
-                                    message.senderUserId == currentUser?.id
-                                        ? () => _recallMessage(message)
-                                        : null,
-                                highlightedMessageId: _highlightMessageId,
-                                showTimestamp: !sameAsNext,
-                                groupPosition: groupPosition,
-                                showSenderName: !sameAsPrevious,
+                            return _MessageAppear(
+                              key: ValueKey(message.id),
+                              child: Padding(
+                                padding: const EdgeInsets.only(bottom: 10),
+                                child: _DecryptingMessageBubble(
+                                  message: message,
+                                  currentUserId: currentUser?.id,
+                                  conversationId: widget.conversationId,
+                                  senderDeviceId: senderDeviceId,
+                                  isGroup: isGroup,
+                                  members: members,
+                                  contactRemarkByUserId: contactRemarkByUserId,
+                                  onReply: _startReply,
+                                  onRecall:
+                                      message.senderUserId == currentUser?.id
+                                          ? () => _recallMessage(message)
+                                          : null,
+                                  highlightedMessageId: _highlightMessageId,
+                                  showTimestamp: !sameAsNext,
+                                  groupPosition: groupPosition,
+                                  showSenderName: !sameAsPrevious,
+                                ),
                               ),
                             );
                           },
@@ -3583,6 +3616,45 @@ class _PendingMessageBubble extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _MessageAppear extends StatefulWidget {
+  const _MessageAppear({required this.child, super.key});
+
+  final Widget child;
+
+  @override
+  State<_MessageAppear> createState() => _MessageAppearState();
+}
+
+class _MessageAppearState extends State<_MessageAppear>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 220),
+  )..forward();
+  late final Animation<double> _fade = CurvedAnimation(
+    parent: _controller,
+    curve: Curves.easeOutCubic,
+  );
+  late final Animation<Offset> _slide = Tween<Offset>(
+    begin: const Offset(0, 0.06),
+    end: Offset.zero,
+  ).animate(CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic));
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FadeTransition(
+      opacity: _fade,
+      child: SlideTransition(position: _slide, child: widget.child),
     );
   }
 }

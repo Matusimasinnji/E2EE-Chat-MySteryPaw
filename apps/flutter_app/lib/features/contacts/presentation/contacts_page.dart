@@ -446,8 +446,10 @@ class ContactsPage extends ConsumerWidget {
     final contacts = ref.watch(contactsProvider);
     final contactItems = contacts.valueOrNull ?? const <ContactEntry>[];
     final user = ref.watch(sessionControllerProvider).user;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Scaffold(
+      backgroundColor: isDark ? Colors.black : const Color(0xFFF2F2F7),
       appBar: AppBar(
         title: const Text(
           '联系人',

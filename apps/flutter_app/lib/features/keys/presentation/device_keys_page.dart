@@ -582,10 +582,12 @@ class _DeviceKeysPageState extends ConsumerState<DeviceKeysPage> {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final record = ref.watch(identityKeyRecordProvider);
     final keyring = ref.watch(identityKeyringProvider);
 
     return Scaffold(
+      backgroundColor: isDark ? Colors.black : const Color(0xFFF2F2F7),
       appBar: AppBar(
         leading: BackButton(
           onPressed: () {
