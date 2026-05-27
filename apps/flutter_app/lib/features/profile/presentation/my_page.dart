@@ -6,6 +6,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'dart:io';
+import 'package:path_provider/path_provider.dart';
 import '../../../app/app_bottom_nav.dart';
 import '../../../app/app_version.dart';
 import '../../../app/theme_mode_controller.dart';
@@ -1109,15 +1111,26 @@ class _StorageDetailsPage extends ConsumerWidget {
   }
 
   Future<int> _dirSize(Directory dir) async {
-    if (!await dir.exists()) return 0;
+    if (!await dir.exists()) {
+      return 0;
+    }
+
     var size = 0;
-    await for (final entity in dir.list(recursive: true, followLinks: false)) {
-      if (entity is File) {
-        try {
-          size += await entity.length();
-        } catch (_) {}
+
+    await for (final entity in dir.list(followLinks: false)) {
+      try {
+        if (entity is File) {
+          final length = await entity.length();
+          size = size + length;
+        } else if (entity is Directory) {
+          final childSize = await _dirSize(entity);
+          size = size + childSize;
+        }
+      } catch (_) {
+        // 忽略无权限、文件已删除、缓存目录异常等情况
       }
     }
+
     return size;
   }
 
