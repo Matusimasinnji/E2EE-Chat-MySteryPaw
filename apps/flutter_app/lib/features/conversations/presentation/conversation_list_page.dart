@@ -513,7 +513,7 @@ class _ConversationListPageState extends ConsumerState<ConversationListPage> {
                 onRefresh: () => _refresh(ref),
                 child: ListView(
                   physics: const AlwaysScrollableScrollPhysics(),
-                  padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
                   children: [
                     if (pinnedEntries.isNotEmpty) ...[
                       const _ConversationSectionHeader(title: '置顶聊天'),
@@ -565,7 +565,7 @@ class _ConversationListPageState extends ConsumerState<ConversationListPage> {
     return Align(
       alignment: Alignment.center,
       child: FractionallySizedBox(
-        widthFactor: 0.94,
+        widthFactor: 1.0,
         child: Dismissible(
           key: ValueKey(item.id),
           direction: DismissDirection.endToStart,

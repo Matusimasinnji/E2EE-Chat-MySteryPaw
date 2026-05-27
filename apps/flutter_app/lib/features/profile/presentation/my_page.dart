@@ -1049,7 +1049,7 @@ class _AboutSection extends StatelessWidget {
             ),
             const SettingsRow(
               title: '相关文档',
-              subtitle: '了解我们做出的行动',
+              subtitle: '产品文档（占位）',
               leading: Icon(Icons.description_outlined),
             ),
             SettingsRow(
