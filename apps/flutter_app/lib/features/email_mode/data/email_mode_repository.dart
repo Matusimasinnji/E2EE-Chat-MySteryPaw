@@ -24,6 +24,15 @@ final emailRecipientsProvider =
   return ref.watch(emailModeRepositoryProvider).listRecipients(userId);
 });
 
+final contactEmailAddressesProvider = FutureProvider.autoDispose
+    .family<List<ContactEmailAddress>, String>((ref, contactId) {
+  final userId = ref.watch(sessionControllerProvider).user?.id;
+  if (userId == null) return Future.value(const <ContactEmailAddress>[]);
+  return ref
+      .watch(emailModeRepositoryProvider)
+      .listContactEmails(userId, contactId);
+});
+
 class EmailModeRepository {
   EmailModeRepository({FlutterSecureStorage? storage})
       : _storage = storage ?? const FlutterSecureStorage();
@@ -32,6 +41,8 @@ class EmailModeRepository {
 
   String _accountsKey(String userId) => 'emailMode.$userId.accounts';
   String _recipientsKey(String userId) => 'emailMode.$userId.recipients';
+  String _contactEmailsKey(String userId, String contactId) =>
+      'emailMode.$userId.contactEmails.$contactId';
   String credentialKey(String credentialRef) =>
       'emailMode.credential.$credentialRef';
 
@@ -151,5 +162,161 @@ class EmailModeRepository {
         recipients.map((recipient) => recipient.toJson()).toList(),
       ),
     );
+  }
+
+  Future<List<ContactEmailAddress>> listContactEmails(
+    String userId,
+    String contactId,
+  ) async {
+    final raw = await _storage.read(key: _contactEmailsKey(userId, contactId));
+    if (raw == null || raw.isEmpty) return const [];
+    final decoded = jsonDecode(raw);
+    if (decoded is! List) return const [];
+    final emails = decoded
+        .whereType<Map<String, dynamic>>()
+        .map(ContactEmailAddress.fromJson)
+        .where((item) => item.contactId == contactId)
+        .toList(growable: false);
+    emails.sort((left, right) {
+      if (left.disabled != right.disabled) return left.disabled ? 1 : -1;
+      if (left.isDefaultSendTarget != right.isDefaultSendTarget) {
+        return left.isDefaultSendTarget ? -1 : 1;
+      }
+      return left.email.compareTo(right.email);
+    });
+    return emails;
+  }
+
+  Future<void> saveContactEmails(
+    String userId,
+    String contactId,
+    List<ContactEmailAddress> emails,
+  ) {
+    return _storage.write(
+      key: _contactEmailsKey(userId, contactId),
+      value: jsonEncode(emails.map((item) => item.toJson()).toList()),
+    );
+  }
+
+  Future<void> upsertContactEmail(
+    String userId,
+    ContactEmailAddress email,
+  ) async {
+    final existing = [...await listContactEmails(userId, email.contactId)];
+    final normalized = email.email.trim().toLowerCase();
+    final updated = <ContactEmailAddress>[];
+    var replaced = false;
+    for (final item in existing) {
+      final sameId = item.id == email.id;
+      final sameEmail = item.email.trim().toLowerCase() == normalized;
+      if (sameId || sameEmail) {
+        updated.add(email.copyWith(
+          email: normalized,
+          updatedAt: DateTime.now(),
+        ));
+        replaced = true;
+      } else {
+        updated.add(item);
+      }
+    }
+    if (!replaced) {
+      updated.add(email.copyWith(
+        email: normalized,
+        updatedAt: DateTime.now(),
+      ));
+    }
+    await saveContactEmails(
+      userId,
+      email.contactId,
+      _normalizeDefaults(updated),
+    );
+  }
+
+  Future<void> markContactEmailDisabled(
+    String userId,
+    String contactId,
+    String emailId,
+  ) async {
+    final emails = await listContactEmails(userId, contactId);
+    await saveContactEmails(
+      userId,
+      contactId,
+      _normalizeDefaults(
+        emails
+            .map((item) => item.id == emailId
+                ? item.copyWith(
+                    disabled: true,
+                    isDefaultSendTarget: false,
+                    isDefaultReceiveIdentity: false,
+                    updatedAt: DateTime.now(),
+                  )
+                : item)
+            .toList(),
+      ),
+    );
+  }
+
+  Future<void> importContactEmails(
+    String userId,
+    String contactId,
+    List<ContactEmailAddress> incoming,
+  ) async {
+    final existing = [...await listContactEmails(userId, contactId)];
+    for (final incomingEmail in incoming) {
+      final normalized = incomingEmail.email.trim().toLowerCase();
+      final index = existing.indexWhere(
+        (item) => item.email.trim().toLowerCase() == normalized,
+      );
+      final next = incomingEmail.copyWith(
+        email: normalized,
+        updatedAt: DateTime.now(),
+      );
+      if (index >= 0) {
+        final current = existing[index];
+        existing[index] = current.copyWith(
+          remark: next.remark.isNotEmpty ? next.remark : current.remark,
+          canReceiveFromThisAddress: next.canReceiveFromThisAddress,
+          canSendToThisAddress: next.canSendToThisAddress,
+          isDefaultSendTarget: next.isDefaultSendTarget,
+          isDefaultReceiveIdentity: next.isDefaultReceiveIdentity,
+          verified: next.verified || current.verified,
+          verificationSource: next.verificationSource,
+          disabled: false,
+          updatedAt: DateTime.now(),
+        );
+      } else {
+        existing.add(next);
+      }
+    }
+    await saveContactEmails(userId, contactId, _normalizeDefaults(existing));
+  }
+
+  List<ContactEmailAddress> _normalizeDefaults(
+    List<ContactEmailAddress> emails,
+  ) {
+    var sendDefaultSeen = false;
+    var receiveDefaultSeen = false;
+    return emails.map((item) {
+      var next = item;
+      if (next.disabled || !next.canSendToThisAddress) {
+        next = next.copyWith(isDefaultSendTarget: false);
+      } else if (next.isDefaultSendTarget) {
+        if (sendDefaultSeen) {
+          next = next.copyWith(isDefaultSendTarget: false);
+        } else {
+          sendDefaultSeen = true;
+        }
+      }
+      if (next.disabled || !next.canReceiveFromThisAddress) {
+        next = next.copyWith(isDefaultReceiveIdentity: false);
+      } else if (next.isDefaultReceiveIdentity) {
+        if (receiveDefaultSeen) {
+          next = next.copyWith(isDefaultReceiveIdentity: false);
+        } else {
+          receiveDefaultSeen = true;
+        }
+      }
+      return next;
+    }).toList(growable: false);
   }
 }

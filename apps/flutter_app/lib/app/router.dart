@@ -18,6 +18,7 @@ import '../features/keys/presentation/device_keys_page.dart';
 import '../features/onboarding/presentation/onboarding_page.dart';
 import '../features/profile/presentation/app_lock_page.dart';
 import '../features/profile/presentation/my_page.dart';
+import '../features/profile/presentation/safety_code_scan_page.dart';
 import '../features/settings/presentation/settings_page.dart';
 import '../features/update/update_page.dart';
 
@@ -34,7 +35,9 @@ final routerProvider = Provider<GoRouter>((ref) {
           location.startsWith('/contacts/') ||
           location == '/me' ||
           location == '/app-lock' ||
+          location == '/safety-code/scan' ||
           location == '/email' ||
+          location.startsWith('/email/contacts/') ||
           location.startsWith('/email-mode') ||
           location == '/settings' ||
           location == '/device-keys';
@@ -114,6 +117,12 @@ final routerProvider = Provider<GoRouter>((ref) {
         ),
       ),
       GoRoute(
+        path: '/email/contacts/:contactId',
+        builder: (context, state) => ContactDetailPage(
+          contactId: state.pathParameters['contactId']!,
+        ),
+      ),
+      GoRoute(
         path: '/chats/:conversationId',
         builder: (context, state) => ConversationDetailPage(
           conversationId: state.pathParameters['conversationId']!,
@@ -128,6 +137,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/app-lock',
         builder: (context, state) => const AppLockPage(),
+      ),
+      GoRoute(
+        path: '/safety-code/scan',
+        builder: (context, state) => const SafetyCodeScanPage(),
       ),
       GoRoute(
         path: '/email-mode',

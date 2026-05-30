@@ -896,6 +896,12 @@ class _SecuritySection extends ConsumerWidget {
                   leading: const Icon(Icons.vpn_key_outlined),
                   onTap: () => context.push('/device-keys'),
                 ),
+                SettingsRow(
+                  title: '扫描安全码',
+                  subtitle: '扫描联系人安全码二维码并验证身份指纹',
+                  leading: const Icon(Icons.qr_code_scanner),
+                  onTap: () => context.push('/safety-code/scan'),
+                ),
                 FutureBuilder<int>(
                   future: userId == null
                       ? Future.value(0)

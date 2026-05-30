@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/auth/session_controller.dart';
+import '../../contacts/data/contact_repository.dart';
 import '../../settings/presentation/widgets/settings_group.dart';
 import '../data/email_account_models.dart';
 import '../data/email_mode_repository.dart';
@@ -29,6 +30,7 @@ class _EmailWorkbenchPageState extends ConsumerState<EmailWorkbenchPage> {
     final userId = ref.watch(sessionControllerProvider).user?.id;
     final accounts = ref.watch(emailAccountsProvider);
     final recipients = ref.watch(emailRecipientsProvider);
+    final contacts = ref.watch(contactsProvider);
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Scaffold(
@@ -65,6 +67,14 @@ class _EmailWorkbenchPageState extends ConsumerState<EmailWorkbenchPage> {
                   loading: () => const _LoadingGroup(title: '收件人'),
                   error: (error, _) => _ErrorGroup(
                     title: '收件人',
+                    message: error.toString(),
+                  ),
+                ),
+                contacts.when(
+                  data: (items) => _EmailContactsGroup(contacts: items),
+                  loading: () => const _LoadingGroup(title: '邮箱联系人'),
+                  error: (error, _) => _ErrorGroup(
+                    title: '邮箱联系人',
                     message: error.toString(),
                   ),
                 ),
@@ -139,6 +149,58 @@ class _RecipientGroup extends StatelessWidget {
             subtitle: Text(recipient.emailAddress),
           ),
       ],
+    );
+  }
+}
+
+class _EmailContactsGroup extends StatelessWidget {
+  const _EmailContactsGroup({required this.contacts});
+
+  final List<ContactEntry> contacts;
+
+  @override
+  Widget build(BuildContext context) {
+    return SettingsGroup(
+      title: '',
+      children: [
+        SettingsRow(
+          title: '邮箱联系人资料',
+          subtitle: contacts.isEmpty ? '暂无联系人' : '${contacts.length} 位联系人',
+          leading: const Icon(Icons.contact_mail_outlined),
+          onTap:
+              contacts.isEmpty ? null : () => _showContacts(context, contacts),
+        ),
+      ],
+    );
+  }
+
+  void _showContacts(BuildContext context, List<ContactEntry> contacts) {
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: ListView.separated(
+          shrinkWrap: true,
+          itemCount: contacts.length,
+          separatorBuilder: (_, __) => const Divider(height: 1),
+          itemBuilder: (context, index) {
+            final contact = contacts[index];
+            return ListTile(
+              leading: CircleAvatar(
+                child: Text(contact.title.isEmpty ? '?' : contact.title[0]),
+              ),
+              title: Text(contact.title),
+              subtitle: Text(contact.effectiveEmail ?? contact.id),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () {
+                Navigator.of(context).pop();
+                context
+                    .push('/email/contacts/${Uri.encodeComponent(contact.id)}');
+              },
+            );
+          },
+        ),
+      ),
     );
   }
 }

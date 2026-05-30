@@ -754,7 +754,8 @@ class IdentityKeyManager {
     if (identityAlgorithm != 'Ed25519' || encryptionAlgorithm != 'X25519') {
       return false;
     }
-    final identityPublicKeyBytes = _decodeKeyText(identityPublicKey, 'ed25519:');
+    final identityPublicKeyBytes =
+        _decodeKeyText(identityPublicKey, 'ed25519:');
     if (_fingerprint(identityPublicKeyBytes) != publicFingerprint) {
       return false;
     }
@@ -773,6 +774,46 @@ class IdentityKeyManager {
         _base64UrlDecode(keySignature),
         publicKey: SimplePublicKey(
           identityPublicKeyBytes,
+          type: KeyPairType.ed25519,
+        ),
+      ),
+    );
+  }
+
+  Future<String> signIdentityPayload(String payload) async {
+    final material = await _store.readMaterial();
+    if (material == null) {
+      throw StateError('Identity key has not been generated.');
+    }
+    final publicKey = SimplePublicKey(
+      _decodeKeyText(material.record.identityPublicKey, 'ed25519:'),
+      type: KeyPairType.ed25519,
+    );
+    final keyPair = SimpleKeyPairData(
+      _base64UrlDecode(material.ed25519PrivateKey),
+      publicKey: publicKey,
+      type: KeyPairType.ed25519,
+    );
+    try {
+      final signature =
+          await _signingAlgorithm.sign(utf8.encode(payload), keyPair: keyPair);
+      return _base64UrlNoPadding(signature.bytes);
+    } finally {
+      keyPair.destroy();
+    }
+  }
+
+  Future<bool> verifyIdentityPayloadSignature({
+    required String identityPublicKey,
+    required String payload,
+    required String signature,
+  }) {
+    return _signingAlgorithm.verify(
+      utf8.encode(payload),
+      signature: Signature(
+        _base64UrlDecode(signature),
+        publicKey: SimplePublicKey(
+          _decodeKeyText(identityPublicKey, 'ed25519:'),
           type: KeyPairType.ed25519,
         ),
       ),
@@ -910,7 +951,8 @@ class IdentityKeyManager {
   }
 
   List<int> _decodeKeyText(String value, String prefix) {
-    final encoded = value.startsWith(prefix) ? value.substring(prefix.length) : value;
+    final encoded =
+        value.startsWith(prefix) ? value.substring(prefix.length) : value;
     return _base64UrlDecode(encoded);
   }
 }

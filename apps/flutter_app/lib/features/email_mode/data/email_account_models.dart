@@ -249,3 +249,130 @@ class EmailRecipient {
         if (lastUsedAt != null) 'lastUsedAt': lastUsedAt,
       };
 }
+
+enum ContactEmailVerificationSource {
+  manual,
+  qrcode,
+  signedMessage,
+  mailDiscovery,
+}
+
+extension ContactEmailVerificationSourceX on ContactEmailVerificationSource {
+  String get label {
+    return switch (this) {
+      ContactEmailVerificationSource.manual => '手动添加',
+      ContactEmailVerificationSource.qrcode => '扫码添加',
+      ContactEmailVerificationSource.signedMessage => '对方同步',
+      ContactEmailVerificationSource.mailDiscovery => '来信自动发现',
+    };
+  }
+}
+
+class ContactEmailAddress {
+  const ContactEmailAddress({
+    required this.id,
+    required this.contactId,
+    required this.email,
+    required this.remark,
+    required this.canReceiveFromThisAddress,
+    required this.canSendToThisAddress,
+    required this.isDefaultSendTarget,
+    required this.isDefaultReceiveIdentity,
+    required this.verified,
+    required this.verificationSource,
+    required this.createdAt,
+    required this.updatedAt,
+    this.disabled = false,
+  });
+
+  final String id;
+  final String contactId;
+  final String email;
+  final String remark;
+  final bool canReceiveFromThisAddress;
+  final bool canSendToThisAddress;
+  final bool isDefaultSendTarget;
+  final bool isDefaultReceiveIdentity;
+  final bool verified;
+  final ContactEmailVerificationSource verificationSource;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+  final bool disabled;
+
+  String get title => remark.trim().isEmpty ? email : remark.trim();
+
+  bool get canBeDefaultSendTarget =>
+      !disabled && canSendToThisAddress && email.trim().isNotEmpty;
+
+  factory ContactEmailAddress.fromJson(Map<String, dynamic> json) {
+    return ContactEmailAddress(
+      id: json['id']?.toString() ?? '',
+      contactId: json['contactId']?.toString() ?? '',
+      email: json['email']?.toString() ?? '',
+      remark: json['remark']?.toString() ?? '',
+      canReceiveFromThisAddress: json['canReceiveFromThisAddress'] == true,
+      canSendToThisAddress: json['canSendToThisAddress'] != false,
+      isDefaultSendTarget: json['isDefaultSendTarget'] == true,
+      isDefaultReceiveIdentity: json['isDefaultReceiveIdentity'] == true,
+      verified: json['verified'] == true,
+      verificationSource: ContactEmailVerificationSource.values.firstWhere(
+        (source) => source.name == json['verificationSource']?.toString(),
+        orElse: () => ContactEmailVerificationSource.manual,
+      ),
+      createdAt: DateTime.fromMillisecondsSinceEpoch(
+        int.tryParse(json['createdAt']?.toString() ?? '') ?? 0,
+      ),
+      updatedAt: DateTime.fromMillisecondsSinceEpoch(
+        int.tryParse(json['updatedAt']?.toString() ?? '') ?? 0,
+      ),
+      disabled: json['disabled'] == true,
+    );
+  }
+
+  Map<String, Object?> toJson() => {
+        'id': id,
+        'contactId': contactId,
+        'email': email,
+        'remark': remark,
+        'canReceiveFromThisAddress': canReceiveFromThisAddress,
+        'canSendToThisAddress': canSendToThisAddress,
+        'isDefaultSendTarget': isDefaultSendTarget,
+        'isDefaultReceiveIdentity': isDefaultReceiveIdentity,
+        'verified': verified,
+        'verificationSource': verificationSource.name,
+        'createdAt': createdAt.millisecondsSinceEpoch,
+        'updatedAt': updatedAt.millisecondsSinceEpoch,
+        'disabled': disabled,
+      };
+
+  ContactEmailAddress copyWith({
+    String? email,
+    String? remark,
+    bool? canReceiveFromThisAddress,
+    bool? canSendToThisAddress,
+    bool? isDefaultSendTarget,
+    bool? isDefaultReceiveIdentity,
+    bool? verified,
+    ContactEmailVerificationSource? verificationSource,
+    DateTime? updatedAt,
+    bool? disabled,
+  }) {
+    return ContactEmailAddress(
+      id: id,
+      contactId: contactId,
+      email: email ?? this.email,
+      remark: remark ?? this.remark,
+      canReceiveFromThisAddress:
+          canReceiveFromThisAddress ?? this.canReceiveFromThisAddress,
+      canSendToThisAddress: canSendToThisAddress ?? this.canSendToThisAddress,
+      isDefaultSendTarget: isDefaultSendTarget ?? this.isDefaultSendTarget,
+      isDefaultReceiveIdentity:
+          isDefaultReceiveIdentity ?? this.isDefaultReceiveIdentity,
+      verified: verified ?? this.verified,
+      verificationSource: verificationSource ?? this.verificationSource,
+      createdAt: createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      disabled: disabled ?? this.disabled,
+    );
+  }
+}

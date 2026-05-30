@@ -2,6 +2,12 @@ import 'email_account_models.dart';
 import 'mail_package_codec.dart';
 import 'mail_package_models.dart';
 
+enum MailSendTargetStrategy {
+  defaultOnly,
+  allVerified,
+  selected,
+}
+
 class MailTransportHealthResult {
   const MailTransportHealthResult({
     required this.canSend,
@@ -35,6 +41,27 @@ class MailTransportService {
 
   String buildBody(MailPackageEnvelope envelope) {
     return MailPackageCodec().buildMailBody(envelope);
+  }
+
+  List<ContactEmailAddress> selectContactSendTargets(
+    List<ContactEmailAddress> emails, {
+    MailSendTargetStrategy strategy = MailSendTargetStrategy.defaultOnly,
+    Set<String> selectedEmailIds = const {},
+  }) {
+    final sendable = emails
+        .where((email) => !email.disabled && email.canSendToThisAddress)
+        .toList(growable: false);
+    return switch (strategy) {
+      MailSendTargetStrategy.defaultOnly => sendable
+          .where((email) => email.isDefaultSendTarget)
+          .take(1)
+          .toList(growable: false),
+      MailSendTargetStrategy.allVerified =>
+        sendable.where((email) => email.verified).toList(growable: false),
+      MailSendTargetStrategy.selected => sendable
+          .where((email) => selectedEmailIds.contains(email.id))
+          .toList(growable: false),
+    };
   }
 
   MailTransportHealthResult checkAccountConfiguration(
