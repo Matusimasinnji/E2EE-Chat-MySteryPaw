@@ -1,4 +1,4 @@
-import 'dart:async';
+﻿import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:io';
@@ -7,6 +7,7 @@ import 'dart:ui' as ui;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:gal/gal.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
@@ -17,6 +18,7 @@ import '../../../config/api_base_url_controller.dart';
 import '../../../core/errors/app_error.dart';
 import '../../../core/network/authenticated_web_socket.dart';
 import '../../../core/network/dio_factory.dart';
+import '../../../core/platform/platform_info.dart';
 import '../../../core/privacy/privacy_screen_controller.dart';
 import '../../../core/security/screen_security_service.dart';
 import '../../../core/network/service_connectivity.dart';
@@ -143,7 +145,9 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
   bool _didScrollToInitialMessage = false;
   bool _hasInitialScrolledToLatest = false;
   bool _sending = false;
+  bool _showAttachmentPanel = false;
   double _lastBottomInset = 0;
+  final ImagePicker _imagePicker = ImagePicker();
   _ReplyDraft? _replyDraft;
   final List<_PendingOutgoingMessage> _pendingOutgoing = [];
   final List<int> _deviceChangeWarningAnchors = <int>[];
@@ -1305,6 +1309,39 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
     );
   }
 
+  void _toggleInlineAttachmentPanel() {
+    final keyboardVisible = MediaQuery.of(context).viewInsets.bottom > 0;
+    if (keyboardVisible) {
+      FocusScope.of(context).unfocus();
+      Future.delayed(const Duration(milliseconds: 160), () {
+        if (!mounted) return;
+        setState(() => _showAttachmentPanel = true);
+      });
+      return;
+    }
+    setState(() => _showAttachmentPanel = !_showAttachmentPanel);
+  }
+
+  Future<void> _saveCapturedMediaIfNeeded({
+    required String senderUserId,
+    required XFile picked,
+    required bool isVideo,
+  }) async {
+    if (PlatformInfo.isWeb) return;
+    final shouldSync = await ref
+        .read(conversationLocalSettingsProvider)
+        .syncCapturedMediaToGallery(senderUserId);
+    if (!shouldSync) return;
+    try {
+      if (isVideo) {
+        await Gal.putVideo(picked.path, album: 'NikuChat');
+      } else {
+        final bytes = await picked.readAsBytes();
+        await Gal.putImageBytes(bytes, album: 'NikuChat', name: picked.name);
+      }
+    } catch (_) {}
+  }
+
   Future<void> _pickAndSendImage({
     required String senderUserId,
     required String senderDeviceId,
@@ -1314,7 +1351,7 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
     DevicePublicKeys? recipientDevice,
     String? recipientUserId,
   }) async {
-    final picked = await ImagePicker().pickImage(source: ImageSource.gallery);
+    final picked = await _imagePicker.pickImage(source: ImageSource.gallery);
     if (picked == null) return;
     final bytes = await picked.readAsBytes();
     final size = await _decodeImageSize(bytes);
@@ -1386,8 +1423,89 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
     DevicePublicKeys? recipientDevice,
     String? recipientUserId,
   }) async {
-    final picked = await ImagePicker().pickVideo(source: ImageSource.gallery);
+    final picked = await _imagePicker.pickVideo(source: ImageSource.gallery);
     if (picked == null) return;
+    final bytes = await picked.readAsBytes();
+    final confirmed = await _confirmAttachmentSend(
+      title: '发送视频',
+      name: picked.name,
+      byteSize: bytes.length,
+    );
+    if (!confirmed) return;
+    await _sendAttachment(
+      kind: AttachmentKind.video,
+      bytes: bytes,
+      mimeType: _mimeFromName(picked.name, fallback: 'video/mp4'),
+      fileName: picked.name,
+      pendingText: '视频发送中...',
+      senderUserId: senderUserId,
+      senderDeviceId: senderDeviceId,
+      conversation: conversation,
+      isGroup: isGroup,
+      isTemporary: isTemporary,
+      recipientDevice: recipientDevice,
+      recipientUserId: recipientUserId,
+    );
+  }
+
+  Future<void> _captureAndSendImage({
+    required String senderUserId,
+    required String senderDeviceId,
+    required ConversationSummary? conversation,
+    required bool isGroup,
+    required bool isTemporary,
+    DevicePublicKeys? recipientDevice,
+    String? recipientUserId,
+  }) async {
+    final picked = await _imagePicker.pickImage(source: ImageSource.camera);
+    if (picked == null) return;
+    await _saveCapturedMediaIfNeeded(
+      senderUserId: senderUserId,
+      picked: picked,
+      isVideo: false,
+    );
+    final bytes = await picked.readAsBytes();
+    final size = await _decodeImageSize(bytes);
+    final confirmed = await _confirmAttachmentSend(
+      title: '发送照片',
+      name: picked.name,
+      byteSize: bytes.length,
+    );
+    if (!confirmed) return;
+    await _sendAttachment(
+      kind: AttachmentKind.image,
+      bytes: bytes,
+      mimeType: _mimeFromName(picked.name, fallback: 'image/jpeg'),
+      fileName: picked.name,
+      width: size?.width,
+      height: size?.height,
+      pendingText: '照片发送中...',
+      senderUserId: senderUserId,
+      senderDeviceId: senderDeviceId,
+      conversation: conversation,
+      isGroup: isGroup,
+      isTemporary: isTemporary,
+      recipientDevice: recipientDevice,
+      recipientUserId: recipientUserId,
+    );
+  }
+
+  Future<void> _captureAndSendVideo({
+    required String senderUserId,
+    required String senderDeviceId,
+    required ConversationSummary? conversation,
+    required bool isGroup,
+    required bool isTemporary,
+    DevicePublicKeys? recipientDevice,
+    String? recipientUserId,
+  }) async {
+    final picked = await _imagePicker.pickVideo(source: ImageSource.camera);
+    if (picked == null) return;
+    await _saveCapturedMediaIfNeeded(
+      senderUserId: senderUserId,
+      picked: picked,
+      isVideo: true,
+    );
     final bytes = await picked.readAsBytes();
     final confirmed = await _confirmAttachmentSend(
       title: '发送视频',
@@ -2979,6 +3097,13 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
 
     final bottomInset = MediaQuery.of(context).viewInsets.bottom;
     if (bottomInset > 0 && _lastBottomInset == 0) {
+      if (_showAttachmentPanel) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _showAttachmentPanel) {
+            setState(() => _showAttachmentPanel = false);
+          }
+        });
+      }
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _scrollToLatestAfterKeyboard();
       });
@@ -3281,81 +3406,159 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
               SafeArea(
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.end,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      IconButton.filledTonal(
-                        tooltip: '附件',
-                        onPressed: canSend
-                            ? () => _showAttachmentSheet(
-                                  senderUserId: currentUser!.id,
-                                  senderDeviceId: senderDeviceId!,
-                                  conversation: conversationValue,
-                                  isGroup: isGroup,
-                                  isTemporary: isTemporary,
-                                  recipientDevice: recipientDevice,
-                                  recipientUserId: recipientUserId,
-                                )
-                            : null,
-                        icon: const Icon(Icons.add),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: TextField(
-                          controller: _messageController,
-                          minLines: 1,
-                          maxLines: 4,
-                          onTap: _scrollToLatestAfterKeyboard,
-                          onEditingComplete: () =>
-                              FocusScope.of(context).unfocus(),
-                          decoration: const InputDecoration(
-                            hintText: '输入后在本地加密再发送',
-                            filled: true,
-                            border: OutlineInputBorder(
-                              borderRadius:
-                                  BorderRadius.all(Radius.circular(22)),
-                              borderSide: BorderSide.none,
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          IconButton.filledTonal(
+                            tooltip: '附件',
+                            onPressed:
+                                canSend ? _toggleInlineAttachmentPanel : null,
+                            icon: Icon(_showAttachmentPanel
+                                ? Icons.close
+                                : Icons.add),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: TextField(
+                              controller: _messageController,
+                              minLines: 1,
+                              maxLines: 4,
+                              onTap: () {
+                                if (_showAttachmentPanel) {
+                                  setState(() => _showAttachmentPanel = false);
+                                }
+                                _scrollToLatestAfterKeyboard();
+                              },
+                              onEditingComplete: () =>
+                                  FocusScope.of(context).unfocus(),
+                              decoration: const InputDecoration(
+                                hintText: '输入后在本地加密再发送',
+                                filled: true,
+                                border: OutlineInputBorder(
+                                  borderRadius:
+                                      BorderRadius.all(Radius.circular(22)),
+                                  borderSide: BorderSide.none,
+                                ),
+                                contentPadding: EdgeInsets.symmetric(
+                                  horizontal: 16,
+                                  vertical: 12,
+                                ),
+                              ),
                             ),
-                            contentPadding: EdgeInsets.symmetric(
-                                horizontal: 16, vertical: 12),
+                          ),
+                          const SizedBox(width: 8),
+                          IconButton.filled(
+                            tooltip: '发送',
+                            onPressed: canSend
+                                ? () {
+                                    if (isGroup && conversationValue != null) {
+                                      unawaited(_sendGroupEncrypted(
+                                        conversation: conversationValue,
+                                        senderUserId: currentUser!.id,
+                                        senderDeviceId: senderDeviceId!,
+                                      ));
+                                      return;
+                                    }
+                                    if (isTemporary) {
+                                      unawaited(_sendTemporaryPlaceholder(
+                                        senderDeviceId: senderDeviceId!,
+                                      ));
+                                      return;
+                                    }
+                                    unawaited(_sendEncrypted(
+                                      senderUserId: currentUser!.id,
+                                      recipientUserId: recipientUserId!,
+                                      recipientDevice: recipientDevice!,
+                                      senderDeviceId: senderDeviceId!,
+                                    ));
+                                  }
+                                : null,
+                            icon: _sending
+                                ? const SizedBox.square(
+                                    dimension: 18,
+                                    child: CircularProgressIndicator(
+                                        strokeWidth: 2),
+                                  )
+                                : const Icon(Icons.send),
+                          ),
+                        ],
+                      ),
+                      if (_showAttachmentPanel &&
+                          MediaQuery.of(context).viewInsets.bottom == 0)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 8),
+                          child: _InlineAttachmentPanel(
+                            onCaptureImage: canSend
+                                ? () => unawaited(_captureAndSendImage(
+                                      senderUserId: currentUser!.id,
+                                      senderDeviceId: senderDeviceId!,
+                                      conversation: conversationValue,
+                                      isGroup: isGroup,
+                                      isTemporary: isTemporary,
+                                      recipientDevice: recipientDevice,
+                                      recipientUserId: recipientUserId,
+                                    ))
+                                : null,
+                            onCaptureVideo: canSend
+                                ? () => unawaited(_captureAndSendVideo(
+                                      senderUserId: currentUser!.id,
+                                      senderDeviceId: senderDeviceId!,
+                                      conversation: conversationValue,
+                                      isGroup: isGroup,
+                                      isTemporary: isTemporary,
+                                      recipientDevice: recipientDevice,
+                                      recipientUserId: recipientUserId,
+                                    ))
+                                : null,
+                            onPickImage: canSend
+                                ? () => unawaited(_pickAndSendImage(
+                                      senderUserId: currentUser!.id,
+                                      senderDeviceId: senderDeviceId!,
+                                      conversation: conversationValue,
+                                      isGroup: isGroup,
+                                      isTemporary: isTemporary,
+                                      recipientDevice: recipientDevice,
+                                      recipientUserId: recipientUserId,
+                                    ))
+                                : null,
+                            onPickVideo: canSend
+                                ? () => unawaited(_pickAndSendVideo(
+                                      senderUserId: currentUser!.id,
+                                      senderDeviceId: senderDeviceId!,
+                                      conversation: conversationValue,
+                                      isGroup: isGroup,
+                                      isTemporary: isTemporary,
+                                      recipientDevice: recipientDevice,
+                                      recipientUserId: recipientUserId,
+                                    ))
+                                : null,
+                            onPickFile: canSend
+                                ? () => unawaited(_pickAndSendFile(
+                                      senderUserId: currentUser!.id,
+                                      senderDeviceId: senderDeviceId!,
+                                      conversation: conversationValue,
+                                      isGroup: isGroup,
+                                      isTemporary: isTemporary,
+                                      recipientDevice: recipientDevice,
+                                      recipientUserId: recipientUserId,
+                                    ))
+                                : null,
+                            onSticker: canSend
+                                ? () => unawaited(_showStickerSheet(
+                                      senderUserId: currentUser!.id,
+                                      senderDeviceId: senderDeviceId!,
+                                      conversation: conversationValue,
+                                      isGroup: isGroup,
+                                      isTemporary: isTemporary,
+                                      recipientDevice: recipientDevice,
+                                      recipientUserId: recipientUserId,
+                                    ))
+                                : null,
                           ),
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      IconButton.filled(
-                        tooltip: '发送',
-                        onPressed: canSend
-                            ? () {
-                                if (isGroup && conversationValue != null) {
-                                  unawaited(_sendGroupEncrypted(
-                                    conversation: conversationValue,
-                                    senderUserId: currentUser!.id,
-                                    senderDeviceId: senderDeviceId!,
-                                  ));
-                                  return;
-                                }
-                                if (isTemporary) {
-                                  unawaited(_sendTemporaryPlaceholder(
-                                    senderDeviceId: senderDeviceId!,
-                                  ));
-                                  return;
-                                }
-                                unawaited(_sendEncrypted(
-                                  senderUserId: currentUser!.id,
-                                  recipientUserId: recipientUserId!,
-                                  recipientDevice: recipientDevice!,
-                                  senderDeviceId: senderDeviceId!,
-                                ));
-                              }
-                            : null,
-                        icon: _sending
-                            ? const SizedBox.square(
-                                dimension: 18,
-                                child:
-                                    CircularProgressIndicator(strokeWidth: 2),
-                              )
-                            : const Icon(Icons.send),
-                      ),
                     ],
                   ),
                 ),
@@ -3397,6 +3600,72 @@ class _PrivacyBlurOverlay extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _InlineAttachmentPanel extends StatelessWidget {
+  const _InlineAttachmentPanel({
+    required this.onCaptureImage,
+    required this.onCaptureVideo,
+    required this.onPickImage,
+    required this.onPickVideo,
+    required this.onPickFile,
+    required this.onSticker,
+  });
+
+  final VoidCallback? onCaptureImage;
+  final VoidCallback? onCaptureVideo;
+  final VoidCallback? onPickImage;
+  final VoidCallback? onPickVideo;
+  final VoidCallback? onPickFile;
+  final VoidCallback? onSticker;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 212,
+      child: GridView.count(
+        physics: const NeverScrollableScrollPhysics(),
+        crossAxisCount: 4,
+        childAspectRatio: 1.15,
+        children: [
+          _AttachmentAction(icon: Icons.camera_alt_outlined, label: '拍照', onTap: onCaptureImage),
+          _AttachmentAction(icon: Icons.videocam_outlined, label: '拍视频', onTap: onCaptureVideo),
+          _AttachmentAction(icon: Icons.photo_library_outlined, label: '相册', onTap: onPickImage),
+          _AttachmentAction(icon: Icons.video_library_outlined, label: '视频', onTap: onPickVideo),
+          _AttachmentAction(icon: Icons.attach_file, label: '文件', onTap: onPickFile),
+          _AttachmentAction(icon: Icons.emoji_emotions_outlined, label: '表情', onTap: onSticker),
+        ],
+      ),
+    );
+  }
+}
+
+class _AttachmentAction extends StatelessWidget {
+  const _AttachmentAction({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(10),
+      onTap: onTap,
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(icon),
+          const SizedBox(height: 6),
+          Text(label, style: Theme.of(context).textTheme.labelMedium),
+        ],
       ),
     );
   }

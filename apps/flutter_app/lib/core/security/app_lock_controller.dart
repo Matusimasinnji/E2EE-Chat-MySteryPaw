@@ -275,8 +275,12 @@ class AppLockController extends StateNotifier<AppLockState> {
   }
 
   Future<bool> unlockWithBiometrics() async {
-    if (!state.settings.biometricEnabled || !state.biometricsAvailable) {
+    if (!state.settings.biometricEnabled) {
       return false;
+    }
+    if (!state.biometricsAvailable) {
+      await refreshBiometrics();
+      if (!state.biometricsAvailable) return false;
     }
     final ok = await _ref
         .read(biometricAuthServiceProvider)

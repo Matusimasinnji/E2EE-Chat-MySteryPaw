@@ -25,6 +25,7 @@ class _AppLockPageState extends ConsumerState<AppLockPage> {
   final _pattern = <int>[];
   bool _biometricEnabled = false;
   bool _wipeEnabled = false;
+  bool _draftEnabled = false;
   bool _saving = false;
   String? _error;
 
@@ -72,13 +73,15 @@ class _AppLockPageState extends ConsumerState<AppLockPage> {
                     ? null
                     : (value) {
                         if (value) {
+                          setState(() => _draftEnabled = true);
                           _syncFromState(settings.copyWith(enabled: true));
                         } else {
                           unawaited(_disable());
                         }
                       },
               ),
-              SettingsRow(
+              if (settings.enabled || _draftEnabled)
+                SettingsRow(
                 title: '锁定倒计时',
                 subtitle: _timeoutText(
                   int.tryParse(_idleSecondsController.text) ??
@@ -87,7 +90,8 @@ class _AppLockPageState extends ConsumerState<AppLockPage> {
                 leading: const Icon(Icons.timer_outlined),
                 onTap: () => _chooseTimeout(context),
               ),
-              SettingsRow(
+              if (settings.enabled || _draftEnabled)
+                SettingsRow(
                 title: '解锁方式',
                 subtitle: _typeText(_type),
                 leading: const Icon(Icons.password_outlined),
@@ -95,7 +99,8 @@ class _AppLockPageState extends ConsumerState<AppLockPage> {
               ),
             ],
           ),
-          SettingsGroup(
+          if (settings.enabled || _draftEnabled)
+            SettingsGroup(
             title: '解锁凭据',
             children: [
               if (_type == AppLockCredentialType.customDigitPin)
@@ -162,7 +167,8 @@ class _AppLockPageState extends ConsumerState<AppLockPage> {
               ],
             ],
           ),
-          SettingsGroup(
+          if (settings.enabled || _draftEnabled)
+            SettingsGroup(
             title: '生物识别',
             children: [
               SwitchListTile(
@@ -190,7 +196,8 @@ class _AppLockPageState extends ConsumerState<AppLockPage> {
               ),
             ],
           ),
-          SettingsGroup(
+          if (settings.enabled || _draftEnabled)
+            SettingsGroup(
             title: '失败保护',
             destructive: _wipeEnabled,
             children: [
@@ -246,6 +253,7 @@ class _AppLockPageState extends ConsumerState<AppLockPage> {
       _failureThresholdController.text = settings.failureThreshold.toString();
       _biometricEnabled = settings.biometricEnabled;
       _wipeEnabled = settings.wipeOnFailuresEnabled;
+      _draftEnabled = settings.enabled;
       _error = null;
     });
   }
@@ -341,6 +349,9 @@ class _AppLockPageState extends ConsumerState<AppLockPage> {
     if (!confirmed) return;
     await ref.read(appLockControllerProvider.notifier).disable();
     _syncFromState(AppLockSettings.disabled);
+    if (mounted) {
+      setState(() => _draftEnabled = false);
+    }
   }
 
   Future<void> _chooseType(BuildContext context) async {

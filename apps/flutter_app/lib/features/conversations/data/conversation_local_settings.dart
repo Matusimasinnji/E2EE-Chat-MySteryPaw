@@ -28,6 +28,8 @@ class ConversationLocalSettings {
       'conversation.$userId.globalPrivacyBlur';
   String _autoDownloadBytesKey(String userId) =>
       'conversation.$userId.autoDownloadBytes';
+  String _syncCapturedMediaToGalleryKey(String userId) =>
+      'conversation.$userId.syncCapturedMediaToGallery';
   String _autoDownloadBytesPerConversationKey(String userId, String conversationId) =>
       'conversation.$userId.$conversationId.autoDownloadBytes';
   String _peerFingerprintKey(String userId, String conversationId) =>
@@ -167,6 +169,16 @@ class ConversationLocalSettings {
       key: _autoDownloadBytesKey(userId),
       value: bytes.clamp(0, 100 * 1024 * 1024).toString(),
     );
+  }
+
+  Future<bool> syncCapturedMediaToGallery(String userId) async {
+    return await _storage.read(key: _syncCapturedMediaToGalleryKey(userId)) ==
+        '1';
+  }
+
+  Future<void> setSyncCapturedMediaToGallery(String userId, bool enabled) {
+    final key = _syncCapturedMediaToGalleryKey(userId);
+    return enabled ? _storage.write(key: key, value: '1') : _storage.delete(key: key);
   }
 
   Future<void> setAutoDownloadBytesForConversation(

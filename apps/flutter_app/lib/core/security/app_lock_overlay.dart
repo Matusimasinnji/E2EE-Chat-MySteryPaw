@@ -18,6 +18,7 @@ class AppLockOverlay extends ConsumerStatefulWidget {
 class _AppLockOverlayState extends ConsumerState<AppLockOverlay> {
   final _secretController = TextEditingController();
   final _pattern = <int>[];
+  bool _biometricTriedOnce = false;
   String? _error;
 
   @override
@@ -34,7 +35,18 @@ class _AppLockOverlayState extends ConsumerState<AppLockOverlay> {
         !authenticated ||
         !lockState.settings.enabled ||
         !lockState.locked) {
+      _biometricTriedOnce = false;
       return widget.child;
+    }
+    if (!_biometricTriedOnce &&
+        lockState.settings.biometricEnabled &&
+        lockState.biometricsAvailable) {
+      _biometricTriedOnce = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          unawaited(_unlockWithBiometrics());
+        }
+      });
     }
 
     return Stack(
@@ -62,6 +74,9 @@ class _AppLockOverlayState extends ConsumerState<AppLockOverlay> {
                           _error = null;
                         });
                       },
+                      onAppendDigit: _appendDigit,
+                      onBackspaceDigit: _backspaceDigit,
+                      onClearDigit: _clearDigits,
                       onUnlock: _unlock,
                       onBiometricUnlock: _unlockWithBiometrics,
                     ),
@@ -113,6 +128,44 @@ class _AppLockOverlayState extends ConsumerState<AppLockOverlay> {
       _error = ok ? null : '生物识别未通过或设备不支持';
     });
   }
+
+  void _appendDigit(String digit) {
+    final settings = ref.read(appLockControllerProvider).settings;
+    final maxLen = switch (settings.credentialType) {
+      AppLockCredentialType.fourDigitPin => 4,
+      AppLockCredentialType.sixDigitPin => 6,
+      AppLockCredentialType.customDigitPin => settings.customPinLength,
+      _ => 32,
+    };
+    if (_secretController.text.length >= maxLen) return;
+    setState(() {
+      _secretController.text = '${_secretController.text}$digit';
+      _error = null;
+    });
+    if (_secretController.text.length == maxLen &&
+        (settings.credentialType == AppLockCredentialType.fourDigitPin ||
+            settings.credentialType == AppLockCredentialType.sixDigitPin ||
+            settings.credentialType == AppLockCredentialType.customDigitPin)) {
+      unawaited(_unlock());
+    }
+  }
+
+  void _backspaceDigit() {
+    if (_secretController.text.isEmpty) return;
+    setState(() {
+      _secretController.text =
+          _secretController.text.substring(0, _secretController.text.length - 1);
+      _error = null;
+    });
+  }
+
+  void _clearDigits() {
+    if (_secretController.text.isEmpty) return;
+    setState(() {
+      _secretController.clear();
+      _error = null;
+    });
+  }
 }
 
 class _UnlockPanel extends StatelessWidget {
@@ -122,6 +175,9 @@ class _UnlockPanel extends StatelessWidget {
     required this.error,
     required this.lockState,
     required this.onPatternChanged,
+    required this.onAppendDigit,
+    required this.onBackspaceDigit,
+    required this.onClearDigit,
     required this.onUnlock,
     required this.onBiometricUnlock,
   });
@@ -131,6 +187,9 @@ class _UnlockPanel extends StatelessWidget {
   final String? error;
   final AppLockState lockState;
   final ValueChanged<List<int>> onPatternChanged;
+  final ValueChanged<String> onAppendDigit;
+  final VoidCallback onBackspaceDigit;
+  final VoidCallback onClearDigit;
   final Future<void> Function() onUnlock;
   final Future<void> Function() onBiometricUnlock;
 
@@ -138,6 +197,15 @@ class _UnlockPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final settings = lockState.settings;
     final isPattern = settings.credentialType == AppLockCredentialType.pattern;
+    final isPin = settings.credentialType == AppLockCredentialType.fourDigitPin ||
+        settings.credentialType == AppLockCredentialType.sixDigitPin ||
+        settings.credentialType == AppLockCredentialType.customDigitPin;
+    final expectedPinLength = switch (settings.credentialType) {
+      AppLockCredentialType.fourDigitPin => 4,
+      AppLockCredentialType.sixDigitPin => 6,
+      AppLockCredentialType.customDigitPin => settings.customPinLength,
+      _ => 0,
+    };
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -169,7 +237,7 @@ class _UnlockPanel extends StatelessWidget {
             selected: pattern,
             onChanged: onPatternChanged,
           )
-        else
+        else if (!isPin)
           TextField(
             controller: controller,
             autofocus: true,
@@ -182,6 +250,18 @@ class _UnlockPanel extends StatelessWidget {
               prefixIcon: const Icon(Icons.password_outlined),
             ),
           ),
+        if (isPin) ...[
+          _PinDots(
+            expectedLength: expectedPinLength,
+            currentLength: controller.text.length,
+          ),
+          const SizedBox(height: 12),
+          _PinPad(
+            onDigit: onAppendDigit,
+            onBackspace: onBackspaceDigit,
+            onClear: onClearDigit,
+          ),
+        ],
         if (error != null) ...[
           const SizedBox(height: 12),
           Text(
@@ -273,6 +353,75 @@ class PatternPad extends StatelessWidget {
           );
         },
       ),
+    );
+  }
+}
+
+class _PinDots extends StatelessWidget {
+  const _PinDots({
+    required this.expectedLength,
+    required this.currentLength,
+  });
+
+  final int expectedLength;
+  final int currentLength;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: List.generate(
+        expectedLength,
+        (index) => Container(
+          width: 12,
+          height: 12,
+          margin: const EdgeInsets.symmetric(horizontal: 6),
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: index < currentLength
+                ? scheme.primary
+                : scheme.outlineVariant,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PinPad extends StatelessWidget {
+  const _PinPad({
+    required this.onDigit,
+    required this.onBackspace,
+    required this.onClear,
+  });
+
+  final ValueChanged<String> onDigit;
+  final VoidCallback onBackspace;
+  final VoidCallback onClear;
+
+  @override
+  Widget build(BuildContext context) {
+    return GridView.count(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      crossAxisCount: 3,
+      mainAxisSpacing: 10,
+      crossAxisSpacing: 10,
+      childAspectRatio: 1.6,
+      children: [
+        for (final d in ['1', '2', '3', '4', '5', '6', '7', '8', '9'])
+          FilledButton(
+            onPressed: () => onDigit(d),
+            child: Text(d),
+          ),
+        OutlinedButton(onPressed: onClear, child: const Text('清空')),
+        FilledButton(onPressed: () => onDigit('0'), child: const Text('0')),
+        IconButton.filledTonal(
+          onPressed: onBackspace,
+          icon: const Icon(Icons.backspace_outlined),
+        ),
+      ],
     );
   }
 }

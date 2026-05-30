@@ -920,6 +920,43 @@ class _SecuritySection extends ConsumerWidget {
                   leading: const Icon(Icons.visibility_off_outlined),
                   onTap: onChoosePlaintextMode,
                 ),
+                FutureBuilder<bool>(
+                  future: userId == null
+                      ? Future.value(false)
+                      : ref
+                          .watch(conversationLocalSettingsProvider)
+                          .syncCapturedMediaToGallery(userId),
+                  builder: (context, syncSnapshot) {
+                    final syncToGallery = syncSnapshot.data ?? false;
+                    return SwitchListTile(
+                      secondary: const Icon(Icons.photo_library_outlined),
+                      title: const Text('拍摄后同步到相册'),
+                      subtitle: const Text('仅对 App 内拍摄照片/视频生效'),
+                      value: syncToGallery,
+                      onChanged: userId == null
+                          ? null
+                          : (value) async {
+                              await ref
+                                  .read(conversationLocalSettingsProvider)
+                                  .setSyncCapturedMediaToGallery(
+                                    userId,
+                                    value,
+                                  );
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      value
+                                          ? '已开启拍摄后同步到相册'
+                                          : '已关闭拍摄后同步到相册',
+                                    ),
+                                  ),
+                                );
+                              }
+                            },
+                    );
+                  },
+                ),
                 SwitchListTile(
                   secondary: const Icon(Icons.visibility_off),
                   title: const Text('后台保护（全局）'),
