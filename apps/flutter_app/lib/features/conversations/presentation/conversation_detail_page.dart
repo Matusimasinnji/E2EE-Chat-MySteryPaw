@@ -1,4 +1,4 @@
-﻿import 'dart:async';
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:io';
@@ -25,6 +25,8 @@ import '../../../core/network/service_connectivity.dart';
 import '../../../core/sync/message_sync_controller.dart';
 import '../../../security/identity_key_manager.dart';
 import '../../../security/message_crypto.dart';
+import '../../../security/safety_code.dart';
+import '../../../security/safety_verification_store.dart';
 import '../../attachments/data/attachment_dtos.dart';
 import '../../attachments/data/attachment_repository.dart';
 import '../../attachments/presentation/attachment_message_bubble.dart';
@@ -1222,6 +1224,7 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
         );
   }
 
+  // ignore: unused_element
   Future<void> _showAttachmentSheet({
     required String senderUserId,
     required String senderDeviceId,
@@ -2306,7 +2309,8 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
           .read(conversationRepositoryProvider)
           .getConversationSettings(conversation.id);
       secureScreen = settingsPayload['screenshotProtectionEnabled'] == true;
-      screenshotDisablePending = settingsPayload['screenshotDisablePending'] == true;
+      screenshotDisablePending =
+          settingsPayload['screenshotDisablePending'] == true;
       screenshotDisableRequestedByUserId =
           settingsPayload['screenshotDisableRequestedByUserId']?.toString();
     }
@@ -2581,13 +2585,15 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
                                       ],
                                     ),
                                   );
-                                  await repository.setScreenshotProtectionEnabled(
+                                  await repository
+                                      .setScreenshotProtectionEnabled(
                                     conversation?.id ?? widget.conversationId,
                                     false,
                                     approveDisable: approve == true,
                                   );
                                 } else {
-                                  await repository.setScreenshotProtectionEnabled(
+                                  await repository
+                                      .setScreenshotProtectionEnabled(
                                     conversation?.id ?? widget.conversationId,
                                     value,
                                   );
@@ -2683,6 +2689,19 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
                     },
                   ),
                   if (!isGroup && peer != null)
+                    ListTile(
+                      leading: const Icon(Icons.verified_user_outlined),
+                      title: const Text('安全码'),
+                      subtitle: const Text('校验联系人身份密钥'),
+                      onTap: () {
+                        Navigator.of(context).pop();
+                        unawaited(_showSafetyCodePage(
+                          currentUserId: currentUserId,
+                          peer: peer!,
+                        ));
+                      },
+                    ),
+                  if (!isGroup && peer != null)
                     Builder(builder: (context) {
                       final peerMember = peer!;
                       return ListTile(
@@ -2759,67 +2778,68 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
                           Card(
                             elevation: 0,
                             child: ExpansionTile(
-                        leading: Icon(
-                          member.userId == currentUserId
-                              ? Icons.person_outline
-                              : Icons.person_pin_outlined,
-                        ),
-                        title: Text(member.displayName),
-                        subtitle: Text(
-                          _memberSubtitle(
-                            member,
-                            memberProfiles,
-                            currentUserId,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        children: [
-                          if (member.devices.isEmpty)
-                            const ListTile(title: Text('暂无可验证设备密钥')),
-                          for (final device in member.devices)
-                            ListTile(
-                              title: SelectableText('设备 ID：${device.deviceId}'),
-                              subtitle: SelectableText(
-                                '指纹：${device.publicFingerprint}',
+                              leading: Icon(
+                                member.userId == currentUserId
+                                    ? Icons.person_outline
+                                    : Icons.person_pin_outlined,
                               ),
-                            ),
-                          if (isGroup && conversation != null)
-                            OverflowBar(
-                              alignment: MainAxisAlignment.start,
+                              title: Text(member.displayName),
+                              subtitle: Text(
+                                _memberSubtitle(
+                                  member,
+                                  memberProfiles,
+                                  currentUserId,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
                               children: [
-                                if (member.userId != currentUserId &&
-                                    isOwner) ...[
-                                  TextButton.icon(
-                                    onPressed: () {
-                                      Navigator.of(context).pop();
-                                      unawaited(_leaveOrRemoveMember(
-                                        conversation: conversation,
-                                        currentUserId: currentUserId,
-                                        memberUserId: member.userId,
-                                      ));
-                                    },
-                                    icon: const Icon(
-                                        Icons.person_remove_outlined),
-                                    label: const Text('移除'),
+                                if (member.devices.isEmpty)
+                                  const ListTile(title: Text('暂无可验证设备密钥')),
+                                for (final device in member.devices)
+                                  ListTile(
+                                    title: SelectableText(
+                                        '设备 ID：${device.deviceId}'),
+                                    subtitle: SelectableText(
+                                      '指纹：${device.publicFingerprint}',
+                                    ),
                                   ),
-                                  TextButton.icon(
-                                    onPressed: () {
-                                      Navigator.of(context).pop();
-                                      unawaited(_transferOwner(
-                                        conversation: conversation,
-                                        currentUserId: currentUserId,
-                                        newOwnerUserId: member.userId,
-                                      ));
-                                    },
-                                    icon: const Icon(
-                                        Icons.workspace_premium_outlined),
-                                    label: const Text('转让群主'),
+                                if (isGroup && conversation != null)
+                                  OverflowBar(
+                                    alignment: MainAxisAlignment.start,
+                                    children: [
+                                      if (member.userId != currentUserId &&
+                                          isOwner) ...[
+                                        TextButton.icon(
+                                          onPressed: () {
+                                            Navigator.of(context).pop();
+                                            unawaited(_leaveOrRemoveMember(
+                                              conversation: conversation,
+                                              currentUserId: currentUserId,
+                                              memberUserId: member.userId,
+                                            ));
+                                          },
+                                          icon: const Icon(
+                                              Icons.person_remove_outlined),
+                                          label: const Text('移除'),
+                                        ),
+                                        TextButton.icon(
+                                          onPressed: () {
+                                            Navigator.of(context).pop();
+                                            unawaited(_transferOwner(
+                                              conversation: conversation,
+                                              currentUserId: currentUserId,
+                                              newOwnerUserId: member.userId,
+                                            ));
+                                          },
+                                          icon: const Icon(
+                                              Icons.workspace_premium_outlined),
+                                          label: const Text('转让群主'),
+                                        ),
+                                      ],
+                                    ],
                                   ),
-                                ],
                               ],
-                            ),
-                        ],
                             ),
                           ),
                       ],
@@ -2886,6 +2906,63 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
       profile.role ?? 'member',
       if (profile.tempAlias != null) '临时编号 ${profile.tempAlias}',
     ].join(' · ');
+  }
+
+  Future<void> _showSafetyCodePage({
+    required String currentUserId,
+    required ConversationMemberKeys peer,
+  }) async {
+    final myRecord = ref.read(identityKeyRecordProvider).valueOrNull;
+    final peerDevice = peer.devices.isEmpty ? null : peer.devices.first;
+    if (myRecord == null || peerDevice == null) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('缺少可校验的身份密钥')),
+      );
+      return;
+    }
+    final code = SafetyCode.generate(
+      myUserId: currentUserId,
+      peerUserId: peer.userId,
+      myIdentityPublicKey: myRecord.identityPublicKey,
+      peerIdentityPublicKey: peerDevice.identityPublicKey,
+    );
+    final store = SafetyVerificationStore();
+    final status = await store.isStillVerified(
+      myUserId: currentUserId,
+      peerUserId: peer.userId,
+      peerKeyId: peerDevice.keyId,
+      peerFingerprint: peerDevice.publicFingerprint,
+      safetyCodeHash: code.rawHashHex,
+    );
+    if (!mounted) return;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => _SafetyCodePage(
+          peerName: peer.displayName,
+          myFingerprint: myRecord.fingerprint,
+          peerFingerprint: peerDevice.publicFingerprint,
+          safetyCode: code,
+          status: status,
+          onMarkVerified: () async {
+            await store.write(
+              myUserId: currentUserId,
+              record: SafetyVerificationRecord(
+                peerUserId: peer.userId,
+                peerKeyId: peerDevice.keyId,
+                peerFingerprint: peerDevice.publicFingerprint,
+                safetyCodeHash: code.rawHashHex,
+                verifiedAt: DateTime.now(),
+              ),
+            );
+          },
+          onClear: () => store.delete(
+            myUserId: currentUserId,
+            peerUserId: peer.userId,
+          ),
+        ),
+      ),
+    );
   }
 
   String _eventLabel(String eventType) {
@@ -3061,33 +3138,34 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
             .read(conversationLocalSettingsProvider)
             .isPinned(currentUser.id, widget.conversationId);
     final canSend = canSendEncryptedMessage(
-      currentUserId: currentUser?.id,
-      localRecord: localRecord,
-      recipientDevice: isGroup
-          ? const DevicePublicKeys(
-              keyId: 'group',
-              deviceId: 'group',
-              identityPublicKey: 'group',
-              identityAlgorithm: 'Group',
-              encryptionPublicKey: 'group',
-              encryptionAlgorithm: 'Group',
-              publicFingerprint: 'GROUP',
-            )
-          : isTemporary
+          currentUserId: currentUser?.id,
+          localRecord: localRecord,
+          recipientDevice: isGroup
               ? const DevicePublicKeys(
-                  keyId: 'temporary',
-                  deviceId: 'temporary',
-                  identityPublicKey: 'temporary',
-                  identityAlgorithm: 'RoomCode',
-                  encryptionPublicKey: 'temporary',
-                  encryptionAlgorithm: 'RoomCode',
-                  publicFingerprint: 'TEMP',
+                  keyId: 'group',
+                  deviceId: 'group',
+                  identityPublicKey: 'group',
+                  identityAlgorithm: 'Group',
+                  encryptionPublicKey: 'group',
+                  encryptionAlgorithm: 'Group',
+                  publicFingerprint: 'GROUP',
                 )
-              : recipientDevice,
-      recipientUserId:
-          (isGroup || isTemporary) ? widget.conversationId : recipientUserId,
-      sending: _sending,
-    ) &&
+              : isTemporary
+                  ? const DevicePublicKeys(
+                      keyId: 'temporary',
+                      deviceId: 'temporary',
+                      identityPublicKey: 'temporary',
+                      identityAlgorithm: 'RoomCode',
+                      encryptionPublicKey: 'temporary',
+                      encryptionAlgorithm: 'RoomCode',
+                      publicFingerprint: 'TEMP',
+                    )
+                  : recipientDevice,
+          recipientUserId: (isGroup || isTemporary)
+              ? widget.conversationId
+              : recipientUserId,
+          sending: _sending,
+        ) &&
         !(isGroup && _isRetainedMember);
     final titleFuture = currentUser == null
         ? Future<String?>.value(null)
@@ -3416,9 +3494,8 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
                             tooltip: '附件',
                             onPressed:
                                 canSend ? _toggleInlineAttachmentPanel : null,
-                            icon: Icon(_showAttachmentPanel
-                                ? Icons.close
-                                : Icons.add),
+                            icon: Icon(
+                                _showAttachmentPanel ? Icons.close : Icons.add),
                           ),
                           const SizedBox(width: 8),
                           Expanded(
@@ -3631,15 +3708,164 @@ class _InlineAttachmentPanel extends StatelessWidget {
         crossAxisCount: 4,
         childAspectRatio: 1.15,
         children: [
-          _AttachmentAction(icon: Icons.camera_alt_outlined, label: '拍照', onTap: onCaptureImage),
-          _AttachmentAction(icon: Icons.videocam_outlined, label: '拍视频', onTap: onCaptureVideo),
-          _AttachmentAction(icon: Icons.photo_library_outlined, label: '相册', onTap: onPickImage),
-          _AttachmentAction(icon: Icons.video_library_outlined, label: '视频', onTap: onPickVideo),
-          _AttachmentAction(icon: Icons.attach_file, label: '文件', onTap: onPickFile),
-          _AttachmentAction(icon: Icons.emoji_emotions_outlined, label: '表情', onTap: onSticker),
+          _AttachmentAction(
+              icon: Icons.camera_alt_outlined,
+              label: '拍照',
+              onTap: onCaptureImage),
+          _AttachmentAction(
+              icon: Icons.videocam_outlined,
+              label: '拍视频',
+              onTap: onCaptureVideo),
+          _AttachmentAction(
+              icon: Icons.photo_library_outlined,
+              label: '相册',
+              onTap: onPickImage),
+          _AttachmentAction(
+              icon: Icons.video_library_outlined,
+              label: '视频',
+              onTap: onPickVideo),
+          _AttachmentAction(
+              icon: Icons.attach_file, label: '文件', onTap: onPickFile),
+          _AttachmentAction(
+              icon: Icons.emoji_emotions_outlined,
+              label: '表情',
+              onTap: onSticker),
         ],
       ),
     );
+  }
+}
+
+class _SafetyCodePage extends StatefulWidget {
+  const _SafetyCodePage({
+    required this.peerName,
+    required this.myFingerprint,
+    required this.peerFingerprint,
+    required this.safetyCode,
+    required this.status,
+    required this.onMarkVerified,
+    required this.onClear,
+  });
+
+  final String peerName;
+  final String myFingerprint;
+  final String peerFingerprint;
+  final SafetyCode safetyCode;
+  final SafetyVerificationStatus status;
+  final Future<void> Function() onMarkVerified;
+  final Future<void> Function() onClear;
+
+  @override
+  State<_SafetyCodePage> createState() => _SafetyCodePageState();
+}
+
+class _SafetyCodePageState extends State<_SafetyCodePage> {
+  late SafetyVerificationStatus _status = widget.status;
+  bool _busy = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Scaffold(
+      backgroundColor: isDark ? Colors.black : const Color(0xFFF2F2F7),
+      appBar: AppBar(title: const Text('安全码')),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Card(
+            elevation: 0,
+            child: ListTile(
+              leading: Icon(_statusIcon(_status)),
+              title: Text(_statusTitle(_status)),
+              subtitle: Text('联系人：${widget.peerName}'),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Card(
+            elevation: 0,
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: SelectableText(
+                widget.safetyCode.displayCode,
+                textAlign: TextAlign.center,
+                style: Theme.of(context)
+                    .textTheme
+                    .headlineSmall
+                    ?.copyWith(fontWeight: FontWeight.w700),
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Card(
+            elevation: 0,
+            child: Column(
+              children: [
+                ListTile(
+                  title: const Text('我的指纹'),
+                  subtitle: SelectableText(widget.myFingerprint),
+                ),
+                ListTile(
+                  title: const Text('对方指纹'),
+                  subtitle: SelectableText(widget.peerFingerprint),
+                ),
+                ListTile(
+                  title: const Text('短指纹'),
+                  subtitle: SelectableText(widget.safetyCode.shortFingerprint),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          FilledButton.icon(
+            onPressed: _busy
+                ? null
+                : () async {
+                    setState(() => _busy = true);
+                    await widget.onMarkVerified();
+                    if (!mounted) return;
+                    setState(() {
+                      _status = SafetyVerificationStatus.verified;
+                      _busy = false;
+                    });
+                  },
+            icon: const Icon(Icons.verified_outlined),
+            label: const Text('标记为已验证'),
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: _busy
+                ? null
+                : () async {
+                    setState(() => _busy = true);
+                    await widget.onClear();
+                    if (!mounted) return;
+                    setState(() {
+                      _status = SafetyVerificationStatus.missing;
+                      _busy = false;
+                    });
+                  },
+            icon: const Icon(Icons.delete_outline),
+            label: const Text('清除验证状态'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  IconData _statusIcon(SafetyVerificationStatus status) {
+    return switch (status) {
+      SafetyVerificationStatus.verified => Icons.verified_user_outlined,
+      SafetyVerificationStatus.changed => Icons.warning_amber_outlined,
+      SafetyVerificationStatus.missing => Icons.info_outline,
+    };
+  }
+
+  String _statusTitle(SafetyVerificationStatus status) {
+    return switch (status) {
+      SafetyVerificationStatus.verified => '已验证',
+      SafetyVerificationStatus.changed => '安全码已更改，需要重新验证',
+      SafetyVerificationStatus.missing => '未验证',
+    };
   }
 }
 

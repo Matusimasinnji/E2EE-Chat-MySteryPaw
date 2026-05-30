@@ -139,6 +139,115 @@ describe("device key routes", () => {
     });
   });
 
+  it("returns only public active device keys without sensitive fields", async () => {
+    const db = new TestD1Database();
+    const app = createApp();
+    const env = createTestEnv(db);
+
+    const register = await app.request(
+      "/auth/register",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(registerBody("alice@example.com", "Alice"))
+      },
+      env
+    );
+    const cookie = register.headers.get("Set-Cookie") ?? "";
+
+    const first = await app.request(
+      "/me/device-keys",
+      {
+        method: "POST",
+        headers: {
+          Cookie: cookie,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          ...publicKeysBody,
+          keySignature: "signature-v1-public-test"
+        })
+      },
+      env
+    );
+    const firstBody = (await first.json()) as { ok: true; data: { device: { id: string } } };
+    const secondBody = {
+      ...publicKeysBody,
+      keyId: "key_alice_v2",
+      deviceId: firstBody.data.device.id,
+      identityPublicKey: "ed25519:test-identity-public-key-v2",
+      encryptionPublicKey: "x25519:test-encryption-public-key-v2",
+      publicFingerprint: "EE:FF:00:11",
+      keySignature: "signature-v2-public-test",
+      createdAt: 1_700_000_100_000
+    };
+
+    const second = await app.request(
+      "/me/device-keys",
+      {
+        method: "POST",
+        headers: {
+          Cookie: cookie,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify(secondBody)
+      },
+      env
+    );
+    expect(second.status).toBe(201);
+
+    const response = await app.request(
+      `/users/${db.users[0]?.id}/device-keys/public`,
+      {
+        method: "GET",
+        headers: { Cookie: cookie }
+      },
+      env
+    );
+    const body = (await response.json()) as {
+      ok: true;
+      data: {
+        userId: string;
+        deviceKeys: Array<Record<string, unknown>>;
+      };
+    };
+
+    expect(response.status).toBe(200);
+    expect(body.data.userId).toBe(db.users[0]?.id);
+    expect(body.data.deviceKeys).toHaveLength(1);
+    expect(body.data.deviceKeys[0]).toMatchObject({
+      userId: db.users[0]?.id,
+      deviceId: firstBody.data.device.id,
+      keyId: secondBody.keyId,
+      identityPublicKey: secondBody.identityPublicKey,
+      identityAlgorithm: secondBody.identityAlgorithm,
+      encryptionPublicKey: secondBody.encryptionPublicKey,
+      encryptionAlgorithm: secondBody.encryptionAlgorithm,
+      publicFingerprint: secondBody.publicFingerprint,
+      keySignature: secondBody.keySignature,
+      createdAt: secondBody.createdAt
+    });
+
+    const publicKey = body.data.deviceKeys[0];
+    for (const field of [
+      "privateKey",
+      "private_key",
+      "secretKey",
+      "secret_key",
+      "session",
+      "sessionId",
+      "session_id",
+      "email",
+      "password",
+      "passwordHash",
+      "password_hash",
+      "token"
+    ]) {
+      expect(publicKey).not.toHaveProperty(field);
+      expect(JSON.stringify(body)).not.toContain(field);
+    }
+  });
+
   it("refreshes signature metadata when the same device key is uploaded again", async () => {
     const db = new TestD1Database();
     const app = createApp();

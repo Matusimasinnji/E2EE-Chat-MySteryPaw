@@ -336,6 +336,23 @@ class ConversationRepository {
     }
     return verified;
   }
+
+  Future<List<DevicePublicKeys>> listPublicDeviceKeysForUser(
+      String userId) async {
+    final response =
+        await _apiClient.getJson('/users/$userId/device-keys/public');
+    if (!response.ok) {
+      throw response.error?.toAppError() ??
+          const AppError('Unable to load public device keys.');
+    }
+    final keys = response.data?['deviceKeys'];
+    if (keys is! List) return const [];
+    return keys
+        .whereType<Map<String, dynamic>>()
+        .map(DevicePublicKeys.fromJson)
+        .toList(growable: false);
+  }
+
   Future<List<ConversationMemberKeys>> listConversationMembers(
       String conversationId) async {
     final response =

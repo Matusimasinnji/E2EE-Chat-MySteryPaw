@@ -8,6 +8,7 @@ import {
 import type { AppEnv } from "../env";
 import {
   insertDevice,
+  listActiveDeviceKeysForUsers,
   listDevicesByUserId,
   searchUsersByEmail,
   selectUserByContactCode,
@@ -139,6 +140,30 @@ publicDeviceRoutes.get("/:userId/devices/public", async (c) => {
       platform: device.platform,
       publicIdentityKey: device.public_identity_key,
       createdAt: device.created_at
+    }))
+  });
+});
+
+publicDeviceRoutes.get("/:userId/device-keys/public", async (c) => {
+  const parsed = userIdParamSchema.safeParse(c.req.param());
+  if (!parsed.success) {
+    return fail(c, 422, "VALIDATION_ERROR", "Invalid user id.");
+  }
+
+  const result = await listActiveDeviceKeysForUsers(c.env.DB, [parsed.data.userId]);
+  return ok(c, {
+    userId: parsed.data.userId,
+    deviceKeys: result.results.map((key) => ({
+      userId: key.user_id,
+      deviceId: key.device_id,
+      keyId: key.key_id,
+      identityPublicKey: key.identity_public_key,
+      identityAlgorithm: key.identity_algorithm,
+      encryptionPublicKey: key.encryption_public_key,
+      encryptionAlgorithm: key.encryption_algorithm,
+      publicFingerprint: key.public_fingerprint,
+      keySignature: key.key_signature ?? null,
+      createdAt: key.created_at
     }))
   });
 });

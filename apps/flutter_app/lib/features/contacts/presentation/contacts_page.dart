@@ -11,6 +11,8 @@ import '../../../app/app_bottom_nav.dart';
 import '../../../core/auth/session_controller.dart';
 import '../../../core/errors/app_error.dart';
 import '../../../security/message_crypto.dart';
+import '../../../security/safety_code.dart';
+import '../../../security/safety_verification_store.dart';
 import '../../conversations/data/conversation_dtos.dart';
 import '../../conversations/data/conversation_local_settings.dart';
 import '../../conversations/data/conversation_repository.dart';
@@ -327,6 +329,11 @@ class ContactsPage extends ConsumerWidget {
               onTap: () => Navigator.of(context).pop('chat'),
             ),
             ListTile(
+              leading: const Icon(Icons.verified_user_outlined),
+              title: const Text('安全码'),
+              onTap: () => Navigator.of(context).pop('safety_code'),
+            ),
+            ListTile(
               leading: Icon(
                 contact.blocked
                     ? Icons.remove_circle_outline
@@ -350,12 +357,100 @@ class ContactsPage extends ConsumerWidget {
       case 'chat':
         await _startChat(context, ref, contact);
         break;
+      case 'safety_code':
+        await _showContactSafetyCode(context, ref, contact);
+        break;
       case 'block':
         await _toggleBlock(context, ref, contact, !contact.blocked);
         break;
       case 'delete':
         await _removeContact(context, ref, contact);
         break;
+    }
+  }
+
+  Future<void> _showContactSafetyCode(
+    BuildContext context,
+    WidgetRef ref,
+    ContactEntry contact,
+  ) async {
+    final currentUserId = ref.read(sessionControllerProvider).user?.id;
+    if (currentUserId == null) return;
+
+    try {
+      final myRecord = await ref.read(identityKeyRecordProvider.future);
+      final peerDevices = await ref
+          .read(conversationRepositoryProvider)
+          .listPublicDeviceKeysForUser(contact.id);
+      DevicePublicKeys? peerDevice;
+      for (final device in peerDevices) {
+        if (device.isActive && device.identityPublicKey.trim().isNotEmpty) {
+          peerDevice = device;
+          break;
+        }
+      }
+
+      if (myRecord == null || peerDevice == null) {
+        if (!context.mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('缺少可校验的身份密钥')),
+        );
+        return;
+      }
+      final verifiedPeerDevice = peerDevice;
+
+      final safetyCode = SafetyCode.generate(
+        myUserId: currentUserId,
+        peerUserId: contact.id,
+        myIdentityPublicKey: myRecord.identityPublicKey,
+        peerIdentityPublicKey: verifiedPeerDevice.identityPublicKey,
+      );
+      final store = SafetyVerificationStore();
+      final status = await store.isStillVerified(
+        myUserId: currentUserId,
+        peerUserId: contact.id,
+        peerKeyId: verifiedPeerDevice.keyId,
+        peerFingerprint: verifiedPeerDevice.publicFingerprint,
+        safetyCodeHash: safetyCode.rawHashHex,
+      );
+
+      if (!context.mounted) return;
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => _ContactSafetyCodePage(
+            peerName: contact.title,
+            myFingerprint: myRecord.fingerprint,
+            peerFingerprint: verifiedPeerDevice.publicFingerprint,
+            safetyCode: safetyCode,
+            status: status,
+            onMarkVerified: () async {
+              await store.write(
+                myUserId: currentUserId,
+                record: SafetyVerificationRecord(
+                  peerUserId: contact.id,
+                  peerKeyId: verifiedPeerDevice.keyId,
+                  peerFingerprint: verifiedPeerDevice.publicFingerprint,
+                  safetyCodeHash: safetyCode.rawHashHex,
+                  verifiedAt: DateTime.now(),
+                ),
+              );
+            },
+            onClear: () => store.delete(
+              myUserId: currentUserId,
+              peerUserId: contact.id,
+            ),
+          ),
+        ),
+      );
+    } on AppError catch (error) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(error.message)));
+    } catch (error) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('无法加载安全码：$error')),
+      );
     }
   }
 
@@ -595,6 +690,139 @@ class ContactsPage extends ConsumerWidget {
       ),
       bottomNavigationBar: const AppBottomNav(currentIndex: 1),
     );
+  }
+}
+
+class _ContactSafetyCodePage extends StatefulWidget {
+  const _ContactSafetyCodePage({
+    required this.peerName,
+    required this.myFingerprint,
+    required this.peerFingerprint,
+    required this.safetyCode,
+    required this.status,
+    required this.onMarkVerified,
+    required this.onClear,
+  });
+
+  final String peerName;
+  final String myFingerprint;
+  final String peerFingerprint;
+  final SafetyCode safetyCode;
+  final SafetyVerificationStatus status;
+  final Future<void> Function() onMarkVerified;
+  final Future<void> Function() onClear;
+
+  @override
+  State<_ContactSafetyCodePage> createState() => _ContactSafetyCodePageState();
+}
+
+class _ContactSafetyCodePageState extends State<_ContactSafetyCodePage> {
+  late SafetyVerificationStatus _status = widget.status;
+  bool _busy = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Scaffold(
+      backgroundColor: isDark ? Colors.black : const Color(0xFFF2F2F7),
+      appBar: AppBar(title: const Text('安全码')),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Card(
+            elevation: 0,
+            child: ListTile(
+              leading: Icon(_statusIcon(_status)),
+              title: Text(_statusTitle(_status)),
+              subtitle: Text('联系人：${widget.peerName}'),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Card(
+            elevation: 0,
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: SelectableText(
+                widget.safetyCode.displayCode,
+                textAlign: TextAlign.center,
+                style: Theme.of(context)
+                    .textTheme
+                    .headlineSmall
+                    ?.copyWith(fontWeight: FontWeight.w700),
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Card(
+            elevation: 0,
+            child: Column(
+              children: [
+                ListTile(
+                  title: const Text('我的指纹'),
+                  subtitle: SelectableText(widget.myFingerprint),
+                ),
+                ListTile(
+                  title: const Text('对方指纹'),
+                  subtitle: SelectableText(widget.peerFingerprint),
+                ),
+                ListTile(
+                  title: const Text('短指纹'),
+                  subtitle: SelectableText(widget.safetyCode.shortFingerprint),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          FilledButton.icon(
+            onPressed: _busy
+                ? null
+                : () async {
+                    setState(() => _busy = true);
+                    await widget.onMarkVerified();
+                    if (!mounted) return;
+                    setState(() {
+                      _status = SafetyVerificationStatus.verified;
+                      _busy = false;
+                    });
+                  },
+            icon: const Icon(Icons.verified_outlined),
+            label: const Text('标记为已验证'),
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: _busy
+                ? null
+                : () async {
+                    setState(() => _busy = true);
+                    await widget.onClear();
+                    if (!mounted) return;
+                    setState(() {
+                      _status = SafetyVerificationStatus.missing;
+                      _busy = false;
+                    });
+                  },
+            icon: const Icon(Icons.delete_outline),
+            label: const Text('清除验证状态'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  IconData _statusIcon(SafetyVerificationStatus status) {
+    return switch (status) {
+      SafetyVerificationStatus.verified => Icons.verified_user_outlined,
+      SafetyVerificationStatus.changed => Icons.warning_amber_outlined,
+      SafetyVerificationStatus.missing => Icons.info_outline,
+    };
+  }
+
+  String _statusTitle(SafetyVerificationStatus status) {
+    return switch (status) {
+      SafetyVerificationStatus.verified => '已验证',
+      SafetyVerificationStatus.changed => '安全码已更改，需要重新验证',
+      SafetyVerificationStatus.missing => '未验证',
+    };
   }
 }
 
