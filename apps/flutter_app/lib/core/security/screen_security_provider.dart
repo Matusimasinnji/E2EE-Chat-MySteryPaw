@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import '../../features/conversations/data/models/conversation_models.dart';
 import '../network/dio_factory.dart';
 
 const _screenProtectionKey = 'screen_protection_enabled';
