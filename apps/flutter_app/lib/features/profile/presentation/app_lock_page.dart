@@ -1,4 +1,4 @@
-import 'dart:async';
+﻿import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -23,9 +23,10 @@ class _AppLockPageState extends ConsumerState<AppLockPage> {
   final _idleSecondsController = TextEditingController(text: '60');
   final _failureThresholdController = TextEditingController(text: '10');
   final _pattern = <int>[];
+
+  bool _draftEnabled = false;
   bool _biometricEnabled = false;
   bool _wipeEnabled = false;
-  bool _draftEnabled = false;
   bool _saving = false;
   String? _error;
 
@@ -33,9 +34,9 @@ class _AppLockPageState extends ConsumerState<AppLockPage> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      unawaited(
-          ref.read(appLockControllerProvider.notifier).refreshBiometrics());
-      _syncFromState(ref.read(appLockControllerProvider).settings);
+      unawaited(ref.read(appLockControllerProvider.notifier).refreshBiometrics());
+      final settings = ref.read(appLockControllerProvider).settings;
+      _syncFromState(settings);
     });
   }
 
@@ -54,6 +55,7 @@ class _AppLockPageState extends ConsumerState<AppLockPage> {
     final state = ref.watch(appLockControllerProvider);
     final settings = state.settings;
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final showDetails = settings.enabled || _draftEnabled;
 
     return Scaffold(
       backgroundColor: isDark ? Colors.black : const Color(0xFFF2F2F7),
@@ -68,161 +70,184 @@ class _AppLockPageState extends ConsumerState<AppLockPage> {
                 secondary: const Icon(Icons.lock_outline),
                 title: const Text('应用锁'),
                 subtitle: Text(settings.enabled ? '已开启' : '未开启'),
-                value: settings.enabled,
+                value: showDetails,
                 onChanged: _saving
                     ? null
                     : (value) {
                         if (value) {
-                          setState(() => _draftEnabled = true);
-                          _syncFromState(settings.copyWith(enabled: true));
+                          setState(() {
+                            _draftEnabled = true;
+                            _error = null;
+                          });
                         } else {
-                          unawaited(_disable());
+                          if (settings.enabled) {
+                            unawaited(_disable());
+                          } else {
+                            setState(() {
+                              _draftEnabled = false;
+                              _error = null;
+                              _secretController.clear();
+                              _confirmController.clear();
+                              _pattern.clear();
+                            });
+                          }
                         }
                       },
               ),
-              if (settings.enabled || _draftEnabled)
-                SettingsRow(
-                title: '锁定倒计时',
-                subtitle: _timeoutText(
-                  int.tryParse(_idleSecondsController.text) ??
-                      settings.idleTimeoutSeconds,
-                ),
-                leading: const Icon(Icons.timer_outlined),
-                onTap: () => _chooseTimeout(context),
-              ),
-              if (settings.enabled || _draftEnabled)
-                SettingsRow(
-                title: '解锁方式',
-                subtitle: _typeText(_type),
-                leading: const Icon(Icons.password_outlined),
-                onTap: () => _chooseType(context),
-              ),
             ],
           ),
-          if (settings.enabled || _draftEnabled)
+          if (showDetails) ...[
             SettingsGroup(
-            title: '解锁凭据',
-            children: [
-              if (_type == AppLockCredentialType.customDigitPin)
+              title: '',
+              children: [
+                SettingsRow(
+                  title: '锁定倒计时',
+                  subtitle: _timeoutText(
+                    int.tryParse(_idleSecondsController.text) ??
+                        settings.idleTimeoutSeconds,
+                  ),
+                  leading: const Icon(Icons.timer_outlined),
+                  onTap: () => _chooseTimeout(context),
+                ),
+                SettingsRow(
+                  title: '解锁方式',
+                  subtitle: _typeText(_type),
+                  leading: const Icon(Icons.password_outlined),
+                  onTap: () => _chooseType(context),
+                ),
+              ],
+            ),
+            SettingsGroup(
+              title: '解锁凭据',
+              children: [
+                if (_type == AppLockCredentialType.customDigitPin)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                    child: TextField(
+                      controller: _customLengthController,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                      decoration: const InputDecoration(
+                        labelText: '自定义 PIN 位数',
+                        prefixIcon: Icon(Icons.pin_outlined),
+                      ),
+                    ),
+                  ),
+                if (_type == AppLockCredentialType.pattern)
+                  Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: PatternPad(
+                      selected: _pattern,
+                      onChanged: (next) => setState(() {
+                        _pattern
+                          ..clear()
+                          ..addAll(next);
+                        _error = null;
+                      }),
+                    ),
+                  )
+                else ...[
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                    child: TextField(
+                      controller: _secretController,
+                      obscureText: true,
+                      keyboardType: _type == AppLockCredentialType.password
+                          ? TextInputType.visiblePassword
+                          : TextInputType.number,
+                      inputFormatters: _type == AppLockCredentialType.password
+                          ? const []
+                          : [FilteringTextInputFormatter.digitsOnly],
+                      decoration: InputDecoration(
+                        labelText: _credentialLabel(_type),
+                        prefixIcon: const Icon(Icons.key_outlined),
+                      ),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                    child: TextField(
+                      controller: _confirmController,
+                      obscureText: true,
+                      keyboardType: _type == AppLockCredentialType.password
+                          ? TextInputType.visiblePassword
+                          : TextInputType.number,
+                      inputFormatters: _type == AppLockCredentialType.password
+                          ? const []
+                          : [FilteringTextInputFormatter.digitsOnly],
+                      decoration: const InputDecoration(
+                        labelText: '确认解锁凭据',
+                        prefixIcon: Icon(Icons.verified_user_outlined),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+            SettingsGroup(
+              title: '生物识别',
+              children: [
+                SwitchListTile(
+                  secondary: const Icon(Icons.fingerprint),
+                  title: const Text('允许面容 / 指纹解锁'),
+                  subtitle: Text(
+                    state.biometricsAvailable
+                        ? '可用：${state.availableBiometrics.join('、')}'
+                        : '当前设备未报告可用的生物识别能力',
+                  ),
+                  value: _biometricEnabled && state.biometricsAvailable,
+                  onChanged: state.biometricsAvailable
+                      ? (value) => setState(() => _biometricEnabled = value)
+                      : null,
+                ),
+                SettingsRow(
+                  title: '重新检测生物识别',
+                  subtitle: '设备支持时才可开启',
+                  leading: const Icon(Icons.sensors_outlined),
+                  onTap: () =>
+                      unawaited(ref.read(appLockControllerProvider.notifier).refreshBiometrics()),
+                ),
+              ],
+            ),
+            SettingsGroup(
+              title: '失败保护',
+              destructive: _wipeEnabled,
+              children: [
+                SwitchListTile(
+                  secondary: const Icon(Icons.delete_forever_outlined),
+                  title: const Text('密码错误后销毁本机数据'),
+                  subtitle: const Text('仅密码 / PIN / 图案错误计数，生物识别失败不计入'),
+                  value: _wipeEnabled,
+                  onChanged: (value) => setState(() => _wipeEnabled = value),
+                ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
                   child: TextField(
-                    controller: _customLengthController,
+                    controller: _failureThresholdController,
+                    enabled: _wipeEnabled,
                     keyboardType: TextInputType.number,
                     inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                     decoration: const InputDecoration(
-                      labelText: '自定义 PIN 位数',
-                      prefixIcon: Icon(Icons.pin_outlined),
-                    ),
-                  ),
-                ),
-              if (_type == AppLockCredentialType.pattern)
-                Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: PatternPad(
-                    selected: _pattern,
-                    onChanged: (next) => setState(() {
-                      _pattern
-                        ..clear()
-                        ..addAll(next);
-                      _error = null;
-                    }),
-                  ),
-                )
-              else ...[
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-                  child: TextField(
-                    controller: _secretController,
-                    obscureText: true,
-                    keyboardType: _type == AppLockCredentialType.password
-                        ? TextInputType.visiblePassword
-                        : TextInputType.number,
-                    inputFormatters: _type == AppLockCredentialType.password
-                        ? const []
-                        : [FilteringTextInputFormatter.digitsOnly],
-                    decoration: InputDecoration(
-                      labelText: _credentialLabel(_type),
-                      prefixIcon: const Icon(Icons.key_outlined),
-                    ),
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                  child: TextField(
-                    controller: _confirmController,
-                    obscureText: true,
-                    keyboardType: _type == AppLockCredentialType.password
-                        ? TextInputType.visiblePassword
-                        : TextInputType.number,
-                    inputFormatters: _type == AppLockCredentialType.password
-                        ? const []
-                        : [FilteringTextInputFormatter.digitsOnly],
-                    decoration: const InputDecoration(
-                      labelText: '确认解锁凭据',
-                      prefixIcon: Icon(Icons.verified_user_outlined),
+                      labelText: '错误阈值',
+                      prefixIcon: Icon(Icons.format_list_numbered),
                     ),
                   ),
                 ),
               ],
-            ],
-          ),
-          if (settings.enabled || _draftEnabled)
+            ),
             SettingsGroup(
-            title: '生物识别',
-            children: [
-              SwitchListTile(
-                secondary: const Icon(Icons.fingerprint),
-                title: const Text('允许面容 / 指纹解锁'),
-                subtitle: Text(
-                  state.biometricsAvailable
-                      ? '可用：${state.availableBiometrics.join('、')}'
-                      : '当前设备未报告可用的生物识别能力',
+              title: '',
+              children: [
+                SettingsRow(
+                  title: settings.enabled ? '保存设置' : '完成设置并启用',
+                  leading: Icon(settings.enabled
+                      ? Icons.save_outlined
+                      : Icons.check_circle_outline),
+                  onTap: _saving ? null : _save,
                 ),
-                value: _biometricEnabled && state.biometricsAvailable,
-                onChanged: state.biometricsAvailable
-                    ? (value) => setState(() => _biometricEnabled = value)
-                    : null,
-              ),
-              SettingsRow(
-                title: '重新检测生物识别',
-                subtitle: '设备支持时才可开启',
-                leading: const Icon(Icons.sensors_outlined),
-                onTap: () => unawaited(
-                  ref
-                      .read(appLockControllerProvider.notifier)
-                      .refreshBiometrics(),
-                ),
-              ),
-            ],
-          ),
-          if (settings.enabled || _draftEnabled)
-            SettingsGroup(
-            title: '失败保护',
-            destructive: _wipeEnabled,
-            children: [
-              SwitchListTile(
-                secondary: const Icon(Icons.delete_forever_outlined),
-                title: const Text('密码错误后销毁本机数据'),
-                subtitle: const Text('仅密码 / PIN / 图案错误计数，生物识别失败不计入'),
-                value: _wipeEnabled,
-                onChanged: (value) => setState(() => _wipeEnabled = value),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-                child: TextField(
-                  controller: _failureThresholdController,
-                  enabled: _wipeEnabled,
-                  keyboardType: TextInputType.number,
-                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                  decoration: const InputDecoration(
-                    labelText: '错误阈值',
-                    prefixIcon: Icon(Icons.format_list_numbered),
-                  ),
-                ),
-              ),
-            ],
-          ),
+              ],
+            ),
+          ],
           if (_error != null) ...[
             Text(
               _error!,
@@ -230,16 +255,6 @@ class _AppLockPageState extends ConsumerState<AppLockPage> {
             ),
             const SizedBox(height: 12),
           ],
-          FilledButton.icon(
-            onPressed: _saving ? null : _save,
-            icon: _saving
-                ? const SizedBox.square(
-                    dimension: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.save_outlined),
-            label: Text(settings.enabled ? '保存 / 重设应用锁' : '开启应用锁'),
-          ),
         ],
       ),
     );
@@ -265,28 +280,25 @@ class _AppLockPageState extends ConsumerState<AppLockPage> {
         : _secretController.text;
     final hasNewSecret = _type == AppLockCredentialType.pattern
         ? _pattern.isNotEmpty
-        : _secretController.text.isNotEmpty ||
-            _confirmController.text.isNotEmpty;
+        : _secretController.text.isNotEmpty || _confirmController.text.isNotEmpty;
+
     if (current.enabled && !hasNewSecret) {
       if (_type != current.credentialType) {
-        setState(() => _error = '更改解锁方式时需要重新设置解锁凭据');
+        setState(() => _error = '修改解锁方式时需要重新设置解锁凭据');
         return;
       }
       await ref.read(appLockControllerProvider.notifier).updateSettings(
             current.copyWith(
               customPinLength: int.tryParse(_customLengthController.text) ?? 4,
-              idleTimeoutSeconds:
-                  int.tryParse(_idleSecondsController.text) ?? 60,
+              idleTimeoutSeconds: int.tryParse(_idleSecondsController.text) ?? 60,
               biometricEnabled: _biometricEnabled,
               wipeOnFailuresEnabled: _wipeEnabled,
-              failureThreshold:
-                  int.tryParse(_failureThresholdController.text) ?? 10,
+              failureThreshold: int.tryParse(_failureThresholdController.text) ?? 10,
             ),
           );
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('应用锁设置已保存')),
-        );
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('应用锁设置已保存')));
       }
       return;
     }
@@ -309,16 +321,15 @@ class _AppLockPageState extends ConsumerState<AppLockPage> {
             idleTimeoutSeconds: int.tryParse(_idleSecondsController.text) ?? 60,
             biometricEnabled: _biometricEnabled,
             wipeOnFailuresEnabled: _wipeEnabled,
-            failureThreshold:
-                int.tryParse(_failureThresholdController.text) ?? 10,
+            failureThreshold: int.tryParse(_failureThresholdController.text) ?? 10,
           );
       _secretController.clear();
       _confirmController.clear();
       _pattern.clear();
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('应用锁已保存')),
-        );
+        setState(() => _draftEnabled = true);
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('应用锁已启用')));
       }
     } on StateError catch (error) {
       setState(() => _error = error.message);
@@ -349,9 +360,6 @@ class _AppLockPageState extends ConsumerState<AppLockPage> {
     if (!confirmed) return;
     await ref.read(appLockControllerProvider.notifier).disable();
     _syncFromState(AppLockSettings.disabled);
-    if (mounted) {
-      setState(() => _draftEnabled = false);
-    }
   }
 
   Future<void> _chooseType(BuildContext context) async {

@@ -1,15 +1,17 @@
-import 'package:flutter/services.dart';
+﻿import 'package:flutter/services.dart';
+import 'package:local_auth/local_auth.dart';
 
 class BiometricAuthService {
   const BiometricAuthService();
 
-  static const MethodChannel _channel = MethodChannel('e2ee/biometric_auth');
-
   Future<List<String>> availableBiometrics() async {
     try {
-      final result =
-          await _channel.invokeListMethod<String>('availableBiometrics');
-      return result ?? const [];
+      final auth = LocalAuthentication();
+      final canCheck = await auth.canCheckBiometrics;
+      final isSupported = await auth.isDeviceSupported();
+      if (!canCheck && !isSupported) return const [];
+      final types = await auth.getAvailableBiometrics();
+      return types.map(_typeLabel).toSet().toList(growable: false);
     } on MissingPluginException {
       return const [];
     } catch (_) {
@@ -19,15 +21,29 @@ class BiometricAuthService {
 
   Future<bool> authenticate({required String reason}) async {
     try {
-      return await _channel.invokeMethod<bool>(
-            'authenticate',
-            {'reason': reason},
-          ) ??
-          false;
+      final auth = LocalAuthentication();
+      return await auth.authenticate(
+        localizedReason: reason,
+        options: const AuthenticationOptions(
+          biometricOnly: true,
+          stickyAuth: true,
+          useErrorDialogs: true,
+          sensitiveTransaction: true,
+        ),
+      );
     } on MissingPluginException {
       return false;
     } catch (_) {
       return false;
     }
+  }
+
+  String _typeLabel(BiometricType type) {
+    return switch (type) {
+      BiometricType.face => '面容',
+      BiometricType.fingerprint => '指纹',
+      BiometricType.iris => '虹膜',
+      _ => '系统生物识别',
+    };
   }
 }

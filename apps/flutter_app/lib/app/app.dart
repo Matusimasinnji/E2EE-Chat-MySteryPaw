@@ -1,4 +1,4 @@
-import 'dart:async';
+﻿import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -196,7 +196,7 @@ class _E2EEChatAppState extends ConsumerState<E2EEChatApp>
     final router = ref.watch(routerProvider);
     final themeMode = ref.watch(themeModeProvider);
 
-    final app = Listener(
+    return Listener(
       behavior: HitTestBehavior.translucent,
       onPointerDown: (_) => _recordInteraction(),
       onPointerSignal: (_) => _recordInteraction(),
@@ -207,29 +207,33 @@ class _E2EEChatAppState extends ConsumerState<E2EEChatApp>
         darkTheme: buildAppTheme(brightness: Brightness.dark),
         themeMode: themeMode,
         routerConfig: router,
+        builder: (context, child) {
+          final content = child ?? const SizedBox.shrink();
+          final protectedContent = !_appBlurVisible
+              ? content
+              : Stack(
+                  children: [
+                    content,
+                    const Positioned.fill(
+                      child: ColoredBox(
+                        color: Color(0xCC111111),
+                        child: Center(
+                          child: Text(
+                            '隐私保护已开启',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 18,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                );
+          return AppLockOverlay(child: protectedContent);
+        },
       ),
     );
-    final protectedApp = !_appBlurVisible
-        ? app
-        : Stack(
-            children: [
-              app,
-              const Positioned.fill(
-                child: ColoredBox(
-                  color: Color(0xCC111111),
-                  child: Center(
-                    child: Text(
-                      '隐私保护已开启',
-                      style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 18,
-                          fontWeight: FontWeight.w600),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          );
-    return AppLockOverlay(child: protectedApp);
   }
 }

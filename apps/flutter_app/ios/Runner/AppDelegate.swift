@@ -81,7 +81,6 @@ import LocalAuthentication
   }
 
   @objc private func handleDidBecomeActive() {
-    guard !secureScreenEnabled else { return }
     setPrivacyShield(enabled: false)
   }
 
