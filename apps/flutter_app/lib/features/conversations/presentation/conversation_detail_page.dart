@@ -495,17 +495,20 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
     }
   }
 
-  void _scrollToLatest() {
-    if (!_scrollController.hasClients) return;
+  void _scrollToLatest({bool animated = true}) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_scrollController.hasClients) return;
       final maxExtent = _scrollController.position.maxScrollExtent;
       if (maxExtent > 0) {
-        _scrollController.animateTo(
-          maxExtent,
-          duration: const Duration(milliseconds: 180),
-          curve: Curves.easeOut,
-        );
+        if (animated) {
+          _scrollController.animateTo(
+            maxExtent,
+            duration: const Duration(milliseconds: 180),
+            curve: Curves.easeOut,
+          );
+        } else {
+          _scrollController.jumpTo(maxExtent);
+        }
       }
     });
   }
@@ -1095,6 +1098,16 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
                 width: width,
                 height: height,
               );
+      final alwaysDecrypt = await ref
+          .read(conversationLocalSettingsProvider)
+          .alwaysDecryptOnOpen(senderUserId, widget.conversationId);
+      if (!alwaysDecrypt) {
+        try {
+          await ref
+              .read(conversationCacheRepositoryProvider)
+              .writeAttachmentBytes(senderUserId, payload.attachmentId, bytes);
+        } catch (_) {}
+      }
       await _sendPlaintextPayload(
         plaintext: payload.encodeForMessage(),
         senderUserId: senderUserId,
@@ -3090,7 +3103,7 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
                       if (!_hasInitialScrolledToLatest &&
                           displayItems.isNotEmpty) {
                         _hasInitialScrolledToLatest = true;
-                        _scrollToLatest();
+                        _scrollToLatest(animated: false);
                       }
                       if (widget.focusMessageId != null &&
                           !_didScrollToInitialMessage) {

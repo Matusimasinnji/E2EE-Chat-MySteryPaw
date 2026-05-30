@@ -69,10 +69,11 @@ class ConversationCacheRepository {
     if (raw == null || raw.isEmpty) return const [];
     final decoded = jsonDecode(raw);
     if (decoded is! List) return const [];
-    return decoded
+    final messages = decoded
         .whereType<Map<String, dynamic>>()
         .map(CiphertextMessage.fromJson)
         .toList(growable: false);
+    return messages..sort((a, b) => a.createdAt.compareTo(b.createdAt));
   }
 
   Future<void> writeMessages(
@@ -80,9 +81,11 @@ class ConversationCacheRepository {
     String conversationId,
     List<CiphertextMessage> messages,
   ) {
+    final sorted = messages.toList(growable: false)
+      ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
     return _storage.write(
       key: _messagesKey(userId, conversationId),
-      value: jsonEncode(messages.map((item) => item.toJson()).toList()),
+      value: jsonEncode(sorted.map((item) => item.toJson()).toList()),
     );
   }
 

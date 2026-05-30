@@ -569,23 +569,22 @@ class _ConversationListPageState extends ConsumerState<ConversationListPage> {
         child: Dismissible(
           key: ValueKey(item.id),
           direction: DismissDirection.endToStart,
-           background: DecoratedBox(
-             decoration: BoxDecoration(
-               color: Theme.of(context).colorScheme.errorContainer,
-               borderRadius: BorderRadius.circular(12),
-             ),
-             child: Align(
-               alignment: Alignment.centerRight,
-               child: Padding(
-                 padding: const EdgeInsets.only(right: 20),
-                 child: Icon(
-                   Icons.delete_outline,
-                   color: Theme.of(context).colorScheme.onErrorContainer,
-                 ),
-               ),
-             ),
-           ),
-
+          background: DecoratedBox(
+            decoration: BoxDecoration(
+              color: Theme.of(context).colorScheme.errorContainer,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: Padding(
+                padding: const EdgeInsets.only(right: 20),
+                child: Icon(
+                  Icons.delete_outline,
+                  color: Theme.of(context).colorScheme.onErrorContainer,
+                ),
+              ),
+            ),
+          ),
           confirmDismiss: (_) async {
             await _showChatSwipeActions(context, ref, item, entry.pinned);
             return false;
@@ -623,6 +622,7 @@ class _ConversationTile extends ConsumerWidget {
   final bool selected;
   final ValueChanged<bool?> onSelected;
   final VoidCallback? onLongPress;
+  static const double _tileHeight = 68;
 
   String _formatChatTime(DateTime time) {
     final local = time.toLocal();
@@ -685,7 +685,10 @@ class _ConversationTile extends ConsumerWidget {
     final cache = ref.read(conversationCacheRepositoryProvider);
     final messages = await cache.readMessages(userId, item.id);
     if (messages.isNotEmpty) {
-      final latest = messages.last;
+      final latest = messages.reduce(
+        (current, next) =>
+            next.createdAt.isAfter(current.createdAt) ? next : current,
+      );
       final plaintext = await cache.readPlaintextIndex(userId, item.id);
       final text = plaintext[latest.id]?.trim();
       if (text != null && text.isNotEmpty) {
@@ -701,19 +704,6 @@ class _ConversationTile extends ConsumerWidget {
       return unread ? '有新消息' : '群聊';
     }
     return unread ? '有新消息' : null;
-  }
-
-  List<String> _buildTags() {
-    final tags = <String>[];
-    if (item.kind == 'temporary') {
-      tags.add('临时群组');
-    } else {
-      tags.add('已加密');
-    }
-    if (item.kind == 'group' && item.currentKeyVersion != null) {
-      tags.add('群密钥 v${item.currentKeyVersion}');
-    }
-    return tags;
   }
 
   @override
@@ -755,9 +745,11 @@ class _ConversationTile extends ConsumerWidget {
           'temporary' => Icons.timer_outlined,
           _ => Icons.person_outline,
         };
-        final tags = _buildTags();
-        final avatarText = data.title.trim().isEmpty ? '?' : data.title.trim().substring(0, 1).toUpperCase();
+        final avatarText = data.title.trim().isEmpty
+            ? '?'
+            : data.title.trim().substring(0, 1).toUpperCase();
         return Card(
+          margin: EdgeInsets.zero,
           elevation: 0,
           color: Theme.of(context).brightness == Brightness.dark
               ? const Color(0xFF1C1C1E)
@@ -766,113 +758,90 @@ class _ConversationTile extends ConsumerWidget {
             borderRadius: BorderRadius.circular(12),
             side: BorderSide.none,
           ),
-          child: ListTile(
-            contentPadding:
-                const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-            leading: selecting
-                ? Checkbox(value: selected, onChanged: onSelected)
-                : CircleAvatar(
-                    backgroundColor:
-                        Theme.of(context).colorScheme.primaryContainer,
-                    child: item.kind == 'direct'
-                        ? Text(
-                            avatarText,
-                            style: TextStyle(
-                              fontWeight: FontWeight.w700,
-                              color: Theme.of(context).colorScheme.onPrimaryContainer,
-                            ),
-                          )
-                        : Icon(
-                            icon,
-                            color: Theme.of(context).colorScheme.onPrimaryContainer,
-                          ),
-                  ),
-            title: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    data.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Text(
-                  _formatChatTime(item.updatedAt),
-                  style: Theme.of(context).textTheme.labelMedium,
-                ),
-              ],
-            ),
-            subtitle: Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    data.preview ?? (data.unread ? '有新消息' : ''),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  if (tags.isNotEmpty) ...[
-                    const SizedBox(height: 6),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: [
-                        for (final tag in tags)
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 3,
-                            ),
-                            decoration: BoxDecoration(
+          child: SizedBox(
+            height: _tileHeight,
+            child: ListTile(
+              minTileHeight: _tileHeight,
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+              leading: selecting
+                  ? Checkbox(value: selected, onChanged: onSelected)
+                  : CircleAvatar(
+                      backgroundColor:
+                          Theme.of(context).colorScheme.primaryContainer,
+                      child: item.kind == 'direct'
+                          ? Text(
+                              avatarText,
+                              style: TextStyle(
+                                fontWeight: FontWeight.w700,
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .onPrimaryContainer,
+                              ),
+                            )
+                          : Icon(
+                              icon,
                               color: Theme.of(context)
                                   .colorScheme
-                                  .secondaryContainer,
-                              borderRadius: BorderRadius.circular(999),
+                                  .onPrimaryContainer,
                             ),
-                            child: Text(
-                              tag,
-                              style: Theme.of(context).textTheme.labelSmall,
-                            ),
-                          ),
-                      ],
                     ),
-                  ],
-                ],
-              ),
-            ),
-            trailing: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (data.unread)
-                  Container(
-                    width: 8,
-                    height: 8,
-                    margin: const EdgeInsets.only(right: 8),
-                    decoration: const BoxDecoration(
-                      color: Colors.red,
-                      shape: BoxShape.circle,
+              title: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      data.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ),
-                Icon(
-                  pinned ? Icons.push_pin : Icons.chevron_right,
-                  size: pinned ? 18 : 24,
+                  const SizedBox(width: 12),
+                  Text(
+                    _formatChatTime(item.updatedAt),
+                    style: Theme.of(context).textTheme.labelMedium,
+                  ),
+                ],
+              ),
+              subtitle: Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text(
+                  data.preview ?? (data.unread ? '有新消息' : ''),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
-              ],
+              ),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (data.unread)
+                    Container(
+                      width: 8,
+                      height: 8,
+                      margin: const EdgeInsets.only(right: 8),
+                      decoration: const BoxDecoration(
+                        color: Colors.red,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                  Icon(
+                    pinned ? Icons.push_pin : Icons.chevron_right,
+                    size: pinned ? 18 : 24,
+                  ),
+                ],
+              ),
+              onLongPress: onLongPress,
+              onTap: selecting
+                  ? () => onSelected(!selected)
+                  : () async {
+                      final uid = currentUserId;
+                      if (uid != null) {
+                        await ref
+                            .read(conversationLocalSettingsProvider)
+                            .markReadNow(uid, item.id);
+                      }
+                      if (context.mounted) context.push('/chats/${item.id}');
+                    },
             ),
-            onLongPress: onLongPress,
-            onTap: selecting
-                ? () => onSelected(!selected)
-                : () async {
-                    final uid = currentUserId;
-                    if (uid != null) {
-                      await ref
-                          .read(conversationLocalSettingsProvider)
-                          .markReadNow(uid, item.id);
-                    }
-                    if (context.mounted) context.push('/chats/${item.id}');
-                  },
           ),
         );
       },

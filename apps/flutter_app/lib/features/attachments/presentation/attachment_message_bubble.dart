@@ -104,7 +104,11 @@ class _AttachmentMessageBubbleState
     void Function(int received, int total)? onReceiveProgress,
   }) async {
     final userId = ref.read(sessionControllerProvider).user?.id;
-    if (userId != null) {
+    final useLocalCache = userId != null &&
+        !await ref
+            .read(conversationLocalSettingsProvider)
+            .alwaysDecryptOnOpen(userId, widget.message.conversationId);
+    if (useLocalCache) {
       final cached = await ref
           .read(conversationCacheRepositoryProvider)
           .readAttachmentBytes(userId, widget.payload.attachmentId);
@@ -130,7 +134,7 @@ class _AttachmentMessageBubbleState
         originalSize: widget.payload.originalSize,
       ),
     );
-    if (userId != null) {
+    if (useLocalCache) {
       await ref
           .read(conversationCacheRepositoryProvider)
           .writeAttachmentBytes(userId, widget.payload.attachmentId, bytes);

@@ -736,6 +736,14 @@ packages:
       url: "https://pub.flutter-io.cn"
     source: hosted
     version: "2.6.1"
+  screen_protector:
+    dependency: "direct main"
+    description:
+      name: screen_protector
+      sha256: "0b526fd945c2e9e405288a124bdca3012589d31c30f19bc15247e8826d6ff094"
+      url: "https://pub.flutter-io.cn"
+    source: hosted
+    version: "1.5.2"
   share_plus:
     dependency: "direct main"
     description:
