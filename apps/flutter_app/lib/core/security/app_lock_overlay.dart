@@ -49,50 +49,43 @@ class _AppLockOverlayState extends ConsumerState<AppLockOverlay> {
       });
     }
 
-    return Stack(
-      children: [
-        widget.child,
-        Positioned.fill(
-          child: Material(
-            color: Theme.of(context).colorScheme.surface,
-            child: SafeArea(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(24),
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 420),
-                    child: Card(
-                      elevation: 0,
-                      child: Padding(
-                        padding: const EdgeInsets.all(20),
-                        child: _UnlockPanel(
-                          controller: _secretController,
-                          pattern: _pattern,
-                          error: _error,
-                          lockState: lockState,
-                          onPatternChanged: (next) {
-                            setState(() {
-                              _pattern
-                                ..clear()
-                                ..addAll(next);
-                              _error = null;
-                            });
-                          },
-                          onAppendDigit: _appendDigit,
-                          onBackspaceDigit: _backspaceDigit,
-                          onClearDigit: _clearDigits,
-                          onUnlock: _unlock,
-                          onBiometricUnlock: _unlockWithBiometrics,
-                        ),
-                      ),
-                    ),
+    return Material(
+      color: Theme.of(context).colorScheme.surface,
+      child: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: Card(
+                elevation: 0,
+                child: Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: _UnlockPanel(
+                    controller: _secretController,
+                    pattern: _pattern,
+                    error: _error,
+                    lockState: lockState,
+                    onPatternChanged: (next) {
+                      setState(() {
+                        _pattern
+                          ..clear()
+                          ..addAll(next);
+                        _error = null;
+                      });
+                    },
+                    onAppendDigit: _appendDigit,
+                    onBackspaceDigit: _backspaceDigit,
+                    onClearDigit: _clearDigits,
+                    onUnlock: _unlock,
+                    onBiometricUnlock: _unlockWithBiometrics,
                   ),
                 ),
               ),
             ),
           ),
         ),
-      ],
+      ),
     );
   }
 
