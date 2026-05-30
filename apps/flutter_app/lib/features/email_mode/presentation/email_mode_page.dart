@@ -7,12 +7,14 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/auth/session_controller.dart';
 import '../../../features/conversations/data/conversation_local_settings.dart';
+import '../../../features/keys/data/device_key_repository.dart';
 import '../../../features/settings/presentation/widgets/settings_group.dart';
 import '../data/email_account_models.dart';
 import '../data/email_mode_repository.dart';
 import '../data/email_mode_settings.dart';
 import '../data/email_provider_presets.dart';
 import '../data/mail_package_codec.dart';
+import '../data/mail_package_security_service.dart';
 import '../data/mail_transport_service.dart';
 
 class EmailModePage extends ConsumerStatefulWidget {
@@ -107,18 +109,35 @@ class _EmailModePageState extends ConsumerState<EmailModePage> {
 
   Future<void> _copySamplePackage() async {
     final codec = MailPackageCodec();
+    final material = await ref.read(identityKeyManagerProvider).readMaterial();
+    if (material == null) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('请先生成本机身份密钥')),
+        );
+      }
+      return;
+    }
+    final security = MailPackageSecurityService(codec: codec);
     final now = DateTime.now().millisecondsSinceEpoch;
-    final bucket = now - now % const Duration(hours: 6).inMilliseconds;
-    final draft = codec.buildEnvelope(
-      packageId: 'pkg_sample_do_not_send',
-      routingHint: 'opaque_sample_routing_hint',
-      keyHint: 'opaque_sample_key_hint',
+    final bucket = security.createdAtBucket(now);
+    final envelope = await security.signEnvelope(
+      material: material,
+      packageId: security.newPackageId(),
+      routingHint: security.routingHint(
+        routingSecret: 'local-sample-routing-secret',
+        conversationId: 'local-sample-conversation',
+        epochBucket: bucket,
+      ),
+      keyHint: security.keyHint(
+        conversationSecret: 'local-sample-conversation-secret',
+        keyVersion: 1,
+      ),
       createdAtBucket: bucket,
       payloadCiphertext: 'sample_ciphertext',
       payloadNonce: 'sample_nonce',
-      senderSignature: 'sample_signature',
     );
-    await Clipboard.setData(ClipboardData(text: codec.buildMailBody(draft)));
+    await Clipboard.setData(ClipboardData(text: codec.buildMailBody(envelope)));
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('已复制示例加密包')),
