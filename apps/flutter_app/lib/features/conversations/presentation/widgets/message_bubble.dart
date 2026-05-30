@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../data/conversation_dtos.dart';
 import 'swipe_reply_container.dart';
@@ -237,6 +238,46 @@ class _MessageBubbleState extends State<MessageBubble>
     return '$hh:$mm';
   }
 
+  List<Uri> _links() {
+    final matches =
+        RegExp(r'''https?://[^\s<>"'，。！？、]+''').allMatches(widget.text).take(3);
+    return [
+      for (final match in matches)
+        if (Uri.tryParse(match.group(0) ?? '') case final uri?)
+          if (uri.hasScheme && uri.host.isNotEmpty) uri,
+    ];
+  }
+
+  Future<void> _confirmOpenLink(BuildContext context, Uri uri) async {
+    final allowed = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('打开外部网页'),
+            content: SelectableText(
+              '即将访问：\n$uri\n\n外部网页可能不安全，也可能暴露你的访问行为。是否使用系统浏览器打开？',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(false),
+                child: const Text('取消'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.of(context).pop(true),
+                child: const Text('打开'),
+              ),
+            ],
+          ),
+        ) ??
+        false;
+    if (!allowed || !context.mounted) return;
+    final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    if (!ok && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('无法打开链接')),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -376,6 +417,15 @@ class _MessageBubbleState extends State<MessageBubble>
                               : FontStyle.normal,
                         ),
                       ),
+                      if (!widget.recalled && _links().isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        for (final link in _links())
+                          _LinkPreviewCard(
+                            uri: link,
+                            isMine: widget.isMine,
+                            onTap: () => _confirmOpenLink(context, link),
+                          ),
+                      ],
                       if (widget.showTimestamp) ...[
                         const SizedBox(height: 4),
                         Text(
@@ -389,6 +439,79 @@ class _MessageBubbleState extends State<MessageBubble>
                   ],
                 ),
               ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _LinkPreviewCard extends StatelessWidget {
+  const _LinkPreviewCard({
+    required this.uri,
+    required this.isMine,
+    required this.onTap,
+  });
+
+  final Uri uri;
+  final bool isMine;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final foreground = isMine ? Colors.white : scheme.onSurface;
+    final background = isMine
+        ? Colors.white.withValues(alpha: 0.16)
+        : scheme.surfaceContainerHighest;
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: onTap,
+        child: Ink(
+          decoration: BoxDecoration(
+            color: background,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(10),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.language_outlined, size: 18, color: foreground),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        uri.host,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style:
+                            Theme.of(context).textTheme.labelMedium?.copyWith(
+                                  color: foreground,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        uri.toString(),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                              color: foreground.withValues(alpha: 0.76),
+                            ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Icon(Icons.open_in_new, size: 16, color: foreground),
+              ],
             ),
           ),
         ),

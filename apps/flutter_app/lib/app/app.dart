@@ -5,7 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/auth/session_controller.dart';
 import '../core/notifications/local_notification_service.dart';
-import '../core/privacy/privacy_screen_controller.dart';
+import '../core/security/app_lock_controller.dart';
+import '../core/security/app_lock_overlay.dart';
 import '../features/conversations/data/conversation_local_settings.dart';
 import '../core/sync/message_sync_controller.dart';
 import '../config/api_base_url_controller.dart';
@@ -22,10 +23,13 @@ class E2EEChatApp extends ConsumerStatefulWidget {
   ConsumerState<E2EEChatApp> createState() => _E2EEChatAppState();
 }
 
-class _E2EEChatAppState extends ConsumerState<E2EEChatApp> with WidgetsBindingObserver {
+class _E2EEChatAppState extends ConsumerState<E2EEChatApp>
+    with WidgetsBindingObserver {
   bool _syncControllerStarted = false;
   bool _appBlurVisible = false;
   bool _globalBlurEnabled = true;
+  Timer? _appLockTimer;
+  DateTime _lastInteractionAt = DateTime.now();
 
   @override
   void initState() {
@@ -42,6 +46,7 @@ class _E2EEChatAppState extends ConsumerState<E2EEChatApp> with WidgetsBindingOb
             .handleSessionChanged(next.isAuthenticated),
       );
       if (next.isAuthenticated) {
+        _lastInteractionAt = DateTime.now();
         unawaited(_ensureDeviceKey());
       }
       if (next.isAuthenticated && next.user != null) {
@@ -53,27 +58,81 @@ class _E2EEChatAppState extends ConsumerState<E2EEChatApp> with WidgetsBindingOb
         });
       }
     }, fireImmediately: true);
+    ref.listenManual(appLockControllerProvider, (previous, next) {
+      if (previous?.locked == true && !next.locked) {
+        _lastInteractionAt = DateTime.now();
+      }
+      _scheduleAppLockTimer();
+    }, fireImmediately: true);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       unawaited(ref.read(localNotificationServiceProvider).initialize());
+      unawaited(ref.read(appLockControllerProvider.notifier).load());
       unawaited(_loadConfigAndRestoreSession());
     });
   }
 
   @override
   void dispose() {
+    _appLockTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    final shouldBlurForState =
-        state == AppLifecycleState.inactive ||
+    final shouldBlurForState = state == AppLifecycleState.inactive ||
         state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden;
     final shouldShow = _globalBlurEnabled && shouldBlurForState;
     if (_appBlurVisible != shouldShow && mounted) {
       setState(() => _appBlurVisible = shouldShow);
+    }
+    if (state == AppLifecycleState.resumed) {
+      _lockIfIdleTimeoutPassed();
+    }
+  }
+
+  void _recordInteraction() {
+    final lockState = ref.read(appLockControllerProvider);
+    if (!lockState.settings.enabled || lockState.locked) return;
+    _lastInteractionAt = DateTime.now();
+    _scheduleAppLockTimer();
+  }
+
+  void _scheduleAppLockTimer() {
+    _appLockTimer?.cancel();
+    final lockState = ref.read(appLockControllerProvider);
+    if (!lockState.loaded ||
+        !lockState.settings.enabled ||
+        lockState.locked ||
+        !ref.read(sessionControllerProvider).isAuthenticated) {
+      return;
+    }
+    final timeout = Duration(seconds: lockState.settings.idleTimeoutSeconds);
+    final elapsed = DateTime.now().difference(_lastInteractionAt);
+    final remaining = timeout - elapsed;
+    if (remaining <= Duration.zero) {
+      unawaited(ref.read(appLockControllerProvider.notifier).lock());
+      return;
+    }
+    _appLockTimer = Timer(remaining, () {
+      unawaited(ref.read(appLockControllerProvider.notifier).lock());
+    });
+  }
+
+  void _lockIfIdleTimeoutPassed() {
+    final lockState = ref.read(appLockControllerProvider);
+    if (!lockState.loaded ||
+        !lockState.settings.enabled ||
+        lockState.locked ||
+        !ref.read(sessionControllerProvider).isAuthenticated) {
+      return;
+    }
+    final timeout = Duration(seconds: lockState.settings.idleTimeoutSeconds);
+    if (DateTime.now().difference(_lastInteractionAt) >= timeout) {
+      unawaited(ref.read(appLockControllerProvider.notifier).lock());
+    } else {
+      _scheduleAppLockTimer();
     }
   }
 
@@ -137,30 +196,40 @@ class _E2EEChatAppState extends ConsumerState<E2EEChatApp> with WidgetsBindingOb
     final router = ref.watch(routerProvider);
     final themeMode = ref.watch(themeModeProvider);
 
-    final app = MaterialApp.router(
-      title: '匿爪',
-      debugShowCheckedModeBanner: false,
-      theme: buildAppTheme(brightness: Brightness.light),
-      darkTheme: buildAppTheme(brightness: Brightness.dark),
-      themeMode: themeMode,
-      routerConfig: router,
+    final app = Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: (_) => _recordInteraction(),
+      onPointerSignal: (_) => _recordInteraction(),
+      child: MaterialApp.router(
+        title: '匿爪',
+        debugShowCheckedModeBanner: false,
+        theme: buildAppTheme(brightness: Brightness.light),
+        darkTheme: buildAppTheme(brightness: Brightness.dark),
+        themeMode: themeMode,
+        routerConfig: router,
+      ),
     );
-    if (!_appBlurVisible) return app;
-    return Stack(
-      children: [
-        app,
-        const Positioned.fill(
-          child: ColoredBox(
-            color: Color(0xCC111111),
-            child: Center(
-              child: Text(
-                '隐私保护已开启',
-                style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w600),
+    final protectedApp = !_appBlurVisible
+        ? app
+        : Stack(
+            children: [
+              app,
+              const Positioned.fill(
+                child: ColoredBox(
+                  color: Color(0xCC111111),
+                  child: Center(
+                    child: Text(
+                      '隐私保护已开启',
+                      style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 18,
+                          fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                ),
               ),
-            ),
-          ),
-        ),
-      ],
-    );
+            ],
+          );
+    return AppLockOverlay(child: protectedApp);
   }
 }

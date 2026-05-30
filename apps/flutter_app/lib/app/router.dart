@@ -10,6 +10,7 @@ import '../features/conversations/presentation/conversation_detail_page.dart';
 import '../features/conversations/presentation/conversation_list_page.dart';
 import '../features/keys/presentation/device_keys_page.dart';
 import '../features/onboarding/presentation/onboarding_page.dart';
+import '../features/profile/presentation/app_lock_page.dart';
 import '../features/profile/presentation/my_page.dart';
 import '../features/settings/presentation/settings_page.dart';
 import '../features/update/update_page.dart';
@@ -26,6 +27,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           location == '/contacts' ||
           location.startsWith('/contacts/') ||
           location == '/me' ||
+          location == '/app-lock' ||
           location == '/settings' ||
           location == '/device-keys';
 
@@ -85,6 +87,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/settings',
         builder: (context, state) => const SettingsPage(),
+      ),
+      GoRoute(
+        path: '/app-lock',
+        builder: (context, state) => const AppLockPage(),
       ),
       GoRoute(
         path: '/update',

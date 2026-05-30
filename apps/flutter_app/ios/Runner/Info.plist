@@ -44,6 +44,8 @@
 	<string>用于从相册选择密钥备份二维码图片。</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>用于将密钥备份二维码保存到相册。</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>用于通过面容 ID 解锁应用锁。</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

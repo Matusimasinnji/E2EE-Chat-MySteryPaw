@@ -887,6 +887,12 @@ class _SecuritySection extends ConsumerWidget {
               title: '',
               children: [
                 SettingsRow(
+                  title: '应用锁',
+                  subtitle: 'PIN、图案、混合密码与生物识别解锁',
+                  leading: const Icon(Icons.lock_outline),
+                  onTap: () => context.push('/app-lock'),
+                ),
+                SettingsRow(
                   title: '设备密钥',
                   subtitle: '查看当前设备密钥与指纹',
                   leading: const Icon(Icons.vpn_key_outlined),

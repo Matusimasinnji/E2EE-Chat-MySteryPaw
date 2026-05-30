@@ -3,12 +3,14 @@ import UIKit
 import Security
 import WebKit
 import QuartzCore
+import LocalAuthentication
 
 @main
 @objc class AppDelegate: FlutterAppDelegate {
   private let privacyChannelName = "e2ee/privacy"
   private let storageChannelName = "e2ee/storage"
   private let screenSecurityChannelName = "e2ee_chat/screen_security"
+  private let biometricChannelName = "e2ee/biometric_auth"
   private var screenSecurityChannel: FlutterMethodChannel?
   private var privacyShieldView: UIView?
   private var secureScreenEnabled = false
@@ -50,6 +52,19 @@ import QuartzCore
           result(total)
         } catch {
           result(FlutterError(code: "storage_error", message: "failed to read storage", details: nil))
+        }
+      }
+      let biometricChannel = FlutterMethodChannel(name: biometricChannelName, binaryMessenger: controller.binaryMessenger)
+      biometricChannel.setMethodCallHandler { call, result in
+        switch call.method {
+        case "availableBiometrics":
+          result(self.availableBiometrics())
+        case "authenticate":
+          let args = call.arguments as? [String: Any]
+          let reason = args?["reason"] as? String ?? "解锁应用"
+          self.authenticateBiometric(reason: reason, result: result)
+        default:
+          result(FlutterMethodNotImplemented)
         }
       }
     }
@@ -127,6 +142,36 @@ import QuartzCore
     let home = URL(fileURLWithPath: NSHomeDirectory())
     let values = try home.resourceValues(forKeys: [.volumeTotalCapacityKey])
     return Int64(values.volumeTotalCapacity ?? 0)
+  }
+
+  private func availableBiometrics() -> [String] {
+    let context = LAContext()
+    var error: NSError?
+    guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error) else {
+      return []
+    }
+    switch context.biometryType {
+    case .faceID:
+      return ["面容"]
+    case .touchID:
+      return ["指纹"]
+    default:
+      return ["系统生物识别"]
+    }
+  }
+
+  private func authenticateBiometric(reason: String, result: @escaping FlutterResult) {
+    let context = LAContext()
+    var error: NSError?
+    guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error) else {
+      result(false)
+      return
+    }
+    context.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: reason) { success, _ in
+      DispatchQueue.main.async {
+        result(success)
+      }
+    }
   }
 
   @objc private func userDidTakeScreenshot() {

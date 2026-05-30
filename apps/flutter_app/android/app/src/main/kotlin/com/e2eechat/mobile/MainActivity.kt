@@ -10,12 +10,17 @@ import android.os.Build
 import android.provider.Settings
 import android.view.WindowManager
 import android.os.StatFs
+import android.hardware.biometrics.BiometricManager
+import android.hardware.biometrics.BiometricPrompt
+import android.hardware.fingerprint.FingerprintManager
+import android.content.pm.PackageManager
 import java.io.File
 
 class MainActivity : FlutterActivity() {
 	private val CHANNEL = "e2ee/update"
 	private val PRIVACY_CHANNEL = "e2ee/privacy"
 	private val STORAGE_CHANNEL = "e2ee/storage"
+	private val BIOMETRIC_CHANNEL = "e2ee/biometric_auth"
 
 	override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
 		super.configureFlutterEngine(flutterEngine)
@@ -72,6 +77,76 @@ class MainActivity : FlutterActivity() {
 				else -> result.notImplemented()
 			}
 		}
+
+		MethodChannel(flutterEngine.dartExecutor.binaryMessenger, BIOMETRIC_CHANNEL).setMethodCallHandler { call, result ->
+			when (call.method) {
+				"availableBiometrics" -> result.success(availableBiometrics())
+				"authenticate" -> {
+					val reason = call.argument<String>("reason") ?: "解锁应用"
+					authenticateBiometric(reason, result)
+				}
+				else -> result.notImplemented()
+			}
+		}
+	}
+
+	private fun availableBiometrics(): List<String> {
+		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+			val manager = getSystemService(BiometricManager::class.java)
+			if (manager != null && manager.canAuthenticate() == BiometricManager.BIOMETRIC_SUCCESS) {
+				val labels = mutableListOf<String>()
+				if (packageManager.hasSystemFeature(PackageManager.FEATURE_FINGERPRINT)) labels.add("指纹")
+				if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && packageManager.hasSystemFeature(PackageManager.FEATURE_FACE)) labels.add("面容")
+				if (labels.isEmpty()) labels.add("系统生物识别")
+				return labels
+			}
+			return emptyList()
+		}
+		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+			val manager = getSystemService(FingerprintManager::class.java)
+			@Suppress("DEPRECATION")
+			if (manager != null && manager.isHardwareDetected && manager.hasEnrolledFingerprints()) {
+				return listOf("指纹")
+			}
+		}
+		return emptyList()
+	}
+
+	private fun authenticateBiometric(reason: String, result: MethodChannel.Result) {
+		if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P || availableBiometrics().isEmpty()) {
+			result.success(false)
+			return
+		}
+		var completed = false
+		fun finish(ok: Boolean) {
+			if (completed) return
+			completed = true
+			result.success(ok)
+		}
+		val prompt = BiometricPrompt.Builder(this)
+			.setTitle("应用锁")
+			.setSubtitle(reason)
+			.setNegativeButton("取消", mainExecutor) { _, _ ->
+				finish(false)
+			}
+			.build()
+		prompt.authenticate(
+			android.os.CancellationSignal(),
+			mainExecutor,
+			object : BiometricPrompt.AuthenticationCallback() {
+				override fun onAuthenticationSucceeded(authResult: BiometricPrompt.AuthenticationResult) {
+					finish(true)
+				}
+
+				override fun onAuthenticationError(errorCode: Int, errString: CharSequence?) {
+					finish(false)
+				}
+
+				override fun onAuthenticationFailed() {
+					// Keep the system prompt open. Do not count this in Dart failure counters.
+				}
+			}
+		)
 	}
 
 	private fun installApk(path: String) {
