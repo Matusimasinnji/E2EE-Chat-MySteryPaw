@@ -56,29 +56,35 @@ class _AppLockOverlayState extends ConsumerState<AppLockOverlay> {
           child: Material(
             color: Theme.of(context).colorScheme.surface,
             child: SafeArea(
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 420),
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: _UnlockPanel(
-                      controller: _secretController,
-                      pattern: _pattern,
-                      error: _error,
-                      lockState: lockState,
-                      onPatternChanged: (next) {
-                        setState(() {
-                          _pattern
-                            ..clear()
-                            ..addAll(next);
-                          _error = null;
-                        });
-                      },
-                      onAppendDigit: _appendDigit,
-                      onBackspaceDigit: _backspaceDigit,
-                      onClearDigit: _clearDigits,
-                      onUnlock: _unlock,
-                      onBiometricUnlock: _unlockWithBiometrics,
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(24),
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 420),
+                    child: Card(
+                      elevation: 0,
+                      child: Padding(
+                        padding: const EdgeInsets.all(20),
+                        child: _UnlockPanel(
+                          controller: _secretController,
+                          pattern: _pattern,
+                          error: _error,
+                          lockState: lockState,
+                          onPatternChanged: (next) {
+                            setState(() {
+                              _pattern
+                                ..clear()
+                                ..addAll(next);
+                              _error = null;
+                            });
+                          },
+                          onAppendDigit: _appendDigit,
+                          onBackspaceDigit: _backspaceDigit,
+                          onClearDigit: _clearDigits,
+                          onUnlock: _unlock,
+                          onBiometricUnlock: _unlockWithBiometrics,
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -271,7 +277,8 @@ class _UnlockPanel extends StatelessWidget {
           ),
         ],
         const SizedBox(height: 16),
-        FilledButton.icon(
+        if (!isPin)
+          FilledButton.icon(
           onPressed: onUnlock,
           icon: const Icon(Icons.lock_open_outlined),
           label: const Text('解锁'),
