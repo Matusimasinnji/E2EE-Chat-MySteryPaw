@@ -551,7 +551,17 @@ class _ConversationListPageState extends ConsumerState<ConversationListPage> {
           );
         },
       ),
-      bottomNavigationBar: const AppBottomNav(currentIndex: 0),
+      bottomNavigationBar: FutureBuilder<bool>(
+        future: currentUserId == null
+            ? Future.value(false)
+            : ref
+                .watch(conversationLocalSettingsProvider)
+                .emailModeEnabled(currentUserId),
+        builder: (context, snapshot) => AppBottomNav(
+          currentIndex: 0,
+          emailModeEnabled: snapshot.data ?? false,
+        ),
+      ),
     );
   }
 

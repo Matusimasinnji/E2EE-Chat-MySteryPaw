@@ -32,6 +32,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           location.startsWith('/contacts/') ||
           location == '/me' ||
           location == '/app-lock' ||
+          location == '/email' ||
           location.startsWith('/email-mode') ||
           location == '/settings' ||
           location == '/device-keys';
@@ -96,6 +97,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/app-lock',
         builder: (context, state) => const AppLockPage(),
+      ),
+      GoRoute(
+        path: '/email',
+        builder: (context, state) => const EmailModePage(),
       ),
       GoRoute(
         path: '/email-mode',

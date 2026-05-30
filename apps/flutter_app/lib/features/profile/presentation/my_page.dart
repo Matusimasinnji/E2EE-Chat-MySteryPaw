@@ -664,7 +664,20 @@ class MyPage extends ConsumerWidget {
           ),
         ],
       ),
-      bottomNavigationBar: const AppBottomNav(currentIndex: 2),
+      bottomNavigationBar: FutureBuilder<bool>(
+        future: user == null
+            ? Future.value(false)
+            : ref.watch(conversationLocalSettingsProvider).emailModeEnabled(
+                  user.id,
+                ),
+        builder: (context, snapshot) {
+          final enabled = snapshot.data ?? false;
+          return AppBottomNav(
+            currentIndex: enabled ? 3 : 2,
+            emailModeEnabled: enabled,
+          );
+        },
+      ),
     );
   }
 }

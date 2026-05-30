@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../app/app_bottom_nav.dart';
 import '../../../core/auth/session_controller.dart';
 import '../../../features/conversations/data/conversation_local_settings.dart';
 import '../../../features/keys/data/device_key_repository.dart';
@@ -148,6 +149,7 @@ class _EmailModePageState extends ConsumerState<EmailModePage> {
   @override
   Widget build(BuildContext context) {
     final accounts = ref.watch(emailAccountsProvider);
+    final userId = ref.watch(sessionControllerProvider).user?.id;
     return Scaffold(
       appBar: AppBar(title: const Text('邮箱模式')),
       body: FutureBuilder<_EmailModeSettingsSnapshot>(
@@ -206,6 +208,17 @@ class _EmailModePageState extends ConsumerState<EmailModePage> {
             error: (error, _) => Center(child: Text('加载失败：$error')),
           );
         },
+      ),
+      bottomNavigationBar: FutureBuilder<bool>(
+        future: userId == null
+            ? Future.value(false)
+            : ref.watch(conversationLocalSettingsProvider).emailModeEnabled(
+                  userId,
+                ),
+        builder: (context, snapshot) => AppBottomNav(
+          currentIndex: 2,
+          emailModeEnabled: snapshot.data ?? true,
+        ),
       ),
     );
   }

@@ -688,7 +688,17 @@ class ContactsPage extends ConsumerWidget {
           );
         },
       ),
-      bottomNavigationBar: const AppBottomNav(currentIndex: 1),
+      bottomNavigationBar: FutureBuilder<bool>(
+        future: user == null
+            ? Future.value(false)
+            : ref.watch(conversationLocalSettingsProvider).emailModeEnabled(
+                  user.id,
+                ),
+        builder: (context, snapshot) => AppBottomNav(
+          currentIndex: 1,
+          emailModeEnabled: snapshot.data ?? false,
+        ),
+      ),
     );
   }
 }
