@@ -148,6 +148,32 @@ class _EmailModePageState extends ConsumerState<EmailModePage> {
                     .deleteAccount(account.userId, account.id);
                 ref.invalidate(emailAccountsProvider);
               },
+              onCheckAccount: (account) async {
+                final repository = ref.read(emailModeRepositoryProvider);
+                final credential =
+                    await repository.readCredential(account.credentialRef);
+                final result =
+                    const MailTransportService().checkAccountConfiguration(
+                  account,
+                  hasCredential: credential != null && credential.isNotEmpty,
+                );
+                await repository.updateAccountHealth(
+                  account,
+                  lastSendSuccessAt: result.isUsable && result.canSend
+                      ? DateTime.now().millisecondsSinceEpoch
+                      : null,
+                  lastReceiveSuccessAt: result.isUsable && result.canReceive
+                      ? DateTime.now().millisecondsSinceEpoch
+                      : null,
+                  lastError: result.isUsable ? '' : result.message,
+                );
+                ref.invalidate(emailAccountsProvider);
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text(result.message)),
+                  );
+                }
+              },
               onOpenImport: () => context.push('/email-mode/import'),
               onOpenChatCards: () => context.push('/email-mode/chat-cards'),
               onReceiptModeChanged: _setReceiptMode,
@@ -173,6 +199,7 @@ class _EmailModeContent extends StatelessWidget {
     required this.onEnabledChanged,
     required this.onAddAccount,
     required this.onDeleteAccount,
+    required this.onCheckAccount,
     required this.onOpenImport,
     required this.onOpenChatCards,
     required this.onReceiptModeChanged,
@@ -188,6 +215,7 @@ class _EmailModeContent extends StatelessWidget {
   final ValueChanged<bool> onEnabledChanged;
   final VoidCallback onAddAccount;
   final ValueChanged<EmailAccount> onDeleteAccount;
+  final ValueChanged<EmailAccount> onCheckAccount;
   final VoidCallback onOpenImport;
   final VoidCallback onOpenChatCards;
   final ValueChanged<MailReceiptMode> onReceiptModeChanged;
@@ -239,10 +267,21 @@ class _EmailModeContent extends StatelessWidget {
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                 ),
-                trailing: IconButton(
-                  tooltip: '删除账号',
-                  icon: const Icon(Icons.delete_outline),
-                  onPressed: () => onDeleteAccount(account),
+                trailing: PopupMenuButton<String>(
+                  onSelected: (value) {
+                    if (value == 'check') onCheckAccount(account);
+                    if (value == 'delete') onDeleteAccount(account);
+                  },
+                  itemBuilder: (context) => const [
+                    PopupMenuItem(
+                      value: 'check',
+                      child: Text('检查配置'),
+                    ),
+                    PopupMenuItem(
+                      value: 'delete',
+                      child: Text('删除账号'),
+                    ),
+                  ],
                 ),
               ),
             SettingsRow(
@@ -390,7 +429,7 @@ class _EmailModeContent extends StatelessWidget {
         ),
         Text(
           MailTransportService()
-              .checkAccountRole(
+              .checkAccountConfiguration(
                 accounts.isEmpty
                     ? const EmailAccount(
                         id: '',
@@ -412,6 +451,7 @@ class _EmailModeContent extends StatelessWidget {
                         updatedAt: 0,
                       )
                     : accounts.first,
+                hasCredential: false,
               )
               .message,
           style: Theme.of(context).textTheme.bodySmall,

@@ -1,6 +1,7 @@
 import 'package:flutter_app/features/conversations/data/conversation_local_settings.dart';
 import 'package:flutter_app/features/email_mode/data/email_account_models.dart';
 import 'package:flutter_app/features/email_mode/data/email_mode_settings.dart';
+import 'package:flutter_app/features/email_mode/data/mail_transport_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 EmailAccount account(String id, EmailAccountRole role) {
@@ -56,5 +57,40 @@ void main() {
       ).keyCrossCheckComplete,
       isTrue,
     );
+  });
+
+  test('local health check validates role-specific SMTP/IMAP requirements', () {
+    final sendOnly = account('one', EmailAccountRole.sendOnly).copyWith(
+      imapHost: '',
+      imapPort: 0,
+    );
+    final sendResult = const MailTransportService().checkAccountConfiguration(
+      sendOnly,
+      hasCredential: true,
+    );
+    expect(sendResult.isUsable, isTrue);
+    expect(sendResult.canSend, isTrue);
+    expect(sendResult.canReceive, isFalse);
+
+    final receiveOnly = account('two', EmailAccountRole.receiveOnly).copyWith(
+      smtpHost: '',
+      smtpPort: 0,
+    );
+    final receiveResult =
+        const MailTransportService().checkAccountConfiguration(
+      receiveOnly,
+      hasCredential: true,
+    );
+    expect(receiveResult.isUsable, isTrue);
+    expect(receiveResult.canSend, isFalse);
+    expect(receiveResult.canReceive, isTrue);
+
+    final missingCredential =
+        const MailTransportService().checkAccountConfiguration(
+      account('three', EmailAccountRole.sendAndReceive),
+      hasCredential: false,
+    );
+    expect(missingCredential.isUsable, isFalse);
+    expect(missingCredential.message, contains('凭据未保存'));
   });
 }

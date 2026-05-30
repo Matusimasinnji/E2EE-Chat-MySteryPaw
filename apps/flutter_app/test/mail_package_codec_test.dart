@@ -134,6 +134,7 @@ void main() {
       'message',
       'receipt',
       'keyCrossCheck',
+      'keyPackage',
       'resendRequest',
       'revoke',
     ]) {
