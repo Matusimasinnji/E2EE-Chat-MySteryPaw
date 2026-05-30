@@ -8,6 +8,10 @@ import '../features/auth/presentation/register_page.dart';
 import '../features/contacts/presentation/contacts_page.dart';
 import '../features/conversations/presentation/conversation_detail_page.dart';
 import '../features/conversations/presentation/conversation_list_page.dart';
+import '../features/email_mode/presentation/email_account_edit_page.dart';
+import '../features/email_mode/presentation/email_mode_chat_cards_page.dart';
+import '../features/email_mode/presentation/email_mode_page.dart';
+import '../features/email_mode/presentation/mail_package_import_page.dart';
 import '../features/keys/presentation/device_keys_page.dart';
 import '../features/onboarding/presentation/onboarding_page.dart';
 import '../features/profile/presentation/app_lock_page.dart';
@@ -28,6 +32,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           location.startsWith('/contacts/') ||
           location == '/me' ||
           location == '/app-lock' ||
+          location.startsWith('/email-mode') ||
           location == '/settings' ||
           location == '/device-keys';
 
@@ -91,6 +96,22 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/app-lock',
         builder: (context, state) => const AppLockPage(),
+      ),
+      GoRoute(
+        path: '/email-mode',
+        builder: (context, state) => const EmailModePage(),
+      ),
+      GoRoute(
+        path: '/email-mode/accounts/new',
+        builder: (context, state) => const EmailAccountEditPage(),
+      ),
+      GoRoute(
+        path: '/email-mode/chat-cards',
+        builder: (context, state) => const EmailModeChatCardsPage(),
+      ),
+      GoRoute(
+        path: '/email-mode/import',
+        builder: (context, state) => const MailPackageImportPage(),
       ),
       GoRoute(
         path: '/update',

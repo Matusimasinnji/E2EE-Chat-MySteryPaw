@@ -599,7 +599,7 @@ class MyPage extends ConsumerWidget {
               ),
               SettingsRow(
                 title: '应用',
-                subtitle: '外观、服务器与更新',
+                subtitle: '外观、服务器、邮箱模式与更新',
                 leading: const Icon(Icons.app_settings_alt_outlined),
                 onTap: () => _openSection(
                   context,
@@ -946,9 +946,7 @@ class _SecuritySection extends ConsumerWidget {
                                 ScaffoldMessenger.of(context).showSnackBar(
                                   SnackBar(
                                     content: Text(
-                                      value
-                                          ? '已开启拍摄后同步到相册'
-                                          : '已关闭拍摄后同步到相册',
+                                      value ? '已开启拍摄后同步到相册' : '已关闭拍摄后同步到相册',
                                     ),
                                   ),
                                 );
@@ -971,9 +969,7 @@ class _SecuritySection extends ConsumerWidget {
                           if (context.mounted) {
                             ScaffoldMessenger.of(context).showSnackBar(
                               SnackBar(
-                                  content: Text(value
-                                      ? '已开启后台保护'
-                                      : '已关闭后台保护')),
+                                  content: Text(value ? '已开启后台保护' : '已关闭后台保护')),
                             );
                           }
                         },
@@ -1003,22 +999,70 @@ class _AppSection extends ConsumerWidget {
     final apiBaseUrl = ref.watch(apiBaseUrlControllerProvider);
     final themeMode = ref.watch(themeModeProvider);
 
-    return SettingsGroup(
-      title: '',
+    return Column(
       children: [
-        SettingsRow(
-          title: '主题模式',
-          subtitle: themeModeText(themeMode),
-          leading: const Icon(Icons.palette_outlined),
-          onTap: onChooseThemeMode,
+        SettingsGroup(
+          title: '',
+          children: [
+            SettingsRow(
+              title: '主题模式',
+              subtitle: themeModeText(themeMode),
+              leading: const Icon(Icons.palette_outlined),
+              onTap: onChooseThemeMode,
+            ),
+            SettingsRow(
+              title: '后端 API',
+              subtitle: apiBaseUrl,
+              leading: const Icon(Icons.cloud_outlined),
+              onTap: onOpenApiSettings,
+            ),
+          ],
         ),
-        SettingsRow(
-          title: '后端 API',
-          subtitle: apiBaseUrl,
-          leading: const Icon(Icons.cloud_outlined),
-          onTap: onOpenApiSettings,
-        ),
+        const _EmailModeAppRows(),
       ],
+    );
+  }
+}
+
+final _emailModeAppRowsRefreshProvider = StateProvider<int>((ref) => 0);
+
+class _EmailModeAppRows extends ConsumerWidget {
+  const _EmailModeAppRows();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(_emailModeAppRowsRefreshProvider);
+    final userId = ref.watch(sessionControllerProvider).user?.id;
+    if (userId == null) return const SizedBox.shrink();
+    final settings = ref.watch(conversationLocalSettingsProvider);
+    return FutureBuilder<bool>(
+      future: settings.emailModeEnabled(userId),
+      builder: (context, snapshot) {
+        final enabled = snapshot.data ?? false;
+        return SettingsGroup(
+          title: '',
+          children: [
+            SwitchListTile(
+              secondary: const Icon(Icons.alternate_email_outlined),
+              title: const Text('邮箱模式'),
+              subtitle: Text(
+                enabled ? '已开启，可通过邮箱传递端到端加密包' : '关闭，仍使用应用内网络通道',
+              ),
+              value: enabled,
+              onChanged: (value) async {
+                await settings.setEmailModeEnabled(userId, value);
+                ref.read(_emailModeAppRowsRefreshProvider.notifier).state++;
+              },
+            ),
+            SettingsRow(
+              title: '邮箱模式设置',
+              subtitle: '邮箱账号、安全收据、交叉验证与导入导出',
+              leading: const Icon(Icons.mail_outline),
+              onTap: () => context.push('/email-mode'),
+            ),
+          ],
+        );
+      },
     );
   }
 }
@@ -1185,10 +1229,14 @@ class _StorageDetailsPage extends ConsumerWidget {
     }
     final cacheRepo = ref.read(conversationCacheRepositoryProvider);
     final conversations = await cacheRepo.readConversations(userId);
-    var cacheBytes = utf8.encode(jsonEncode(conversations.map((e) => e.toJson()).toList())).length;
+    var cacheBytes = utf8
+        .encode(jsonEncode(conversations.map((e) => e.toJson()).toList()))
+        .length;
     for (final c in conversations) {
       final messages = await cacheRepo.readMessages(userId, c.id);
-      cacheBytes += utf8.encode(jsonEncode(messages.map((e) => e.toJson()).toList())).length;
+      cacheBytes += utf8
+          .encode(jsonEncode(messages.map((e) => e.toJson()).toList()))
+          .length;
       final plaintext = await cacheRepo.readPlaintextIndex(userId, c.id);
       cacheBytes += utf8.encode(jsonEncode(plaintext)).length;
     }
@@ -1211,8 +1259,8 @@ class _StorageDetailsPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     return _SectionScaffold(
       title: '存储详情',
-      child:
-          FutureBuilder<({int essential, int cache, int total, int? deviceTotal})>(
+      child: FutureBuilder<
+          ({int essential, int cache, int total, int? deviceTotal})>(
         future: _load(ref),
         builder: (context, snapshot) {
           final data = snapshot.data ??
@@ -1242,9 +1290,18 @@ class _StorageDetailsPage extends ConsumerWidget {
                   ),
                 ),
               ),
-              SettingsRow(title: '应用占用（估算）', subtitle: _fmt(data.total), leading: const Icon(Icons.sd_storage_outlined)),
-              SettingsRow(title: '必要文件', subtitle: _fmt(data.essential), leading: const Icon(Icons.security_outlined)),
-              SettingsRow(title: '缓存', subtitle: _fmt(data.cache), leading: const Icon(Icons.cleaning_services_outlined)),
+              SettingsRow(
+                  title: '应用占用（估算）',
+                  subtitle: _fmt(data.total),
+                  leading: const Icon(Icons.sd_storage_outlined)),
+              SettingsRow(
+                  title: '必要文件',
+                  subtitle: _fmt(data.essential),
+                  leading: const Icon(Icons.security_outlined)),
+              SettingsRow(
+                  title: '缓存',
+                  subtitle: _fmt(data.cache),
+                  leading: const Icon(Icons.cleaning_services_outlined)),
             ],
           );
         },
