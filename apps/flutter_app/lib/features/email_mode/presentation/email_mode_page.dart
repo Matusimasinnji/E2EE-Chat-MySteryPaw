@@ -1,11 +1,12 @@
 // ignore_for_file: deprecated_member_use
 
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../app/app_bottom_nav.dart';
 import '../../../core/auth/session_controller.dart';
 import '../../../features/conversations/data/conversation_local_settings.dart';
 import '../../../features/keys/data/device_key_repository.dart';
@@ -60,6 +61,7 @@ class _EmailModePageState extends ConsumerState<EmailModePage> {
     await ref
         .read(conversationLocalSettingsProvider)
         .setEmailModeEnabled(userId, enabled);
+    ref.invalidate(emailModeEnabledProvider(userId));
     _reloadSettings();
   }
 
@@ -146,10 +148,75 @@ class _EmailModePageState extends ConsumerState<EmailModePage> {
     }
   }
 
+  Future<void> _addRecipient() async {
+    final userId = ref.read(sessionControllerProvider).user?.id;
+    if (userId == null) return;
+    final emailController = TextEditingController();
+    final remarkController = TextEditingController();
+    final result = await showDialog<EmailRecipient>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('添加收件人'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: emailController,
+              keyboardType: TextInputType.emailAddress,
+              decoration: const InputDecoration(labelText: '收件人邮箱'),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: remarkController,
+              decoration: const InputDecoration(labelText: '备注'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () {
+              final email = emailController.text.trim();
+              if (email.isEmpty || !email.contains('@')) return;
+              final now = DateTime.now().millisecondsSinceEpoch;
+              Navigator.of(context).pop(
+                EmailRecipient(
+                  id: _newId('mail_rcpt'),
+                  userId: userId,
+                  emailAddress: email,
+                  remark: remarkController.text.trim(),
+                  createdAt: now,
+                  updatedAt: now,
+                ),
+              );
+            },
+            child: const Text('保存'),
+          ),
+        ],
+      ),
+    );
+    emailController.dispose();
+    remarkController.dispose();
+    if (result == null) return;
+    await ref.read(emailModeRepositoryProvider).saveRecipient(result);
+    ref.invalidate(emailRecipientsProvider);
+  }
+
+  String _newId(String prefix) {
+    final random = Random.secure();
+    final bytes = List<int>.generate(16, (_) => random.nextInt(256));
+    final hex =
+        bytes.map((byte) => byte.toRadixString(16).padLeft(2, '0')).join();
+    return '${prefix}_$hex';
+  }
+
   @override
   Widget build(BuildContext context) {
     final accounts = ref.watch(emailAccountsProvider);
-    final userId = ref.watch(sessionControllerProvider).user?.id;
+    final recipients = ref.watch(emailRecipientsProvider);
     return Scaffold(
       appBar: AppBar(title: const Text('邮箱模式')),
       body: FutureBuilder<_EmailModeSettingsSnapshot>(
@@ -158,67 +225,68 @@ class _EmailModePageState extends ConsumerState<EmailModePage> {
           final settings =
               settingsSnapshot.data ?? const _EmailModeSettingsSnapshot();
           return accounts.when(
-            data: (items) => _EmailModeContent(
-              settings: settings,
-              accounts: items,
-              onEnabledChanged: _setEnabled,
-              onAddAccount: () => context.push('/email-mode/accounts/new'),
-              onDeleteAccount: (account) async {
-                await ref
-                    .read(emailModeRepositoryProvider)
-                    .deleteAccount(account.userId, account.id);
-                ref.invalidate(emailAccountsProvider);
-              },
-              onCheckAccount: (account) async {
-                final repository = ref.read(emailModeRepositoryProvider);
-                final credential =
-                    await repository.readCredential(account.credentialRef);
-                final result =
-                    const MailTransportService().checkAccountConfiguration(
-                  account,
-                  hasCredential: credential != null && credential.isNotEmpty,
-                );
-                await repository.updateAccountHealth(
-                  account,
-                  lastSendSuccessAt: result.isUsable && result.canSend
-                      ? DateTime.now().millisecondsSinceEpoch
-                      : null,
-                  lastReceiveSuccessAt: result.isUsable && result.canReceive
-                      ? DateTime.now().millisecondsSinceEpoch
-                      : null,
-                  lastError: result.isUsable ? '' : result.message,
-                );
-                ref.invalidate(emailAccountsProvider);
-                if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text(result.message)),
+            data: (items) => recipients.when(
+              data: (recipientItems) => _EmailModeContent(
+                settings: settings,
+                accounts: items,
+                recipients: recipientItems,
+                onEnabledChanged: _setEnabled,
+                onAddAccount: () => context.push('/email-mode/accounts/new'),
+                onAddRecipient: _addRecipient,
+                onDeleteRecipient: (recipient) async {
+                  await ref
+                      .read(emailModeRepositoryProvider)
+                      .deleteRecipient(recipient.userId, recipient.id);
+                  ref.invalidate(emailRecipientsProvider);
+                },
+                onDeleteAccount: (account) async {
+                  await ref
+                      .read(emailModeRepositoryProvider)
+                      .deleteAccount(account.userId, account.id);
+                  ref.invalidate(emailAccountsProvider);
+                },
+                onCheckAccount: (account) async {
+                  final repository = ref.read(emailModeRepositoryProvider);
+                  final credential =
+                      await repository.readCredential(account.credentialRef);
+                  final result =
+                      const MailTransportService().checkAccountConfiguration(
+                    account,
+                    hasCredential: credential != null && credential.isNotEmpty,
                   );
-                }
-              },
-              onOpenImport: () => context.push('/email-mode/import'),
-              onOpenChatCards: () => context.push('/email-mode/chat-cards'),
-              onReceiptModeChanged: _setReceiptMode,
-              onCrossCheckModeChanged: _setCrossCheckMode,
-              onStrictVerificationChanged: _setStrictVerification,
-              onPrivacySubjectChanged: _setPrivacySubject,
-              onPaddingModeChanged: _setPaddingMode,
-              onCopySamplePackage: _copySamplePackage,
+                  await repository.updateAccountHealth(
+                    account,
+                    lastSendSuccessAt: result.isUsable && result.canSend
+                        ? DateTime.now().millisecondsSinceEpoch
+                        : null,
+                    lastReceiveSuccessAt: result.isUsable && result.canReceive
+                        ? DateTime.now().millisecondsSinceEpoch
+                        : null,
+                    lastError: result.isUsable ? '' : result.message,
+                  );
+                  ref.invalidate(emailAccountsProvider);
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text(result.message)),
+                    );
+                  }
+                },
+                onOpenImport: () => context.push('/email-mode/import'),
+                onOpenChatCards: () => context.push('/email-mode/chat-cards'),
+                onReceiptModeChanged: _setReceiptMode,
+                onCrossCheckModeChanged: _setCrossCheckMode,
+                onStrictVerificationChanged: _setStrictVerification,
+                onPrivacySubjectChanged: _setPrivacySubject,
+                onPaddingModeChanged: _setPaddingMode,
+                onCopySamplePackage: _copySamplePackage,
+              ),
+              loading: () => const Center(child: CircularProgressIndicator()),
+              error: (error, _) => Center(child: Text('加载失败：$error')),
             ),
             loading: () => const Center(child: CircularProgressIndicator()),
             error: (error, _) => Center(child: Text('加载失败：$error')),
           );
         },
-      ),
-      bottomNavigationBar: FutureBuilder<bool>(
-        future: userId == null
-            ? Future.value(false)
-            : ref.watch(conversationLocalSettingsProvider).emailModeEnabled(
-                  userId,
-                ),
-        builder: (context, snapshot) => AppBottomNav(
-          currentIndex: 2,
-          emailModeEnabled: snapshot.data ?? true,
-        ),
       ),
     );
   }
@@ -228,8 +296,11 @@ class _EmailModeContent extends StatelessWidget {
   const _EmailModeContent({
     required this.settings,
     required this.accounts,
+    required this.recipients,
     required this.onEnabledChanged,
     required this.onAddAccount,
+    required this.onAddRecipient,
+    required this.onDeleteRecipient,
     required this.onDeleteAccount,
     required this.onCheckAccount,
     required this.onOpenImport,
@@ -244,8 +315,11 @@ class _EmailModeContent extends StatelessWidget {
 
   final _EmailModeSettingsSnapshot settings;
   final List<EmailAccount> accounts;
+  final List<EmailRecipient> recipients;
   final ValueChanged<bool> onEnabledChanged;
   final VoidCallback onAddAccount;
+  final VoidCallback onAddRecipient;
+  final ValueChanged<EmailRecipient> onDeleteRecipient;
   final ValueChanged<EmailAccount> onDeleteAccount;
   final ValueChanged<EmailAccount> onCheckAccount;
   final VoidCallback onOpenImport;
@@ -276,6 +350,35 @@ class _EmailModeContent extends StatelessWidget {
               subtitle: const Text('开启后可通过邮箱发送和接收端到端加密包。'),
               value: settings.enabled,
               onChanged: onEnabledChanged,
+            ),
+          ],
+        ),
+        SettingsGroup(
+          title: '收件人',
+          children: [
+            SettingsRow(
+              title: '自定义收件人邮箱',
+              subtitle:
+                  recipients.isEmpty ? '未添加收件人' : '${recipients.length} 个收件人',
+              leading: const Icon(Icons.alternate_email_outlined),
+              onTap: onAddRecipient,
+            ),
+            for (final recipient in recipients)
+              ListTile(
+                leading: const Icon(Icons.mail_outline),
+                title: Text(recipient.title),
+                subtitle: Text(recipient.emailAddress),
+                trailing: IconButton(
+                  tooltip: '删除收件人',
+                  icon: const Icon(Icons.delete_outline),
+                  onPressed: () => onDeleteRecipient(recipient),
+                ),
+              ),
+            SettingsRow(
+              title: '添加收件人',
+              subtitle: '保存收件人邮箱和本地备注',
+              leading: const Icon(Icons.add_circle_outline),
+              onTap: onAddRecipient,
             ),
           ],
         ),

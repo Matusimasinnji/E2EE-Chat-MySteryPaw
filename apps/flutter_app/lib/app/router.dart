@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'main_shell.dart';
 import '../core/auth/session_controller.dart';
 import '../features/auth/presentation/login_page.dart';
 import '../features/contacts/presentation/contact_detail_page.dart';
@@ -11,6 +12,7 @@ import '../features/conversations/presentation/conversation_list_page.dart';
 import '../features/email_mode/presentation/email_account_edit_page.dart';
 import '../features/email_mode/presentation/email_mode_chat_cards_page.dart';
 import '../features/email_mode/presentation/email_mode_page.dart';
+import '../features/email_mode/presentation/email_workbench_page.dart';
 import '../features/email_mode/presentation/mail_package_import_page.dart';
 import '../features/keys/presentation/device_keys_page.dart';
 import '../features/onboarding/presentation/onboarding_page.dart';
@@ -58,28 +60,57 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/onboarding',
         builder: (context, state) => const OnboardingDrawerPage(),
       ),
-      GoRoute(
-        path: '/chats',
-        pageBuilder: (context, state) => const NoTransitionPage(
-          child: ConversationListPage(),
-        ),
-      ),
-      GoRoute(
-        path: '/contacts',
-        pageBuilder: (context, state) => const NoTransitionPage(
-          child: ContactsPage(),
-        ),
+      StatefulShellRoute.indexedStack(
+        builder: (context, state, navigationShell) {
+          return MainShell(navigationShell: navigationShell);
+        },
+        branches: [
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/chats',
+                pageBuilder: (context, state) => const NoTransitionPage(
+                  child: ConversationListPage(),
+                ),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/contacts',
+                pageBuilder: (context, state) => const NoTransitionPage(
+                  child: ContactsPage(),
+                ),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/email',
+                pageBuilder: (context, state) => const NoTransitionPage(
+                  child: EmailWorkbenchPage(),
+                ),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/me',
+                pageBuilder: (context, state) => const NoTransitionPage(
+                  child: MyPage(),
+                ),
+              ),
+            ],
+          ),
+        ],
       ),
       GoRoute(
         path: '/contacts/:contactId',
         builder: (context, state) => ContactDetailPage(
           contactId: state.pathParameters['contactId']!,
-        ),
-      ),
-      GoRoute(
-        path: '/me',
-        pageBuilder: (context, state) => const NoTransitionPage(
-          child: MyPage(),
         ),
       ),
       GoRoute(
@@ -97,10 +128,6 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/app-lock',
         builder: (context, state) => const AppLockPage(),
-      ),
-      GoRoute(
-        path: '/email',
-        builder: (context, state) => const EmailModePage(),
       ),
       GoRoute(
         path: '/email-mode',

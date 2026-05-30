@@ -5,7 +5,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
-import '../../../app/app_bottom_nav.dart';
 import '../../../core/auth/session_controller.dart';
 import '../../../core/errors/app_error.dart';
 import '../../../core/network/service_connectivity.dart';
@@ -550,17 +549,6 @@ class _ConversationListPageState extends ConsumerState<ConversationListPage> {
             },
           );
         },
-      ),
-      bottomNavigationBar: FutureBuilder<bool>(
-        future: currentUserId == null
-            ? Future.value(false)
-            : ref
-                .watch(conversationLocalSettingsProvider)
-                .emailModeEnabled(currentUserId),
-        builder: (context, snapshot) => AppBottomNav(
-          currentIndex: 0,
-          emailModeEnabled: snapshot.data ?? false,
-        ),
       ),
     );
   }

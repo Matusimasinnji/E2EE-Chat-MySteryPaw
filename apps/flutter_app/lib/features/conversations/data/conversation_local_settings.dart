@@ -6,6 +6,11 @@ final conversationLocalSettingsProvider =
   return ConversationLocalSettings();
 });
 
+final emailModeEnabledProvider =
+    FutureProvider.family<bool, String>((ref, userId) {
+  return ref.watch(conversationLocalSettingsProvider).emailModeEnabled(userId);
+});
+
 enum MailReceiptMode {
   off,
   manual,

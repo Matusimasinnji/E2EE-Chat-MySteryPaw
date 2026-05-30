@@ -205,3 +205,47 @@ class EmailAccount {
     );
   }
 }
+
+class EmailRecipient {
+  const EmailRecipient({
+    required this.id,
+    required this.userId,
+    required this.emailAddress,
+    required this.remark,
+    required this.createdAt,
+    required this.updatedAt,
+    this.lastUsedAt,
+  });
+
+  final String id;
+  final String userId;
+  final String emailAddress;
+  final String remark;
+  final int createdAt;
+  final int updatedAt;
+  final int? lastUsedAt;
+
+  String get title => remark.trim().isEmpty ? emailAddress : remark.trim();
+
+  factory EmailRecipient.fromJson(Map<String, dynamic> json) {
+    return EmailRecipient(
+      id: json['id']?.toString() ?? '',
+      userId: json['userId']?.toString() ?? '',
+      emailAddress: json['emailAddress']?.toString() ?? '',
+      remark: json['remark']?.toString() ?? '',
+      createdAt: int.tryParse(json['createdAt']?.toString() ?? '') ?? 0,
+      updatedAt: int.tryParse(json['updatedAt']?.toString() ?? '') ?? 0,
+      lastUsedAt: int.tryParse(json['lastUsedAt']?.toString() ?? ''),
+    );
+  }
+
+  Map<String, Object?> toJson() => {
+        'id': id,
+        'userId': userId,
+        'emailAddress': emailAddress,
+        'remark': remark,
+        'createdAt': createdAt,
+        'updatedAt': updatedAt,
+        if (lastUsedAt != null) 'lastUsedAt': lastUsedAt,
+      };
+}

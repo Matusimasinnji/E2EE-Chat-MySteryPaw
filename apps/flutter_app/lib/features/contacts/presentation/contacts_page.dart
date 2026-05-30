@@ -7,7 +7,6 @@ import 'package:go_router/go_router.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
-import '../../../app/app_bottom_nav.dart';
 import '../../../core/auth/session_controller.dart';
 import '../../../core/errors/app_error.dart';
 import '../../../security/message_crypto.dart';
@@ -687,17 +686,6 @@ class ContactsPage extends ConsumerWidget {
             ],
           );
         },
-      ),
-      bottomNavigationBar: FutureBuilder<bool>(
-        future: user == null
-            ? Future.value(false)
-            : ref.watch(conversationLocalSettingsProvider).emailModeEnabled(
-                  user.id,
-                ),
-        builder: (context, snapshot) => AppBottomNav(
-          currentIndex: 1,
-          emailModeEnabled: snapshot.data ?? false,
-        ),
       ),
     );
   }

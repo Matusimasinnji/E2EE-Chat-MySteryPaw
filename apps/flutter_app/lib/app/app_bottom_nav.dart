@@ -5,11 +5,13 @@ class AppBottomNav extends StatelessWidget {
   const AppBottomNav({
     required this.currentIndex,
     required this.emailModeEnabled,
+    this.onDestinationSelected,
     super.key,
   });
 
   final int currentIndex;
   final bool emailModeEnabled;
+  final ValueChanged<int>? onDestinationSelected;
 
   @override
   Widget build(BuildContext context) {
@@ -39,27 +41,27 @@ class AppBottomNav extends StatelessWidget {
     final selectedIndex =
         currentIndex.clamp(0, destinations.length - 1).toInt();
 
-    return SafeArea(
-      top: false,
-      child: NavigationBar(
-        selectedIndex: selectedIndex,
-        onDestinationSelected: (index) {
-          if (index == 0) {
-            context.go('/chats');
-            return;
-          }
-          if (index == 1) {
-            context.go('/contacts');
-            return;
-          }
-          if (emailModeEnabled && index == 2) {
-            context.go('/email');
-            return;
-          }
-          context.go('/me');
-        },
-        destinations: destinations,
-      ),
+    return NavigationBar(
+      selectedIndex: selectedIndex,
+      onDestinationSelected: onDestinationSelected ??
+          (index) => _defaultNavigation(context, index),
+      destinations: destinations,
     );
+  }
+
+  void _defaultNavigation(BuildContext context, int index) {
+    if (index == 0) {
+      context.go('/chats');
+      return;
+    }
+    if (index == 1) {
+      context.go('/contacts');
+      return;
+    }
+    if (emailModeEnabled && index == 2) {
+      context.go('/email');
+      return;
+    }
+    context.go('/me');
   }
 }

@@ -17,6 +17,13 @@ final emailAccountsProvider =
   return ref.watch(emailModeRepositoryProvider).listAccounts(userId);
 });
 
+final emailRecipientsProvider =
+    FutureProvider.autoDispose<List<EmailRecipient>>((ref) {
+  final userId = ref.watch(sessionControllerProvider).user?.id;
+  if (userId == null) return Future.value(const <EmailRecipient>[]);
+  return ref.watch(emailModeRepositoryProvider).listRecipients(userId);
+});
+
 class EmailModeRepository {
   EmailModeRepository({FlutterSecureStorage? storage})
       : _storage = storage ?? const FlutterSecureStorage();
@@ -24,6 +31,7 @@ class EmailModeRepository {
   final FlutterSecureStorage _storage;
 
   String _accountsKey(String userId) => 'emailMode.$userId.accounts';
+  String _recipientsKey(String userId) => 'emailMode.$userId.recipients';
   String credentialKey(String credentialRef) =>
       'emailMode.credential.$credentialRef';
 
@@ -101,6 +109,46 @@ class EmailModeRepository {
         lastSendSuccessAt: lastSendSuccessAt,
         lastReceiveSuccessAt: lastReceiveSuccessAt,
         lastError: lastError,
+      ),
+    );
+  }
+
+  Future<List<EmailRecipient>> listRecipients(String userId) async {
+    final raw = await _storage.read(key: _recipientsKey(userId));
+    if (raw == null || raw.isEmpty) return const [];
+    final decoded = jsonDecode(raw);
+    if (decoded is! List) return const [];
+    return decoded
+        .whereType<Map<String, dynamic>>()
+        .map(EmailRecipient.fromJson)
+        .where((recipient) => recipient.userId == userId)
+        .toList(growable: false);
+  }
+
+  Future<void> saveRecipient(EmailRecipient recipient) async {
+    final recipients = [...await listRecipients(recipient.userId)];
+    final index = recipients.indexWhere((item) => item.id == recipient.id);
+    if (index >= 0) {
+      recipients[index] = recipient;
+    } else {
+      recipients.add(recipient);
+    }
+    recipients.sort((a, b) => a.title.compareTo(b.title));
+    await _storage.write(
+      key: _recipientsKey(recipient.userId),
+      value: jsonEncode(
+        recipients.map((recipient) => recipient.toJson()).toList(),
+      ),
+    );
+  }
+
+  Future<void> deleteRecipient(String userId, String recipientId) async {
+    final recipients = [...await listRecipients(userId)];
+    recipients.removeWhere((recipient) => recipient.id == recipientId);
+    await _storage.write(
+      key: _recipientsKey(userId),
+      value: jsonEncode(
+        recipients.map((recipient) => recipient.toJson()).toList(),
       ),
     );
   }

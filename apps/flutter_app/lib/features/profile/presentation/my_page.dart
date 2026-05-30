@@ -8,7 +8,6 @@ import 'package:go_router/go_router.dart';
 
 import 'dart:io';
 import 'package:path_provider/path_provider.dart';
-import '../../../app/app_bottom_nav.dart';
 import '../../../app/app_version.dart';
 import '../../../app/theme_mode_controller.dart';
 import '../../../config/api_base_url_controller.dart';
@@ -664,20 +663,6 @@ class MyPage extends ConsumerWidget {
           ),
         ],
       ),
-      bottomNavigationBar: FutureBuilder<bool>(
-        future: user == null
-            ? Future.value(false)
-            : ref.watch(conversationLocalSettingsProvider).emailModeEnabled(
-                  user.id,
-                ),
-        builder: (context, snapshot) {
-          final enabled = snapshot.data ?? false;
-          return AppBottomNav(
-            currentIndex: enabled ? 3 : 2,
-            emailModeEnabled: enabled,
-          );
-        },
-      ),
     );
   }
 }
@@ -1064,6 +1049,7 @@ class _EmailModeAppRows extends ConsumerWidget {
               value: enabled,
               onChanged: (value) async {
                 await settings.setEmailModeEnabled(userId, value);
+                ref.invalidate(emailModeEnabledProvider(userId));
                 ref.read(_emailModeAppRowsRefreshProvider.notifier).state++;
               },
             ),
