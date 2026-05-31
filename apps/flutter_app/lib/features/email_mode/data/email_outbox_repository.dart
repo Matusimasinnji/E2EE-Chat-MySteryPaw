@@ -13,9 +13,12 @@ enum EmailOutboxTargetType {
 enum EmailOutboxTaskStatus {
   draft,
   ready,
+  copied,
+  manualSent,
   sending,
   sent,
   failed,
+  cancelled,
 }
 
 class EmailOutboxTask {
@@ -54,6 +57,14 @@ class EmailOutboxTask {
   final String? innerPayloadType;
   final String? conversationId;
   final String? plaintextPreviewLocalOnly;
+
+  bool get localDevOnly => error?.contains('local-dev-only') == true;
+
+  String get cryptoMode {
+    if (isPlaceholderPackage) return 'placeholder';
+    if (localDevOnly) return 'local-dev-only';
+    return 'mail-package';
+  }
 
   factory EmailOutboxTask.fromJson(Map<String, dynamic> json) {
     return EmailOutboxTask(
@@ -133,9 +144,12 @@ extension EmailOutboxTaskStatusX on EmailOutboxTaskStatus {
     return switch (this) {
       EmailOutboxTaskStatus.draft => 'Draft',
       EmailOutboxTaskStatus.ready => 'Ready',
+      EmailOutboxTaskStatus.copied => 'Copied',
+      EmailOutboxTaskStatus.manualSent => 'Manual sent',
       EmailOutboxTaskStatus.sending => 'Sending',
       EmailOutboxTaskStatus.sent => 'Sent',
       EmailOutboxTaskStatus.failed => 'Failed',
+      EmailOutboxTaskStatus.cancelled => 'Cancelled',
     };
   }
 }
@@ -171,6 +185,7 @@ class EmailOutboxRepository {
   Future<List<EmailOutboxTask>> listTasks(
     String userId, {
     String? targetId,
+    EmailOutboxTaskStatus? status,
   }) async {
     final raw = await _storage.read(key: _key(userId));
     if (raw == null || raw.isEmpty) return const [];
@@ -181,6 +196,7 @@ class EmailOutboxRepository {
         .map(EmailOutboxTask.fromJson)
         .where((task) => task.userId == userId)
         .where((task) => targetId == null || task.targetId == targetId)
+        .where((task) => status == null || task.status == status)
         .toList(growable: false)
       ..sort((left, right) => right.createdAt.compareTo(left.createdAt));
     return tasks;
@@ -222,6 +238,39 @@ class EmailOutboxRepository {
       updatedAt: DateTime.now().millisecondsSinceEpoch,
     );
     await _writeTasks(userId, tasks);
+  }
+
+  Future<void> markCopied(String userId, String taskId) {
+    return updateTaskStatus(userId, taskId, EmailOutboxTaskStatus.copied);
+  }
+
+  Future<void> markManualSent(String userId, String taskId) {
+    return updateTaskStatus(userId, taskId, EmailOutboxTaskStatus.manualSent);
+  }
+
+  Future<void> markSending(String userId, String taskId) {
+    return updateTaskStatus(userId, taskId, EmailOutboxTaskStatus.sending);
+  }
+
+  Future<void> markSent(String userId, String taskId) {
+    return updateTaskStatus(userId, taskId, EmailOutboxTaskStatus.sent);
+  }
+
+  Future<void> markFailed(String userId, String taskId, String error) {
+    return updateTaskStatus(
+      userId,
+      taskId,
+      EmailOutboxTaskStatus.failed,
+      error: error,
+    );
+  }
+
+  Future<void> cancelTask(String userId, String taskId) {
+    return updateTaskStatus(userId, taskId, EmailOutboxTaskStatus.cancelled);
+  }
+
+  Future<void> restoreReady(String userId, String taskId) {
+    return updateTaskStatus(userId, taskId, EmailOutboxTaskStatus.ready);
   }
 
   Future<void> _writeTasks(

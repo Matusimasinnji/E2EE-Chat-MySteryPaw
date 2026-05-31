@@ -7,16 +7,20 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/auth/session_controller.dart';
 import '../../contacts/data/contact_repository.dart';
+import '../../conversations/data/conversation_cache_repository.dart';
 import '../../conversations/data/conversation_local_settings.dart';
 import '../../keys/data/device_key_repository.dart';
 import '../../settings/presentation/widgets/settings_group.dart';
 import '../data/email_account_models.dart';
 import '../data/email_mode_repository.dart';
 import '../data/email_outbox_repository.dart';
+import '../data/mail_imap_receive_service.dart';
 import '../data/mail_inner_payload_models.dart';
 import '../data/mail_package_codec.dart';
+import '../data/mail_package_import_store.dart';
 import '../data/mail_package_security_service.dart';
 import '../data/mail_payload_crypto_service.dart';
+import '../data/mail_smtp_send_service.dart';
 
 class EmailWorkbenchPage extends ConsumerStatefulWidget {
   const EmailWorkbenchPage({super.key});
@@ -78,6 +82,11 @@ class _EmailWorkbenchPageState extends ConsumerState<EmailWorkbenchPage> {
               ),
         actions: [
           IconButton(
+            tooltip: '扫描收件箱',
+            icon: const Icon(Icons.mark_email_read_outlined),
+            onPressed: _scanInbox,
+          ),
+          IconButton(
             tooltip: '导入加密包',
             icon: const Icon(Icons.input_outlined),
             onPressed: () => context.push('/email-mode/import'),
@@ -105,6 +114,12 @@ class _EmailWorkbenchPageState extends ConsumerState<EmailWorkbenchPage> {
               onSubmit: _sendToSelectedTarget,
               onCopyLatestTask: _copyLatestTask,
               onDeleteTask: _deleteTask,
+              onCopyTask: _copyTask,
+              onManualSent: _markManualSent,
+              onCancelTask: _cancelTask,
+              onRestoreReady: _restoreReady,
+              onSendTask: _sendTaskBySmtp,
+              onShowDetails: _showTaskDetails,
             ),
     );
   }
@@ -236,8 +251,80 @@ class _EmailWorkbenchPageState extends ConsumerState<EmailWorkbenchPage> {
       _showSnack('暂无可复制的邮件包。');
       return;
     }
-    await Clipboard.setData(ClipboardData(text: tasks.first.mailBody));
+    await _copyTask(tasks.first);
     _showSnack('已复制最近邮件包。');
+  }
+
+  Future<void> _copyTask(EmailOutboxTask task) async {
+    await Clipboard.setData(ClipboardData(text: task.mailBody));
+    await ref.read(emailOutboxRepositoryProvider).markCopied(
+          task.userId,
+          task.id,
+        );
+    _invalidateTasks(task.targetId);
+    _showSnack('已复制邮件正文。');
+  }
+
+  Future<void> _markManualSent(EmailOutboxTask task) async {
+    await ref.read(emailOutboxRepositoryProvider).markManualSent(
+          task.userId,
+          task.id,
+        );
+    _invalidateTasks(task.targetId);
+    _showSnack('已标记为手动发送。');
+  }
+
+  Future<void> _cancelTask(EmailOutboxTask task) async {
+    await ref.read(emailOutboxRepositoryProvider).cancelTask(
+          task.userId,
+          task.id,
+        );
+    _invalidateTasks(task.targetId);
+    _showSnack('已取消任务。');
+  }
+
+  Future<void> _restoreReady(EmailOutboxTask task) async {
+    await ref.read(emailOutboxRepositoryProvider).restoreReady(
+          task.userId,
+          task.id,
+        );
+    _invalidateTasks(task.targetId);
+    _showSnack('已恢复为待发送。');
+  }
+
+  Future<void> _sendTaskBySmtp(EmailOutboxTask task) async {
+    if (task.error?.contains('local-dev-only') == true) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('确认发送开发密钥包？'),
+          content: const Text('当前使用本地开发密钥，仅适合测试，不能用于真实安全通信。'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('继续发送'),
+            ),
+          ],
+        ),
+      );
+      if (ok != true) return;
+    }
+    try {
+      await MailSmtpSendService(
+        emailRepository: ref.read(emailModeRepositoryProvider),
+        outboxRepository: ref.read(emailOutboxRepositoryProvider),
+      ).sendTask(userId: task.userId, taskId: task.id);
+      _showSnack('SMTP 发送成功。');
+    } catch (error) {
+      _showSnack('SMTP 发送失败：$error');
+    } finally {
+      _invalidateTasks(task.targetId);
+      ref.invalidate(emailAccountsProvider);
+    }
   }
 
   Future<void> _deleteTask(EmailOutboxTask task) async {
@@ -248,6 +335,167 @@ class _EmailWorkbenchPageState extends ConsumerState<EmailWorkbenchPage> {
     ref.invalidate(emailOutboxTasksProvider);
     ref.invalidate(emailOutboxTasksForTargetProvider(task.targetId));
     _showSnack('已删除邮件任务。');
+  }
+
+  void _invalidateTasks(String targetId) {
+    ref.invalidate(emailOutboxTasksProvider);
+    ref.invalidate(emailOutboxTasksForTargetProvider(targetId));
+  }
+
+  Future<void> _showTaskDetails(EmailOutboxTask task) async {
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('邮件任务详情'),
+        content: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text('收件邮箱：${task.toEmail}'),
+              Text('发件账号：${task.fromAccountId}'),
+              Text('packageId：${task.packageId}'),
+              Text('状态：${task.status.label}'),
+              Text(
+                  '创建时间：${DateTime.fromMillisecondsSinceEpoch(task.createdAt)}'),
+              Text(
+                  '更新时间：${DateTime.fromMillisecondsSinceEpoch(task.updatedAt)}'),
+              Text('cryptoMode：${task.cryptoMode}'),
+              if (task.error != null && task.error!.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(task.error!),
+                ),
+              const SizedBox(height: 8),
+              const Text(MailPayloadCryptoService.localDevWarning),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('关闭'),
+          ),
+          FilledButton.icon(
+            onPressed: () async {
+              Navigator.of(context).pop();
+              await _copyTask(task);
+            },
+            icon: const Icon(Icons.copy_outlined),
+            label: const Text('复制邮件正文'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _scanInbox() async {
+    final userId = ref.read(sessionControllerProvider).user?.id;
+    if (userId == null) return;
+    final accounts = await ref.read(emailAccountsProvider.future);
+    final receiveAccounts =
+        accounts.where((account) => account.enabled && account.role.canReceive);
+    if (receiveAccounts.isEmpty) {
+      _showSnack('没有可收件邮箱账号，请先在邮箱设置中配置。');
+      return;
+    }
+    final service = MailImapReceiveService(
+      emailRepository: ref.read(emailModeRepositoryProvider),
+      importStore: MailPackageImportStore(),
+      conversationCache: ref.read(conversationCacheRepositoryProvider),
+      identityKeyManager: ref.read(identityKeyManagerProvider),
+    );
+    final results = <MailImapScanResult>[];
+    for (final account in receiveAccounts) {
+      try {
+        results.add(await service.scanAccount(
+          userId: userId,
+          account: account,
+          limit: 20,
+        ));
+      } catch (error) {
+        _showSnack('${account.emailAddress} 扫描失败：$error');
+      }
+    }
+    ref.invalidate(emailAccountsProvider);
+    if (!mounted) return;
+    if (results.isEmpty) {
+      _showSnack('未完成任何收件箱扫描。');
+      return;
+    }
+    await _showScanResults(userId, results);
+  }
+
+  Future<void> _showScanResults(
+    String userId,
+    List<MailImapScanResult> results,
+  ) async {
+    final service = MailImapReceiveService(
+      emailRepository: ref.read(emailModeRepositoryProvider),
+      importStore: MailPackageImportStore(),
+      conversationCache: ref.read(conversationCacheRepositoryProvider),
+      identityKeyManager: ref.read(identityKeyManagerProvider),
+    );
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (context) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          children: [
+            const ListTile(
+              leading: Icon(Icons.mark_email_read_outlined),
+              title: Text('收件箱扫描结果'),
+              subtitle: Text('本轮只做手动扫描和解密预览，不会自动写入聊天。'),
+            ),
+            for (final scan in results) ...[
+              ListTile(
+                title: Text(scan.account.emailAddress),
+                subtitle: Text(
+                  '扫描 ${scan.scannedMessages} 封 / 发现 ${scan.foundPackages} 个包 / '
+                  '重复 ${scan.duplicatePackages} / 可解密 ${scan.decryptedPackages} / '
+                  '失败 ${scan.decryptFailed} / 可写入 ${scan.applicableMessages}',
+                ),
+              ),
+              for (final result in scan.results)
+                ListTile(
+                  leading: Icon(
+                    result.canApply
+                        ? Icons.download_done_outlined
+                        : Icons.info_outline,
+                  ),
+                  title: Text(result.packageId),
+                  subtitle: Text(
+                    [
+                      result.status.name,
+                      result.payload?.type.name ?? '',
+                      result.error ?? '',
+                    ].where((item) => item.isNotEmpty).join(' / '),
+                  ),
+                  trailing: result.canApply
+                      ? FilledButton(
+                          onPressed: () async {
+                            final applied = await service.applyScanResult(
+                              userId: userId,
+                              result: result,
+                              localDevOnly: true,
+                            );
+                            if (!context.mounted) return;
+                            Navigator.of(context).pop();
+                            if (!mounted) return;
+                            _showSnack(applied.message ?? '已写入聊天。');
+                          },
+                          child: const Text('写入聊天'),
+                        )
+                      : null,
+                ),
+            ],
+          ],
+        ),
+      ),
+    );
   }
 
   Future<String?> _resolveTargetEmail(_EmailTarget target) async {
@@ -706,6 +954,12 @@ class _EmailThreadView extends ConsumerWidget {
     required this.onSubmit,
     required this.onCopyLatestTask,
     required this.onDeleteTask,
+    required this.onCopyTask,
+    required this.onManualSent,
+    required this.onCancelTask,
+    required this.onRestoreReady,
+    required this.onSendTask,
+    required this.onShowDetails,
   });
 
   final _EmailTarget target;
@@ -713,6 +967,12 @@ class _EmailThreadView extends ConsumerWidget {
   final VoidCallback onSubmit;
   final ValueChanged<_EmailTarget> onCopyLatestTask;
   final ValueChanged<EmailOutboxTask> onDeleteTask;
+  final ValueChanged<EmailOutboxTask> onCopyTask;
+  final ValueChanged<EmailOutboxTask> onManualSent;
+  final ValueChanged<EmailOutboxTask> onCancelTask;
+  final ValueChanged<EmailOutboxTask> onRestoreReady;
+  final ValueChanged<EmailOutboxTask> onSendTask;
+  final ValueChanged<EmailOutboxTask> onShowDetails;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -761,34 +1021,46 @@ class _EmailThreadView extends ConsumerWidget {
                   }
                   return [
                     for (final task in items)
-                      Card(
-                        elevation: 0,
-                        child: ListTile(
-                          leading: const Icon(Icons.outbox_outlined),
-                          title: Text(
-                            task.isPlaceholderPackage
-                                ? '占位包/演示包：${task.status.label}'
-                                : '本地加密包：${task.status.label}',
-                          ),
-                          subtitle: Text(
-                            [
-                              '收件：${task.toEmail}',
-                              'packageId: ${task.packageId}',
-                              if (task.plaintextPreviewLocalOnly != null)
-                                '本地预览：${task.plaintextPreviewLocalOnly}',
-                              task.error ?? '',
-                            ].where((line) => line.isNotEmpty).join('\n'),
-                          ),
-                          isThreeLine: true,
-                          trailing: task.status == EmailOutboxTaskStatus.ready
-                              ? IconButton(
-                                  tooltip: '删除任务',
-                                  icon: const Icon(Icons.delete_outline),
-                                  onPressed: () => onDeleteTask(task),
-                                )
-                              : null,
-                        ),
+                      _EmailTaskCard(
+                        task: task,
+                        onCopy: onCopyTask,
+                        onManualSent: onManualSent,
+                        onCancel: onCancelTask,
+                        onRestoreReady: onRestoreReady,
+                        onSend: onSendTask,
+                        onShowDetails: onShowDetails,
+                        onDelete: onDeleteTask,
                       ),
+                    if (DateTime.now().millisecondsSinceEpoch < 0)
+                      for (final task in items)
+                        Card(
+                          elevation: 0,
+                          child: ListTile(
+                            leading: const Icon(Icons.outbox_outlined),
+                            title: Text(
+                              task.isPlaceholderPackage
+                                  ? '占位包/演示包：${task.status.label}'
+                                  : '本地加密包：${task.status.label}',
+                            ),
+                            subtitle: Text(
+                              [
+                                '收件：${task.toEmail}',
+                                'packageId: ${task.packageId}',
+                                if (task.plaintextPreviewLocalOnly != null)
+                                  '本地预览：${task.plaintextPreviewLocalOnly}',
+                                task.error ?? '',
+                              ].where((line) => line.isNotEmpty).join('\n'),
+                            ),
+                            isThreeLine: true,
+                            trailing: task.status == EmailOutboxTaskStatus.ready
+                                ? IconButton(
+                                    tooltip: '删除任务',
+                                    icon: const Icon(Icons.delete_outline),
+                                    onPressed: () => onDeleteTask(task),
+                                  )
+                                : null,
+                          ),
+                        ),
                   ];
                 },
                 loading: () => const [
@@ -811,6 +1083,119 @@ class _EmailThreadView extends ConsumerWidget {
         ),
       ],
     );
+  }
+}
+
+class _EmailTaskCard extends StatelessWidget {
+  const _EmailTaskCard({
+    required this.task,
+    required this.onCopy,
+    required this.onManualSent,
+    required this.onCancel,
+    required this.onRestoreReady,
+    required this.onSend,
+    required this.onShowDetails,
+    required this.onDelete,
+  });
+
+  final EmailOutboxTask task;
+  final ValueChanged<EmailOutboxTask> onCopy;
+  final ValueChanged<EmailOutboxTask> onManualSent;
+  final ValueChanged<EmailOutboxTask> onCancel;
+  final ValueChanged<EmailOutboxTask> onRestoreReady;
+  final ValueChanged<EmailOutboxTask> onSend;
+  final ValueChanged<EmailOutboxTask> onShowDetails;
+  final ValueChanged<EmailOutboxTask> onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final actions = _actions();
+    return Card(
+      elevation: 0,
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Column(
+          children: [
+            ListTile(
+              leading: const Icon(Icons.outbox_outlined),
+              title: Text(
+                task.isPlaceholderPackage
+                    ? '占位包：${task.status.label}'
+                    : '本地加密包：${task.status.label}',
+              ),
+              subtitle: Text(
+                [
+                  '收件：${task.toEmail}',
+                  'packageId: ${task.packageId}',
+                  if (task.plaintextPreviewLocalOnly != null)
+                    '本地预览：${task.plaintextPreviewLocalOnly}',
+                  task.error ?? '',
+                ].where((line) => line.isNotEmpty).join('\n'),
+              ),
+              isThreeLine: true,
+            ),
+            if (actions.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Wrap(spacing: 8, runSpacing: 4, children: actions),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _actions() {
+    TextButton action(String label, VoidCallback onPressed) {
+      return TextButton(onPressed: onPressed, child: Text(label));
+    }
+
+    return switch (task.status) {
+      EmailOutboxTaskStatus.ready => [
+          action('复制正文', () => onCopy(task)),
+          action('SMTP 发送', () => onSend(task)),
+          action('标记手动发送', () => onManualSent(task)),
+          action('取消', () => onCancel(task)),
+          action('删除', () => onDelete(task)),
+        ],
+      EmailOutboxTaskStatus.copied => [
+          action('再次复制', () => onCopy(task)),
+          action('SMTP 发送', () => onSend(task)),
+          action('标记手动发送', () => onManualSent(task)),
+          action('取消', () => onCancel(task)),
+        ],
+      EmailOutboxTaskStatus.manualSent => [
+          action('详情', () => onShowDetails(task)),
+          action('复制正文', () => onCopy(task)),
+        ],
+      EmailOutboxTaskStatus.sending => [
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+            child: Text('发送中'),
+          ),
+        ],
+      EmailOutboxTaskStatus.sent => [
+          action('详情', () => onShowDetails(task)),
+          action('复制正文', () => onCopy(task)),
+        ],
+      EmailOutboxTaskStatus.failed => [
+          action('重试 SMTP', () => onSend(task)),
+          action('复制正文', () => onCopy(task)),
+          action('恢复待发送', () => onRestoreReady(task)),
+          action('删除', () => onDelete(task)),
+        ],
+      EmailOutboxTaskStatus.cancelled => [
+          action('恢复待发送', () => onRestoreReady(task)),
+          action('删除', () => onDelete(task)),
+        ],
+      EmailOutboxTaskStatus.draft => [
+          action('恢复待发送', () => onRestoreReady(task)),
+          action('删除', () => onDelete(task)),
+        ],
+    };
   }
 }
 

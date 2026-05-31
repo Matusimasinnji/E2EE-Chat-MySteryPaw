@@ -142,6 +142,10 @@ class EmailModeRepository {
     int? lastSendSuccessAt,
     int? lastReceiveSuccessAt,
     int? localCheckAt,
+    int? lastSmtpCheckAt,
+    int? lastImapCheckAt,
+    String? lastSmtpError,
+    String? lastImapError,
     String? lastError,
   }) {
     return saveAccount(
@@ -150,6 +154,10 @@ class EmailModeRepository {
         lastSendSuccessAt: lastSendSuccessAt,
         lastReceiveSuccessAt: lastReceiveSuccessAt,
         localCheckAt: localCheckAt,
+        lastSmtpCheckAt: lastSmtpCheckAt,
+        lastImapCheckAt: lastImapCheckAt,
+        lastSmtpError: lastSmtpError,
+        lastImapError: lastImapError,
         lastError: lastError,
       ),
     );

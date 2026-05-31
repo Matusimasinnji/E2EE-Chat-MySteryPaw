@@ -3,12 +3,17 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/auth/session_controller.dart';
+import '../../../features/conversations/data/conversation_cache_repository.dart';
 import '../../../features/conversations/data/conversation_local_settings.dart';
 import '../../../features/settings/presentation/widgets/settings_group.dart';
 import '../data/email_account_models.dart';
 import '../data/email_mode_repository.dart';
 import '../data/email_mode_settings.dart';
+import '../data/email_outbox_repository.dart';
 import '../data/email_provider_presets.dart';
+import '../data/mail_imap_receive_service.dart';
+import '../data/mail_package_import_store.dart';
+import '../data/mail_smtp_send_service.dart';
 import '../data/mail_transport_service.dart';
 
 class EmailModePage extends ConsumerStatefulWidget {
@@ -116,6 +121,35 @@ class _EmailModePageState extends ConsumerState<EmailModePage> {
     _showSnack(result.message);
   }
 
+  Future<void> _testSmtpLogin(EmailAccount account) async {
+    try {
+      await MailSmtpSendService(
+        emailRepository: ref.read(emailModeRepositoryProvider),
+        outboxRepository: ref.read(emailOutboxRepositoryProvider),
+      ).testLogin(account: account);
+      ref.invalidate(emailAccountsProvider);
+      _showSnack('SMTP 登录测试成功。');
+    } catch (error) {
+      ref.invalidate(emailAccountsProvider);
+      _showSnack('SMTP 登录测试失败：$error');
+    }
+  }
+
+  Future<void> _testImapLogin(EmailAccount account) async {
+    try {
+      await MailImapReceiveService(
+        emailRepository: ref.read(emailModeRepositoryProvider),
+        importStore: MailPackageImportStore(),
+        conversationCache: ref.read(conversationCacheRepositoryProvider),
+      ).testLogin(account: account);
+      ref.invalidate(emailAccountsProvider);
+      _showSnack('IMAP 登录测试成功。');
+    } catch (error) {
+      ref.invalidate(emailAccountsProvider);
+      _showSnack('IMAP 登录测试失败：$error');
+    }
+  }
+
   Future<void> _setDefaultSender(EmailAccount account) async {
     if (!account.role.canSend) {
       _showSnack('只收件账号不能设为默认发件账号');
@@ -182,6 +216,8 @@ class _EmailModePageState extends ConsumerState<EmailModePage> {
                   context.push('/email-mode/accounts/${account.id}/edit'),
               onDeleteAccount: _deleteAccount,
               onCheckAccount: _checkAccount,
+              onTestSmtpLogin: _testSmtpLogin,
+              onTestImapLogin: _testImapLogin,
               onSetDefaultSender: _setDefaultSender,
               onReceiptModeChanged: _setReceiptMode,
               onCrossCheckModeChanged: _setCrossCheckMode,
@@ -208,6 +244,8 @@ class _EmailModeContent extends StatelessWidget {
     required this.onEditAccount,
     required this.onDeleteAccount,
     required this.onCheckAccount,
+    required this.onTestSmtpLogin,
+    required this.onTestImapLogin,
     required this.onSetDefaultSender,
     required this.onReceiptModeChanged,
     required this.onCrossCheckModeChanged,
@@ -224,6 +262,8 @@ class _EmailModeContent extends StatelessWidget {
   final ValueChanged<EmailAccount> onEditAccount;
   final ValueChanged<EmailAccount> onDeleteAccount;
   final ValueChanged<EmailAccount> onCheckAccount;
+  final ValueChanged<EmailAccount> onTestSmtpLogin;
+  final ValueChanged<EmailAccount> onTestImapLogin;
   final ValueChanged<EmailAccount> onSetDefaultSender;
   final ValueChanged<MailReceiptMode> onReceiptModeChanged;
   final ValueChanged<MailKeyCrossCheckMode> onCrossCheckModeChanged;
@@ -289,10 +329,14 @@ class _EmailModeContent extends StatelessWidget {
                     onSelected: (value) {
                       if (value == 'edit') onEditAccount(account);
                       if (value == 'check') onCheckAccount(account);
+                      if (value == 'smtp') onTestSmtpLogin(account);
+                      if (value == 'imap') onTestImapLogin(account);
                       if (value == 'default') onSetDefaultSender(account);
                       if (value == 'delete') onDeleteAccount(account);
                     },
                     itemBuilder: (context) => const [
+                      PopupMenuItem(value: 'smtp', child: Text('测试 SMTP 登录')),
+                      PopupMenuItem(value: 'imap', child: Text('测试 IMAP 登录')),
                       PopupMenuItem(value: 'edit', child: Text('编辑账号')),
                       PopupMenuItem(value: 'check', child: Text('检查本地配置')),
                       PopupMenuItem(value: 'default', child: Text('设为默认发件')),

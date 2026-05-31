@@ -71,6 +71,10 @@ class EmailAccount {
     this.lastSendSuccessAt,
     this.lastReceiveSuccessAt,
     this.localCheckAt,
+    this.lastSmtpCheckAt,
+    this.lastImapCheckAt,
+    this.lastSmtpError,
+    this.lastImapError,
     this.lastError,
   });
 
@@ -95,9 +99,22 @@ class EmailAccount {
   final int? lastSendSuccessAt;
   final int? lastReceiveSuccessAt;
   final int? localCheckAt;
+  final int? lastSmtpCheckAt;
+  final int? lastImapCheckAt;
+  final String? lastSmtpError;
+  final String? lastImapError;
   final String? lastError;
 
   EmailAccountHealthStatus get healthStatus {
+    if (lastSmtpError?.isNotEmpty == true) {
+      return EmailAccountHealthStatus.sendFailed;
+    }
+    if (lastImapError?.isNotEmpty == true) {
+      return EmailAccountHealthStatus.receiveFailed;
+    }
+    if (lastSmtpCheckAt != null || lastImapCheckAt != null) {
+      return EmailAccountHealthStatus.ok;
+    }
     final error = lastError?.toLowerCase() ?? '';
     if (error.contains('smtp') || error.contains('send')) {
       return EmailAccountHealthStatus.sendFailed;
@@ -145,6 +162,10 @@ class EmailAccount {
       lastReceiveSuccessAt:
           int.tryParse(json['lastReceiveSuccessAt']?.toString() ?? ''),
       localCheckAt: int.tryParse(json['localCheckAt']?.toString() ?? ''),
+      lastSmtpCheckAt: int.tryParse(json['lastSmtpCheckAt']?.toString() ?? ''),
+      lastImapCheckAt: int.tryParse(json['lastImapCheckAt']?.toString() ?? ''),
+      lastSmtpError: json['lastSmtpError']?.toString(),
+      lastImapError: json['lastImapError']?.toString(),
       lastError: json['lastError']?.toString(),
     );
   }
@@ -172,6 +193,12 @@ class EmailAccount {
         if (lastReceiveSuccessAt != null)
           'lastReceiveSuccessAt': lastReceiveSuccessAt,
         if (localCheckAt != null) 'localCheckAt': localCheckAt,
+        if (lastSmtpCheckAt != null) 'lastSmtpCheckAt': lastSmtpCheckAt,
+        if (lastImapCheckAt != null) 'lastImapCheckAt': lastImapCheckAt,
+        if (lastSmtpError != null && lastSmtpError!.isNotEmpty)
+          'lastSmtpError': lastSmtpError,
+        if (lastImapError != null && lastImapError!.isNotEmpty)
+          'lastImapError': lastImapError,
         if (lastError != null && lastError!.isNotEmpty) 'lastError': lastError,
       };
 
@@ -194,6 +221,10 @@ class EmailAccount {
     int? lastSendSuccessAt,
     int? lastReceiveSuccessAt,
     int? localCheckAt,
+    int? lastSmtpCheckAt,
+    int? lastImapCheckAt,
+    String? lastSmtpError,
+    String? lastImapError,
     String? lastError,
   }) {
     return EmailAccount(
@@ -218,6 +249,10 @@ class EmailAccount {
       lastSendSuccessAt: lastSendSuccessAt ?? this.lastSendSuccessAt,
       lastReceiveSuccessAt: lastReceiveSuccessAt ?? this.lastReceiveSuccessAt,
       localCheckAt: localCheckAt ?? this.localCheckAt,
+      lastSmtpCheckAt: lastSmtpCheckAt ?? this.lastSmtpCheckAt,
+      lastImapCheckAt: lastImapCheckAt ?? this.lastImapCheckAt,
+      lastSmtpError: lastSmtpError ?? this.lastSmtpError,
+      lastImapError: lastImapError ?? this.lastImapError,
       lastError: lastError ?? this.lastError,
     );
   }

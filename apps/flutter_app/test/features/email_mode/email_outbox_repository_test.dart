@@ -103,6 +103,74 @@ void main() {
     expect(updated.error, 'failed');
   });
 
+  test('status helpers move through manual and smtp states', () async {
+    await repository.saveTask(task('1'));
+
+    await repository.markCopied('user_a', '1');
+    expect(
+      (await repository.listTasks('user_a')).single.status,
+      EmailOutboxTaskStatus.copied,
+    );
+
+    await repository.markManualSent('user_a', '1');
+    expect(
+      (await repository.listTasks('user_a')).single.status,
+      EmailOutboxTaskStatus.manualSent,
+    );
+
+    await repository.markSending('user_a', '1');
+    expect(
+      (await repository.listTasks('user_a')).single.status,
+      EmailOutboxTaskStatus.sending,
+    );
+
+    await repository.markSent('user_a', '1');
+    expect(
+      (await repository.listTasks('user_a')).single.status,
+      EmailOutboxTaskStatus.sent,
+    );
+
+    await repository.markFailed('user_a', '1', 'smtp failed');
+    final failed = (await repository.listTasks('user_a')).single;
+    expect(failed.status, EmailOutboxTaskStatus.failed);
+    expect(failed.error, 'smtp failed');
+
+    await repository.cancelTask('user_a', '1');
+    expect(
+      (await repository.listTasks('user_a')).single.status,
+      EmailOutboxTaskStatus.cancelled,
+    );
+
+    await repository.restoreReady('user_a', '1');
+    expect(
+      (await repository.listTasks('user_a')).single.status,
+      EmailOutboxTaskStatus.ready,
+    );
+  });
+
+  test('listTasks filters by target and status', () async {
+    await repository.saveTask(task('1'));
+    await repository.saveTask(
+      task('2').copyWith(status: EmailOutboxTaskStatus.failed),
+    );
+
+    expect(
+      await repository.listTasks(
+        'user_a',
+        status: EmailOutboxTaskStatus.ready,
+      ),
+      hasLength(1),
+    );
+    expect(
+      await repository.listTasks(
+        'user_a',
+        targetId: 'contact_1',
+        status: EmailOutboxTaskStatus.failed,
+      ),
+      hasLength(1),
+    );
+  });
+
   test('deleteTask removes one task', () async {
     await repository.saveTask(task('1'));
     await repository.saveTask(task('2'));

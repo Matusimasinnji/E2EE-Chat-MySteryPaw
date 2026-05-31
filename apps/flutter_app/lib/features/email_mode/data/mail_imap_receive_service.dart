@@ -1,0 +1,449 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import '../../../security/identity_key_manager.dart';
+import '../../conversations/data/conversation_cache_repository.dart';
+import 'email_account_models.dart';
+import 'email_mode_repository.dart';
+import 'mail_import_apply_service.dart';
+import 'mail_inner_payload_models.dart';
+import 'mail_package_codec.dart';
+import 'mail_package_import_store.dart';
+import 'mail_package_models.dart';
+import 'mail_package_security_service.dart';
+import 'mail_payload_crypto_service.dart';
+
+class MailImapException implements Exception {
+  const MailImapException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+class MailImapConnectRequest {
+  const MailImapConnectRequest({
+    required this.host,
+    required this.port,
+    required this.secure,
+    required this.username,
+    required this.password,
+    this.limit = 20,
+  });
+
+  final String host;
+  final int port;
+  final bool secure;
+  final String username;
+  final String password;
+  final int limit;
+}
+
+class MailImapRawMessage {
+  const MailImapRawMessage({
+    required this.id,
+    required this.subject,
+    required this.body,
+  });
+
+  final String id;
+  final String subject;
+  final String body;
+}
+
+abstract class MailImapTransport {
+  Future<void> checkLogin(MailImapConnectRequest request);
+
+  Future<List<MailImapRawMessage>> fetchRecentMessages(
+    MailImapConnectRequest request,
+  );
+}
+
+class MailImapPackageResult {
+  const MailImapPackageResult({
+    required this.packageId,
+    required this.status,
+    this.canonicalHash,
+    this.payload,
+    this.canApply = false,
+    this.mailBody,
+    this.error,
+  });
+
+  final String packageId;
+  final MailPackageImportStatus status;
+  final String? canonicalHash;
+  final MailTypedInnerPayload? payload;
+  final bool canApply;
+  final String? mailBody;
+  final String? error;
+}
+
+class MailImapScanResult {
+  const MailImapScanResult({
+    required this.account,
+    required this.scannedMessages,
+    required this.foundPackages,
+    required this.duplicatePackages,
+    required this.decryptedPackages,
+    required this.decryptFailed,
+    required this.applicableMessages,
+    required this.results,
+  });
+
+  final EmailAccount account;
+  final int scannedMessages;
+  final int foundPackages;
+  final int duplicatePackages;
+  final int decryptedPackages;
+  final int decryptFailed;
+  final int applicableMessages;
+  final List<MailImapPackageResult> results;
+}
+
+class MailImapReceiveService {
+  MailImapReceiveService({
+    required EmailModeRepository emailRepository,
+    required MailPackageImportStore importStore,
+    required ConversationCacheRepository conversationCache,
+    IdentityKeyManager? identityKeyManager,
+    MailImapTransport? transport,
+  })  : _emailRepository = emailRepository,
+        _importStore = importStore,
+        _conversationCache = conversationCache,
+        _identityKeyManager = identityKeyManager ?? IdentityKeyManager(),
+        _transport = transport ?? SocketMailImapTransport();
+
+  final EmailModeRepository _emailRepository;
+  final MailPackageImportStore _importStore;
+  final ConversationCacheRepository _conversationCache;
+  final IdentityKeyManager _identityKeyManager;
+  final MailImapTransport _transport;
+
+  Future<void> testLogin({required EmailAccount account}) async {
+    final credential = await _emailRepository.readCredential(
+      account.credentialRef,
+    );
+    final request = _buildRequest(account, credential, limit: 1);
+    try {
+      await _transport.checkLogin(request);
+      await _emailRepository.updateAccountHealth(
+        account,
+        lastImapCheckAt: DateTime.now().millisecondsSinceEpoch,
+        lastImapError: '',
+        lastError: '',
+      );
+    } catch (error) {
+      final message = _safeError(error);
+      await _emailRepository.updateAccountHealth(
+        account,
+        lastImapError: message,
+        lastError: message,
+      );
+      throw MailImapException(message);
+    }
+  }
+
+  Future<MailImapScanResult> scanAccount({
+    required String userId,
+    required EmailAccount account,
+    int limit = 20,
+  }) async {
+    final credential = await _emailRepository.readCredential(
+      account.credentialRef,
+    );
+    final request = _buildRequest(account, credential, limit: limit);
+    final messages = await _transport.fetchRecentMessages(request);
+    final codec = MailPackageCodec();
+    final security = MailPackageSecurityService(codec: codec);
+    final material = await _identityKeyManager.readMaterial();
+    final imported = await _importStore.importedPackageIds(userId);
+    final conversations = await _conversationCache.readConversations(userId);
+    final conversationIds = conversations.map((item) => item.id).toSet();
+    var found = 0;
+    var duplicate = 0;
+    var decrypted = 0;
+    var decryptFailed = 0;
+    var applicable = 0;
+    final results = <MailImapPackageResult>[];
+
+    for (final message in messages) {
+      final text = '${message.subject}\n${message.body}';
+      if (!text.contains(MailPackageCodec.beginMarker) &&
+          !text.contains('E2EE-CHAT')) {
+        continue;
+      }
+      found += 1;
+      MailPackageEnvelope envelope;
+      try {
+        envelope = codec.parseMailBody(text);
+      } catch (error) {
+        decryptFailed += 1;
+        results.add(MailImapPackageResult(
+          packageId: message.id,
+          status: MailPackageImportStatus.invalidEnvelope,
+          error: _safeError(error),
+        ));
+        continue;
+      }
+      if (imported.contains(envelope.packageId)) {
+        duplicate += 1;
+        results.add(MailImapPackageResult(
+          packageId: envelope.packageId,
+          status: MailPackageImportStatus.duplicatePackage,
+        ));
+        continue;
+      }
+      try {
+        codec.validateEnvelope(envelope);
+        if (material == null) {
+          throw const MailImapException('Local identity key is not ready.');
+        }
+        final signatureOk = await security.verifyEnvelopeSignature(
+          envelope: envelope,
+          senderIdentityPublicKey: material.record.identityPublicKey,
+        );
+        if (!signatureOk) {
+          throw const MailImapException('Invalid mail package signature.');
+        }
+        final innerJson = await MailPayloadCryptoService().decryptLocalDev(
+          userId: userId,
+          payloadCiphertext: envelope.payloadCiphertext,
+          payloadNonce: envelope.payloadNonce,
+        );
+        final decoded = jsonDecode(innerJson);
+        if (decoded is! Map<String, dynamic>) {
+          throw const FormatException('Inner payload is not an object.');
+        }
+        final payload = MailInnerPayload.fromJson(decoded).toTyped();
+        final canApply = payload is MailMessageInnerPayload &&
+            conversationIds.contains(payload.conversationId);
+        decrypted += 1;
+        if (canApply) applicable += 1;
+        results.add(MailImapPackageResult(
+          packageId: envelope.packageId,
+          status: MailPackageImportStatus.decryptedPreview,
+          canonicalHash: envelope.integrity.canonicalHash,
+          payload: payload,
+          canApply: canApply,
+          mailBody: message.body,
+        ));
+      } catch (error) {
+        decryptFailed += 1;
+        results.add(MailImapPackageResult(
+          packageId: envelope.packageId,
+          status: MailPackageImportStatus.decryptFailed,
+          error: _safeError(error),
+        ));
+      }
+    }
+
+    await _emailRepository.updateAccountHealth(
+      account,
+      lastReceiveSuccessAt: DateTime.now().millisecondsSinceEpoch,
+      lastImapError: '',
+      lastError: '',
+    );
+    return MailImapScanResult(
+      account: account,
+      scannedMessages: messages.length,
+      foundPackages: found,
+      duplicatePackages: duplicate,
+      decryptedPackages: decrypted,
+      decryptFailed: decryptFailed,
+      applicableMessages: applicable,
+      results: results,
+    );
+  }
+
+  Future<MailImportApplyResult> applyScanResult({
+    required String userId,
+    required MailImapPackageResult result,
+    required bool localDevOnly,
+  }) async {
+    final payload = result.payload;
+    if (payload is! MailMessageInnerPayload) {
+      return const MailImportApplyResult(
+        status: MailPackageImportStatus.unsupportedPayloadType,
+        message: 'This payload type can only be previewed.',
+      );
+    }
+    return MailImportApplyService(
+      cache: _conversationCache,
+      importStore: _importStore,
+    ).applyMessagePayloadToConversation(
+      userId: userId,
+      packageId: result.packageId,
+      canonicalHash: result.canonicalHash ?? 'imap-scan-preview',
+      payload: payload,
+      localDevOnly: localDevOnly,
+    );
+  }
+
+  MailImapConnectRequest _buildRequest(
+    EmailAccount account,
+    String? credential, {
+    required int limit,
+  }) {
+    if (!account.enabled) {
+      throw const MailImapException('Mail account is disabled.');
+    }
+    if (!account.role.canReceive) {
+      throw const MailImapException('Mail account cannot receive.');
+    }
+    if (account.imapHost.trim().isEmpty ||
+        account.imapPort <= 0 ||
+        account.imapPort > 65535) {
+      throw const MailImapException('IMAP host or port is not configured.');
+    }
+    if (credential == null || credential.isEmpty) {
+      throw const MailImapException('Mail account credential is missing.');
+    }
+    return MailImapConnectRequest(
+      host: account.imapHost.trim(),
+      port: account.imapPort,
+      secure: account.imapSecure,
+      username: account.emailAddress.trim(),
+      password: credential,
+      limit: limit,
+    );
+  }
+
+  String _safeError(Object error) {
+    final text = error.toString();
+    if (text.length <= 240) return text;
+    return '${text.substring(0, 240)}...';
+  }
+}
+
+class SocketMailImapTransport implements MailImapTransport {
+  const SocketMailImapTransport({this.timeout = const Duration(seconds: 25)});
+
+  final Duration timeout;
+
+  @override
+  Future<void> checkLogin(MailImapConnectRequest request) async {
+    final client = await _ImapClient.connect(request, timeout: timeout);
+    try {
+      await client.login(request);
+      await client.command('LOGOUT');
+    } finally {
+      await client.close();
+    }
+  }
+
+  @override
+  Future<List<MailImapRawMessage>> fetchRecentMessages(
+    MailImapConnectRequest request,
+  ) async {
+    final client = await _ImapClient.connect(request, timeout: timeout);
+    try {
+      await client.login(request);
+      await client.command('SELECT INBOX');
+      final search = await client.command('SEARCH ALL');
+      final ids = search
+          .expand((line) => line.startsWith('* SEARCH')
+              ? line.substring('* SEARCH'.length).trim().split(RegExp(r'\s+'))
+              : const <String>[])
+          .where((id) => id.trim().isNotEmpty)
+          .toList();
+      final recent = ids.length <= request.limit
+          ? ids
+          : ids.sublist(ids.length - request.limit);
+      final messages = <MailImapRawMessage>[];
+      for (final id in recent) {
+        final lines = await client.command('FETCH $id BODY.PEEK[]');
+        final raw = lines.join('\n');
+        messages.add(MailImapRawMessage(
+          id: id,
+          subject: _extractSubject(raw),
+          body: raw,
+        ));
+      }
+      await client.command('LOGOUT');
+      return messages;
+    } finally {
+      await client.close();
+    }
+  }
+
+  String _extractSubject(String raw) {
+    for (final line in raw.split('\n')) {
+      if (line.toLowerCase().startsWith('subject:')) {
+        return line.substring('subject:'.length).trim();
+      }
+    }
+    return '';
+  }
+}
+
+class _ImapClient {
+  _ImapClient._(this._socket, this._lines, this._timeout);
+
+  final Socket _socket;
+  final StreamIterator<String> _lines;
+  final Duration _timeout;
+  int _tag = 0;
+
+  static Future<_ImapClient> connect(
+    MailImapConnectRequest request, {
+    required Duration timeout,
+  }) async {
+    final socket = request.secure
+        ? await SecureSocket.connect(
+            request.host,
+            request.port,
+            timeout: timeout,
+          )
+        : await Socket.connect(request.host, request.port, timeout: timeout);
+    final client = _ImapClient._(
+      socket,
+      StreamIterator(utf8.decoder.bind(socket).transform(const LineSplitter())),
+      timeout,
+    );
+    final greeting = await client._nextLine();
+    if (!greeting.contains('OK')) {
+      throw MailImapException('IMAP greeting failed: $greeting');
+    }
+    return client;
+  }
+
+  Future<void> login(MailImapConnectRequest request) async {
+    await command(
+      'LOGIN ${_quote(request.username)} ${_quote(request.password)}',
+    );
+  }
+
+  Future<List<String>> command(String command) async {
+    final tag = 'A${(++_tag).toString().padLeft(4, '0')}';
+    _socket.write('$tag $command\r\n');
+    final lines = <String>[];
+    while (true) {
+      final line = await _nextLine();
+      lines.add(line);
+      if (line.startsWith('$tag ')) {
+        if (!line.contains(' OK')) {
+          throw MailImapException('IMAP command failed: $line');
+        }
+        return lines;
+      }
+    }
+  }
+
+  Future<String> _nextLine() async {
+    final hasLine = await _lines.moveNext().timeout(_timeout);
+    if (!hasLine) throw const MailImapException('IMAP connection closed.');
+    return _lines.current;
+  }
+
+  Future<void> close() async {
+    await _lines.cancel();
+    await _socket.close();
+  }
+
+  String _quote(String value) {
+    return '"${value.replaceAll('\\', r'\\').replaceAll('"', r'\"')}"';
+  }
+}
