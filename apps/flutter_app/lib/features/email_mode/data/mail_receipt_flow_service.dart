@@ -53,6 +53,21 @@ class MailReceiptFlowService {
     ];
     if (changed) {
       await _cache.writeMessages(userId, payload.conversationId, updated);
+      for (final message in updated) {
+        if (!_matchesReceipt(message, payload)) continue;
+        final plaintext = await _cache.readPlaintext(
+          userId,
+          payload.conversationId,
+          message.id,
+        );
+        if (plaintext == null || plaintext.contains('对方已收到')) continue;
+        await _cache.writePlaintext(
+          userId,
+          payload.conversationId,
+          message.id,
+          '$plaintext\n对方已收到',
+        );
+      }
     }
     await _importStore.writeRecord(
       userId,

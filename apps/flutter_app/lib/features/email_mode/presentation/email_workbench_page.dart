@@ -1,5 +1,7 @@
+import 'dart:convert';
 import 'dart:math';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -13,13 +15,19 @@ import '../../keys/data/device_key_repository.dart';
 import '../../settings/presentation/widgets/settings_group.dart';
 import '../data/email_account_models.dart';
 import '../data/email_mode_repository.dart';
+import '../data/email_outbox_queue_service.dart';
 import '../data/email_outbox_repository.dart';
+import '../data/mail_attachment_import_store.dart';
+import '../data/mail_attachment_package_service.dart';
 import '../data/mail_imap_receive_service.dart';
 import '../data/mail_inner_payload_models.dart';
 import '../data/mail_package_codec.dart';
 import '../data/mail_package_import_store.dart';
 import '../data/mail_package_security_service.dart';
 import '../data/mail_payload_crypto_service.dart';
+import '../data/mail_receipt_flow_service.dart';
+import '../data/mail_resend_flow_service.dart';
+import '../data/mail_revoke_flow_service.dart';
 import '../data/mail_smtp_send_service.dart';
 
 class EmailWorkbenchPage extends ConsumerStatefulWidget {
@@ -96,6 +104,20 @@ class _EmailWorkbenchPageState extends ConsumerState<EmailWorkbenchPage> {
             icon: const Icon(Icons.settings_outlined),
             onPressed: () => context.push('/email-mode'),
           ),
+          PopupMenuButton<String>(
+            onSelected: (value) {
+              if (value == 'sendQueue') _sendOutboxQueue();
+              if (value == 'pauseQueue') _pauseOutboxQueue();
+              if (value == 'resumeQueue') _resumeOutboxQueue();
+              if (value == 'clearHistory') _clearOutboxHistory();
+            },
+            itemBuilder: (context) => const [
+              PopupMenuItem(value: 'sendQueue', child: Text('批量发送队列')),
+              PopupMenuItem(value: 'pauseQueue', child: Text('暂停队列')),
+              PopupMenuItem(value: 'resumeQueue', child: Text('恢复队列')),
+              PopupMenuItem(value: 'clearHistory', child: Text('清理已取消任务')),
+            ],
+          ),
         ],
       ),
       body: _selectedTarget == null
@@ -120,6 +142,7 @@ class _EmailWorkbenchPageState extends ConsumerState<EmailWorkbenchPage> {
               onRestoreReady: _restoreReady,
               onSendTask: _sendTaskBySmtp,
               onShowDetails: _showTaskDetails,
+              onAttachFile: _attachFileToSelectedTarget,
             ),
     );
   }
@@ -244,6 +267,132 @@ class _EmailWorkbenchPageState extends ConsumerState<EmailWorkbenchPage> {
     _showSnack('已生成本地加密包：等待 SMTP 接入。');
   }
 
+  Future<void> _attachFileToSelectedTarget() async {
+    final user = ref.read(sessionControllerProvider).user;
+    final userId = user?.id;
+    final target = _selectedTarget;
+    if (userId == null || target == null) return;
+    final picked = await FilePicker.platform.pickFiles(withData: true);
+    final file = picked?.files.single;
+    final bytes = file?.bytes;
+    if (file == null || bytes == null || bytes.isEmpty) return;
+
+    final material = await ref.read(identityKeyManagerProvider).readMaterial();
+    if (material == null) {
+      _showSnack('请先生成本机身份密钥后再生成邮箱附件包。');
+      return;
+    }
+    final accounts = await ref.read(emailAccountsProvider.future);
+    final sendAccounts = accounts
+        .where((account) => account.enabled && account.role.canSend)
+        .toList(growable: false);
+    if (sendAccounts.isEmpty) {
+      _showSnack('没有可用发件账号，请先在邮箱设置中添加账号。');
+      return;
+    }
+    final toEmail = await _resolveTargetEmail(target);
+    if (toEmail == null || toEmail.trim().isEmpty) return;
+    final fromAccount = sendAccounts.firstWhere(
+      (account) => account.isDefaultSender,
+      orElse: () => sendAccounts.first,
+    );
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final senderDeviceId = material.record.serverDeviceId?.isNotEmpty == true
+        ? material.record.serverDeviceId!
+        : material.record.keyId;
+    final package = MailAttachmentPackageService().buildPackage(
+      conversationId: target.targetId,
+      attachmentId: _newId('mail_att'),
+      fileName: file.name,
+      mimeType: 'application/octet-stream',
+      bytes: bytes,
+      senderUserId: userId,
+      senderDeviceId: senderDeviceId,
+      createdAt: now,
+    );
+    final payloads = <MailTypedInnerPayload>[
+      package.manifest,
+      ...package.chunks,
+    ];
+    var index = 0;
+    for (final payload in payloads) {
+      index += 1;
+      await _savePayloadTask(
+        userId: userId,
+        target: target,
+        toEmail: toEmail,
+        fromAccount: fromAccount,
+        material: material,
+        payload: payload,
+        preview:
+            '${file.name} 分片 $index/${payloads.length} (${bytes.length} bytes)',
+      );
+    }
+    _invalidateTasks(target.targetId);
+    setState(() => _selectedTarget = target.copyWith(emailAddress: toEmail));
+    _showSnack('已生成附件邮箱包：${payloads.length} 个任务。');
+  }
+
+  Future<void> _savePayloadTask({
+    required String userId,
+    required _EmailTarget target,
+    required String toEmail,
+    required EmailAccount fromAccount,
+    required dynamic material,
+    required MailTypedInnerPayload payload,
+    required String preview,
+  }) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final codec = MailPackageCodec();
+    final payloadJson = codec.canonicalJson(payload.toJson());
+    final encryptedPayload = await MailPayloadCryptoService().encryptLocalDev(
+      userId: userId,
+      cleartext: payloadJson,
+    );
+    final security = MailPackageSecurityService(codec: codec);
+    final packageId = security.newPackageId();
+    final createdAtBucket = security.createdAtBucket(now);
+    final conversationId = _conversationIdForPayload(payload, target.targetId);
+    final envelope = await security.signEnvelope(
+      material: material,
+      packageId: packageId,
+      routingHint: security.routingHint(
+        routingSecret: 'local-dev-only:$userId',
+        conversationId: conversationId,
+        epochBucket: createdAtBucket,
+      ),
+      keyHint: security.keyHint(
+        conversationSecret: 'local-dev-only:$userId:$conversationId',
+        keyVersion: 0,
+      ),
+      createdAtBucket: createdAtBucket,
+      payloadCiphertext: encryptedPayload.payloadCiphertext,
+      payloadNonce: encryptedPayload.payloadNonce,
+      cipherSuite: MailPayloadCryptoService.localDevCipherSuite,
+    );
+    await ref.read(emailOutboxRepositoryProvider).saveTask(
+          EmailOutboxTask(
+            id: _newId('mail_task'),
+            userId: userId,
+            targetType: target.kind == _EmailTargetKind.contact
+                ? EmailOutboxTargetType.contact
+                : EmailOutboxTargetType.customRecipient,
+            targetId: target.targetId,
+            toEmail: toEmail,
+            fromAccountId: fromAccount.id,
+            packageId: packageId,
+            mailBody: codec.buildMailBody(envelope),
+            status: EmailOutboxTaskStatus.ready,
+            error: 'local-dev-only / ${payload.type.name} / 等待 SMTP 发送',
+            createdAt: now,
+            updatedAt: now,
+            innerPayloadType: payload.type.name,
+            conversationId: conversationId,
+            plaintextPreviewLocalOnly: preview,
+          ),
+        );
+  }
+
   Future<void> _copyLatestTask(_EmailTarget target) async {
     final tasks = await ref
         .read(emailOutboxTasksForTargetProvider(target.targetId).future);
@@ -335,6 +484,66 @@ class _EmailWorkbenchPageState extends ConsumerState<EmailWorkbenchPage> {
     ref.invalidate(emailOutboxTasksProvider);
     ref.invalidate(emailOutboxTasksForTargetProvider(task.targetId));
     _showSnack('已删除邮件任务。');
+  }
+
+  Future<void> _sendOutboxQueue() async {
+    final userId = ref.read(sessionControllerProvider).user?.id;
+    if (userId == null) return;
+    final smtp = MailSmtpSendService(
+      emailRepository: ref.read(emailModeRepositoryProvider),
+      outboxRepository: ref.read(emailOutboxRepositoryProvider),
+    );
+    final result = await EmailOutboxQueueService(
+      outboxRepository: ref.read(emailOutboxRepositoryProvider),
+      smtpService: smtp,
+    ).sendPending(userId: userId);
+    ref.invalidate(emailOutboxTasksProvider);
+    _showSnack(
+      '队列发送：尝试 ${result.attempted}，成功 ${result.sent}，失败 ${result.failed}，跳过 ${result.skipped}',
+    );
+  }
+
+  Future<void> _pauseOutboxQueue() async {
+    final userId = ref.read(sessionControllerProvider).user?.id;
+    if (userId == null) return;
+    await EmailOutboxQueueService(
+      outboxRepository: ref.read(emailOutboxRepositoryProvider),
+      smtpService: MailSmtpSendService(
+        emailRepository: ref.read(emailModeRepositoryProvider),
+        outboxRepository: ref.read(emailOutboxRepositoryProvider),
+      ),
+    ).pause(userId);
+    _showSnack('已暂停邮箱发送队列。');
+  }
+
+  Future<void> _resumeOutboxQueue() async {
+    final userId = ref.read(sessionControllerProvider).user?.id;
+    if (userId == null) return;
+    await EmailOutboxQueueService(
+      outboxRepository: ref.read(emailOutboxRepositoryProvider),
+      smtpService: MailSmtpSendService(
+        emailRepository: ref.read(emailModeRepositoryProvider),
+        outboxRepository: ref.read(emailOutboxRepositoryProvider),
+      ),
+    ).resume(userId);
+    _showSnack('已恢复邮箱发送队列。');
+  }
+
+  Future<void> _clearOutboxHistory() async {
+    final userId = ref.read(sessionControllerProvider).user?.id;
+    if (userId == null) return;
+    final removed = await EmailOutboxQueueService(
+      outboxRepository: ref.read(emailOutboxRepositoryProvider),
+      smtpService: MailSmtpSendService(
+        emailRepository: ref.read(emailModeRepositoryProvider),
+        outboxRepository: ref.read(emailOutboxRepositoryProvider),
+      ),
+    ).clearHistory(
+      userId: userId,
+      statuses: {EmailOutboxTaskStatus.cancelled},
+    );
+    ref.invalidate(emailOutboxTasksProvider);
+    _showSnack('已清理 $removed 个历史任务。');
   }
 
   void _invalidateTasks(String targetId) {
@@ -459,6 +668,14 @@ class _EmailWorkbenchPageState extends ConsumerState<EmailWorkbenchPage> {
                   '失败 ${scan.decryptFailed} / 可写入 ${scan.applicableMessages}',
                 ),
               ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Text(
+                  '附件 ${scan.attachmentPackages} / 回执 ${scan.receiptPackages} / '
+                  '撤回 ${scan.revokePackages} / 重传 ${scan.resendRequestPackages}',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ),
               for (final result in scan.results)
                 ListTile(
                   leading: Icon(
@@ -474,28 +691,379 @@ class _EmailWorkbenchPageState extends ConsumerState<EmailWorkbenchPage> {
                       result.error ?? '',
                     ].where((item) => item.isNotEmpty).join(' / '),
                   ),
-                  trailing: result.canApply
-                      ? FilledButton(
-                          onPressed: () async {
-                            final applied = await service.applyScanResult(
-                              userId: userId,
-                              result: result,
-                              localDevOnly: true,
-                            );
-                            if (!context.mounted) return;
-                            Navigator.of(context).pop();
-                            if (!mounted) return;
-                            _showSnack(applied.message ?? '已写入聊天。');
-                          },
-                          child: const Text('写入聊天'),
-                        )
-                      : null,
+                  trailing: _scanResultAction(
+                        context: context,
+                        userId: userId,
+                        scan: scan,
+                        result: result,
+                        service: service,
+                      ) ??
+                      (result.canApply
+                          ? FilledButton(
+                              onPressed: () async {
+                                final applied = await service.applyScanResult(
+                                  userId: userId,
+                                  result: result,
+                                  localDevOnly: true,
+                                );
+                                if (!context.mounted) return;
+                                Navigator.of(context).pop();
+                                if (!mounted) return;
+                                _showSnack(applied.message ?? '已写入聊天。');
+                              },
+                              child: const Text('写入聊天'),
+                            )
+                          : null),
                 ),
             ],
           ],
         ),
       ),
     );
+  }
+
+  Widget? _scanResultAction({
+    required BuildContext context,
+    required String userId,
+    required MailImapScanResult scan,
+    required MailImapPackageResult result,
+    required MailImapReceiveService service,
+  }) {
+    final payload = result.payload;
+    if (payload is MailMessageInnerPayload && result.canApply) {
+      return FilledButton(
+        onPressed: () => _applyMessageScanResult(
+          sheetContext: context,
+          userId: userId,
+          scan: scan,
+          result: result,
+          service: service,
+          payload: payload,
+        ),
+        child: const Text('写入聊天'),
+      );
+    }
+    if (payload is MailAttachmentManifestInnerPayload ||
+        payload is MailAttachmentChunkInnerPayload) {
+      return FilledButton(
+        onPressed: () => _importAttachmentScanResult(
+          sheetContext: context,
+          userId: userId,
+          result: result,
+          payload: payload as MailTypedInnerPayload,
+        ),
+        child: const Text('聚合附件'),
+      );
+    }
+    if (payload is MailReceiptInnerPayload) {
+      return FilledButton(
+        onPressed: () => _applyReceiptScanResult(
+          sheetContext: context,
+          userId: userId,
+          result: result,
+          payload: payload,
+        ),
+        child: const Text('应用回执'),
+      );
+    }
+    if (payload is MailRevokeInnerPayload) {
+      return FilledButton(
+        onPressed: () => _applyRevokeScanResult(
+          sheetContext: context,
+          userId: userId,
+          result: result,
+          payload: payload,
+        ),
+        child: const Text('应用撤回'),
+      );
+    }
+    if (payload is MailResendRequestInnerPayload) {
+      return FilledButton(
+        onPressed: () => _handleResendRequestScanResult(
+          sheetContext: context,
+          userId: userId,
+          payload: payload,
+        ),
+        child: const Text('生成重传'),
+      );
+    }
+    return null;
+  }
+
+  Future<void> _applyMessageScanResult({
+    required BuildContext sheetContext,
+    required String userId,
+    required MailImapScanResult scan,
+    required MailImapPackageResult result,
+    required MailImapReceiveService service,
+    required MailMessageInnerPayload payload,
+  }) async {
+    final applied = await service.applyScanResult(
+      userId: userId,
+      result: result,
+      localDevOnly: true,
+    );
+    if (sheetContext.mounted) Navigator.of(sheetContext).pop();
+    if (!mounted) return;
+    var message = applied.message ?? '已写入聊天。';
+    if (applied.applied) {
+      final receiptCreated = await _maybeCreateReceiptTask(
+        userId: userId,
+        scan: scan,
+        canonicalHash: result.canonicalHash ?? result.packageId,
+        payload: payload,
+      );
+      final resendCreated = await _maybeCreateMissingResendTask(
+        userId: userId,
+        scan: scan,
+        payload: payload,
+      );
+      if (receiptCreated) message = '$message 已生成回执待发送。';
+      if (resendCreated) message = '$message 检测到缺包，已生成重传请求。';
+    }
+    ref.invalidate(emailOutboxTasksProvider);
+    _showSnack(message);
+  }
+
+  Future<bool> _maybeCreateReceiptTask({
+    required String userId,
+    required MailImapScanResult scan,
+    required String canonicalHash,
+    required MailMessageInnerPayload payload,
+  }) async {
+    final mode = await ref
+        .read(conversationLocalSettingsProvider)
+        .mailReceiptMode(userId);
+    if (mode == MailReceiptMode.off) return false;
+    final material = await ref.read(identityKeyManagerProvider).readMaterial();
+    if (material == null) return false;
+    final accounts = await ref.read(emailAccountsProvider.future);
+    final sendAccounts = accounts
+        .where((account) => account.enabled && account.role.canSend)
+        .toList(growable: false);
+    if (sendAccounts.isEmpty) return false;
+    final senderDeviceId = material.record.serverDeviceId?.isNotEmpty == true
+        ? material.record.serverDeviceId!
+        : material.record.keyId;
+    final receipt = MailReceiptFlowService(
+      cache: ref.read(conversationCacheRepositoryProvider),
+      importStore: MailPackageImportStore(),
+    ).buildReceiptForMessage(
+      message: payload,
+      receivedEnvelopeHash: canonicalHash,
+      receiverUserId: userId,
+      receiverDeviceId: senderDeviceId,
+    );
+    final fromAccount = sendAccounts.firstWhere(
+      (account) => account.isDefaultSender,
+      orElse: () => sendAccounts.first,
+    );
+    await _savePayloadTask(
+      userId: userId,
+      target: _EmailTarget.customRecipient(
+        targetId: payload.conversationId,
+        title: '安全收据',
+        emailAddress: scan.account.emailAddress,
+      ),
+      toEmail: scan.account.emailAddress,
+      fromAccount: fromAccount,
+      material: material,
+      payload: receipt,
+      preview: 'receipt seq:${payload.messageSeq}',
+    );
+    return true;
+  }
+
+  Future<bool> _maybeCreateMissingResendTask({
+    required String userId,
+    required MailImapScanResult scan,
+    required MailMessageInnerPayload payload,
+  }) async {
+    final messages = await ref
+        .read(conversationCacheRepositoryProvider)
+        .readMessages(userId, payload.conversationId);
+    final seqs = <int>[];
+    for (final message in messages) {
+      final seq = _messageSeq(message.headerJson);
+      if (seq != null && seq > 0) seqs.add(seq);
+    }
+    if (seqs.isEmpty) return false;
+    seqs.sort();
+    final previous = seqs.where((seq) => seq < payload.messageSeq).lastOrNull;
+    if (previous == null) return false;
+    final gap = payload.messageSeq - previous;
+    if (gap <= 1 || gap > 100) return false;
+    final missing = [
+      for (var seq = previous + 1; seq < payload.messageSeq; seq += 1) seq,
+    ];
+    if (missing.isEmpty) return false;
+    final material = await ref.read(identityKeyManagerProvider).readMaterial();
+    if (material == null) return false;
+    final accounts = await ref.read(emailAccountsProvider.future);
+    final sendAccounts = accounts
+        .where((account) => account.enabled && account.role.canSend)
+        .toList(growable: false);
+    if (sendAccounts.isEmpty) return false;
+    final fromAccount = sendAccounts.firstWhere(
+      (account) => account.isDefaultSender,
+      orElse: () => sendAccounts.first,
+    );
+    final senderDeviceId = material.record.serverDeviceId?.isNotEmpty == true
+        ? material.record.serverDeviceId!
+        : material.record.keyId;
+    final request = MailResendFlowService(
+      outboxRepository: ref.read(emailOutboxRepositoryProvider),
+    ).buildResendRequest(
+      conversationId: payload.conversationId,
+      missingSeq: missing,
+      requesterDeviceId: senderDeviceId,
+    );
+    await _savePayloadTask(
+      userId: userId,
+      target: _EmailTarget.customRecipient(
+        targetId: payload.conversationId,
+        title: '缺包重传请求',
+        emailAddress: scan.account.emailAddress,
+      ),
+      toEmail: scan.account.emailAddress,
+      fromAccount: fromAccount,
+      material: material,
+      payload: request,
+      preview: 'resend missing:${missing.join(',')}',
+    );
+    return true;
+  }
+
+  Future<void> _importAttachmentScanResult({
+    required BuildContext sheetContext,
+    required String userId,
+    required MailImapPackageResult result,
+    required MailTypedInnerPayload payload,
+  }) async {
+    final store = MailAttachmentImportStore(
+      cache: ref.read(conversationCacheRepositoryProvider),
+    );
+    MailAttachmentImportProgress progress;
+    String senderUserId = 'unknown-email-sender';
+    String senderDeviceId = 'unknown-email-device';
+    String attachmentId;
+    if (payload is MailAttachmentManifestInnerPayload) {
+      attachmentId = payload.attachmentId;
+      senderUserId = payload.senderUserId;
+      senderDeviceId = payload.senderDeviceId;
+      progress = await store.saveManifest(userId: userId, manifest: payload);
+    } else if (payload is MailAttachmentChunkInnerPayload) {
+      attachmentId = payload.attachmentId;
+      senderDeviceId = payload.senderDeviceId;
+      progress = await store.saveChunk(userId: userId, chunk: payload);
+    } else {
+      return;
+    }
+    final assembled = await store.assembleAndWriteToChat(
+      userId: userId,
+      attachmentId: attachmentId,
+      packageId: result.packageId,
+      senderUserId: senderUserId,
+      senderDeviceId: senderDeviceId,
+    );
+    if (sheetContext.mounted) Navigator.of(sheetContext).pop();
+    if (!mounted) return;
+    if (assembled.complete) {
+      _showSnack('附件已重组并写入聊天。');
+    } else {
+      final missing = assembled.missingIndexes.isNotEmpty
+          ? assembled.missingIndexes.join(',')
+          : progress.missingIndexes.join(',');
+      _showSnack('附件分片已缓存，缺少 ${assembled.missingIndexes.length} 个分片：$missing');
+    }
+  }
+
+  Future<void> _applyReceiptScanResult({
+    required BuildContext sheetContext,
+    required String userId,
+    required MailImapPackageResult result,
+    required MailReceiptInnerPayload payload,
+  }) async {
+    final applied = await MailReceiptFlowService(
+      cache: ref.read(conversationCacheRepositoryProvider),
+      importStore: MailPackageImportStore(),
+    ).applyReceipt(
+      userId: userId,
+      packageId: result.packageId,
+      canonicalHash: result.canonicalHash ?? result.packageId,
+      payload: payload,
+    );
+    if (sheetContext.mounted) Navigator.of(sheetContext).pop();
+    if (!mounted) return;
+    _showSnack(applied ? '回执已应用到聊天状态。' : '回执目标消息不存在或已处理。');
+  }
+
+  Future<void> _applyRevokeScanResult({
+    required BuildContext sheetContext,
+    required String userId,
+    required MailImapPackageResult result,
+    required MailRevokeInnerPayload payload,
+  }) async {
+    final revokerUserId = await _senderUserIdForSeq(
+      userId,
+      payload.conversationId,
+      payload.targetSeq,
+    );
+    final applied = await MailRevokeFlowService(
+      cache: ref.read(conversationCacheRepositoryProvider),
+      importStore: MailPackageImportStore(),
+    ).applyRevoke(
+      userId: userId,
+      packageId: result.packageId,
+      canonicalHash: result.canonicalHash ?? result.packageId,
+      payload: payload,
+      revokerUserId: revokerUserId ?? '',
+    );
+    if (sheetContext.mounted) Navigator.of(sheetContext).pop();
+    if (!mounted) return;
+    _showSnack(
+      applied.applied ? '撤回已应用。' : applied.message,
+    );
+  }
+
+  Future<void> _handleResendRequestScanResult({
+    required BuildContext sheetContext,
+    required String userId,
+    required MailResendRequestInnerPayload payload,
+  }) async {
+    final count = await MailResendFlowService(
+      outboxRepository: ref.read(emailOutboxRepositoryProvider),
+    ).rebuildTasksForRequest(userId: userId, request: payload);
+    if (sheetContext.mounted) Navigator.of(sheetContext).pop();
+    if (!mounted) return;
+    ref.invalidate(emailOutboxTasksProvider);
+    _showSnack(count > 0 ? '已生成 $count 个重传任务。' : '没有找到可重传的本地邮件包。');
+  }
+
+  int? _messageSeq(String headerJson) {
+    try {
+      final decoded = jsonDecode(headerJson);
+      if (decoded is Map<String, dynamic>) {
+        return int.tryParse(decoded['messageSeq']?.toString() ?? '');
+      }
+    } catch (_) {
+      // Ignore malformed cached headers.
+    }
+    return null;
+  }
+
+  Future<String?> _senderUserIdForSeq(
+    String userId,
+    String conversationId,
+    int seq,
+  ) async {
+    final messages = await ref
+        .read(conversationCacheRepositoryProvider)
+        .readMessages(userId, conversationId);
+    for (final message in messages) {
+      if (_messageSeq(message.headerJson) == seq) return message.senderUserId;
+    }
+    return null;
   }
 
   Future<String?> _resolveTargetEmail(_EmailTarget target) async {
@@ -621,6 +1189,24 @@ class _EmailWorkbenchPageState extends ConsumerState<EmailWorkbenchPage> {
     final compact = text.replaceAll(RegExp(r'\s+'), ' ').trim();
     if (compact.length <= 80) return compact;
     return '${compact.substring(0, 80)}...';
+  }
+
+  String _conversationIdForPayload(
+    MailTypedInnerPayload payload,
+    String fallback,
+  ) {
+    return switch (payload) {
+      MailMessageInnerPayload(:final conversationId) => conversationId,
+      MailReceiptInnerPayload(:final conversationId) => conversationId,
+      MailKeyCrossCheckInnerPayload(:final conversationId) => conversationId,
+      MailKeyPackageInnerPayload(:final conversationId) => conversationId,
+      MailResendRequestInnerPayload(:final conversationId) => conversationId,
+      MailRevokeInnerPayload(:final conversationId) => conversationId,
+      MailAttachmentManifestInnerPayload(:final conversationId) =>
+        conversationId,
+      MailAttachmentChunkInnerPayload(:final conversationId) => conversationId,
+      _ => fallback,
+    };
   }
 
   void _showSnack(String message) {
@@ -960,6 +1546,7 @@ class _EmailThreadView extends ConsumerWidget {
     required this.onRestoreReady,
     required this.onSendTask,
     required this.onShowDetails,
+    required this.onAttachFile,
   });
 
   final _EmailTarget target;
@@ -973,6 +1560,7 @@ class _EmailThreadView extends ConsumerWidget {
   final ValueChanged<EmailOutboxTask> onRestoreReady;
   final ValueChanged<EmailOutboxTask> onSendTask;
   final ValueChanged<EmailOutboxTask> onShowDetails;
+  final VoidCallback onAttachFile;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1080,6 +1668,7 @@ class _EmailThreadView extends ConsumerWidget {
           controller: controller,
           onSubmit: onSubmit,
           onCopyLatest: () => onCopyLatestTask(target),
+          onAttachFile: onAttachFile,
         ),
       ],
     );
@@ -1204,11 +1793,13 @@ class _EmailCommandInput extends StatelessWidget {
     required this.controller,
     required this.onSubmit,
     required this.onCopyLatest,
+    required this.onAttachFile,
   });
 
   final TextEditingController controller;
   final VoidCallback onSubmit;
   final VoidCallback onCopyLatest;
+  final VoidCallback onAttachFile;
 
   @override
   Widget build(BuildContext context) {
@@ -1224,6 +1815,11 @@ class _EmailCommandInput extends StatelessWidget {
               tooltip: '复制最近邮件包',
               icon: const Icon(Icons.copy_outlined),
               onPressed: onCopyLatest,
+            ),
+            IconButton(
+              tooltip: '添加附件',
+              icon: const Icon(Icons.attach_file),
+              onPressed: onAttachFile,
             ),
             Expanded(
               child: TextField(
