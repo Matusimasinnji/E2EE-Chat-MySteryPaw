@@ -193,7 +193,7 @@ class MailPackageCodec {
       for (final key in keys) {
         final child = value[key];
         if (child == null) continue;
-        if (key == 'senderSignature') continue;
+        if (key == 'senderSignature' || key == 'canonicalHash') continue;
         result[key] = _canonicalValue(child);
       }
       return result;
@@ -228,7 +228,9 @@ class MailPackageCodec {
   List<int> _base64UrlDecode(String input) {
     final normalized = input.replaceAll(RegExp(r'\s+'), '');
     final padded = normalized.padRight(
-        normalized.length + (4 - normalized.length % 4) % 4, '=');
+      normalized.length + (4 - normalized.length % 4) % 4,
+      '=',
+    );
     return base64Url.decode(padded);
   }
 }

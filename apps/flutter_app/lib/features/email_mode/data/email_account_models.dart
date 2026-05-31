@@ -38,10 +38,10 @@ extension EmailAccountRoleX on EmailAccountRole {
 extension EmailAccountHealthStatusX on EmailAccountHealthStatus {
   String get label {
     return switch (this) {
-      EmailAccountHealthStatus.notTested => '未测试',
-      EmailAccountHealthStatus.ok => '正常',
-      EmailAccountHealthStatus.sendFailed => '发件失败',
-      EmailAccountHealthStatus.receiveFailed => '收件失败',
+      EmailAccountHealthStatus.notTested => '未检查',
+      EmailAccountHealthStatus.ok => '配置正常',
+      EmailAccountHealthStatus.sendFailed => '发件配置异常',
+      EmailAccountHealthStatus.receiveFailed => '收件配置异常',
     };
   }
 }
@@ -63,6 +63,7 @@ class EmailAccount {
     required this.authType,
     required this.credentialRef,
     required this.enabled,
+    this.isDefaultSender = false,
     required this.createdAt,
     required this.updatedAt,
     this.lastSendSuccessAt,
@@ -85,6 +86,7 @@ class EmailAccount {
   final EmailAuthType authType;
   final String credentialRef;
   final bool enabled;
+  final bool isDefaultSender;
   final int createdAt;
   final int updatedAt;
   final int? lastSendSuccessAt;
@@ -128,6 +130,7 @@ class EmailAccount {
       ),
       credentialRef: json['credentialRef']?.toString() ?? '',
       enabled: json['enabled'] != false,
+      isDefaultSender: json['isDefaultSender'] == true,
       createdAt: int.tryParse(json['createdAt']?.toString() ?? '') ?? 0,
       updatedAt: int.tryParse(json['updatedAt']?.toString() ?? '') ?? 0,
       lastSendSuccessAt:
@@ -154,6 +157,7 @@ class EmailAccount {
         'authType': authType.name,
         'credentialRef': credentialRef,
         'enabled': enabled,
+        'isDefaultSender': isDefaultSender,
         'createdAt': createdAt,
         'updatedAt': updatedAt,
         if (lastSendSuccessAt != null) 'lastSendSuccessAt': lastSendSuccessAt,
@@ -176,6 +180,7 @@ class EmailAccount {
     EmailAuthType? authType,
     String? credentialRef,
     bool? enabled,
+    bool? isDefaultSender,
     int? updatedAt,
     int? lastSendSuccessAt,
     int? lastReceiveSuccessAt,
@@ -197,6 +202,7 @@ class EmailAccount {
       authType: authType ?? this.authType,
       credentialRef: credentialRef ?? this.credentialRef,
       enabled: enabled ?? this.enabled,
+      isDefaultSender: isDefaultSender ?? this.isDefaultSender,
       createdAt: createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       lastSendSuccessAt: lastSendSuccessAt ?? this.lastSendSuccessAt,

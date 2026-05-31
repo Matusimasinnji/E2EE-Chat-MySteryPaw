@@ -152,6 +152,12 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const EmailAccountEditPage(),
       ),
       GoRoute(
+        path: '/email-mode/accounts/:accountId/edit',
+        builder: (context, state) => EmailAccountEditPage(
+          accountId: state.pathParameters['accountId'],
+        ),
+      ),
+      GoRoute(
         path: '/email-mode/chat-cards',
         builder: (context, state) => const EmailModeChatCardsPage(),
       ),

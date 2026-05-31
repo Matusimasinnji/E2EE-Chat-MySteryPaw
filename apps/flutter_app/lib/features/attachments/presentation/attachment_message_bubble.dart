@@ -183,7 +183,7 @@ class _AttachmentMessageBubbleState
 
   String get _detailTimeText {
     final local = widget.message.createdAt.toLocal();
-    final two = (int value) => value.toString().padLeft(2, '0');
+    String two(int value) => value.toString().padLeft(2, '0');
     return '${local.year}-${two(local.month)}-${two(local.day)} '
         '${two(local.hour)}:${two(local.minute)}:${two(local.second)}';
   }
@@ -201,16 +201,17 @@ class _AttachmentMessageBubbleState
               title: const Text('保存到本地'),
               onTap: () async {
                 Navigator.of(context).pop();
+                final messenger = ScaffoldMessenger.of(this.context);
                 try {
                   final bytes = await _ensureBytesLoaded();
                   if (!mounted) return;
                   await _saveToDevice(bytes, _displayName);
-                  ScaffoldMessenger.of(this.context).showSnackBar(
+                  messenger.showSnackBar(
                     const SnackBar(content: Text('已保存到本地')),
                   );
                 } catch (error) {
                   if (!mounted) return;
-                  ScaffoldMessenger.of(this.context).showSnackBar(
+                  messenger.showSnackBar(
                     SnackBar(content: Text('保存失败：$error')),
                   );
                 }
@@ -272,16 +273,17 @@ class _AttachmentMessageBubbleState
               title: const Text('保存到本地'),
               onTap: () async {
                 Navigator.of(context).pop();
+                final messenger = ScaffoldMessenger.of(this.context);
                 try {
                   final bytes = await _ensureBytesLoaded();
                   if (!mounted) return;
                   await _saveToDevice(bytes, _displayName);
-                  ScaffoldMessenger.of(this.context).showSnackBar(
+                  messenger.showSnackBar(
                     const SnackBar(content: Text('已保存到本地')),
                   );
                 } catch (error) {
                   if (!mounted) return;
-                  ScaffoldMessenger.of(this.context).showSnackBar(
+                  messenger.showSnackBar(
                     SnackBar(content: Text('保存失败：$error')),
                   );
                 }

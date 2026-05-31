@@ -55,12 +55,15 @@ class _MailPackageImportPageState extends ConsumerState<MailPackageImportPage> {
           keyHint: envelope.keyHint,
           importedAt: DateTime.now().millisecondsSinceEpoch,
           status: MailPackageImportStatus.pendingVerification,
-          note: '外层格式校验通过，等待内层解密和会话绑定。',
+          note: '外层格式校验通过，仅记录待验证状态；尚未解密写入聊天。',
         ),
       );
       setState(() {
-        _result =
-            '格式校验通过，已记录外层包\npackageId: ${envelope.packageId}\ncreatedAtBucket: ${envelope.createdAtBucket}\n状态：等待内层解密和会话绑定';
+        _result = '外层格式校验通过，已记录待验证包。\n'
+            '当前仅校验外层格式，尚未解密写入聊天。\n'
+            'packageId: ${envelope.packageId}\n'
+            'createdAtBucket: ${envelope.createdAtBucket}\n'
+            '状态：等待内层解密和会话绑定';
       });
     } on FormatException catch (error) {
       setState(() => _error = error.message);
@@ -78,6 +81,15 @@ class _MailPackageImportPageState extends ConsumerState<MailPackageImportPage> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          const Card(
+            elevation: 0,
+            child: ListTile(
+              leading: Icon(Icons.info_outline),
+              title: Text('当前阶段只做外层校验'),
+              subtitle: Text('导入后会进入待验证状态，尚未解密写入聊天。'),
+            ),
+          ),
+          const SizedBox(height: 12),
           TextField(
             controller: _controller,
             minLines: 10,

@@ -614,7 +614,7 @@ class MyPage extends ConsumerWidget {
               ),
               SettingsRow(
                 title: '应用',
-                subtitle: '外观、语言、服务器、邮箱模式与更新',
+                subtitle: '外观、服务器、邮箱模式与更新',
                 leading: const Icon(Icons.app_settings_alt_outlined),
                 onTap: () => _openSection(
                   context,

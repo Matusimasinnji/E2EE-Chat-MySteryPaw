@@ -64,6 +64,11 @@ class EmailModeRepository {
   }) async {
     final accounts = [...await listAccounts(account.userId)];
     final index = accounts.indexWhere((item) => item.id == account.id);
+    if (account.isDefaultSender) {
+      for (var i = 0; i < accounts.length; i += 1) {
+        accounts[i] = accounts[i].copyWith(isDefaultSender: false);
+      }
+    }
     if (index >= 0) {
       final previous = accounts[index];
       if (previous.credentialRef != account.credentialRef) {
@@ -72,6 +77,17 @@ class EmailModeRepository {
       accounts[index] = account;
     } else {
       accounts.add(account);
+    }
+    final hasDefault = accounts.any(
+      (item) => item.enabled && item.role.canSend && item.isDefaultSender,
+    );
+    if (!hasDefault) {
+      final firstSendable =
+          accounts.indexWhere((item) => item.enabled && item.role.canSend);
+      if (firstSendable >= 0) {
+        accounts[firstSendable] =
+            accounts[firstSendable].copyWith(isDefaultSender: true);
+      }
     }
     await _storage.write(
       key: _accountsKey(account.userId),
@@ -96,6 +112,19 @@ class EmailModeRepository {
     );
     for (final account in removed) {
       await deleteCredential(account.credentialRef);
+    }
+    if (!accounts.any((item) => item.isDefaultSender)) {
+      final firstSendable =
+          accounts.indexWhere((item) => item.enabled && item.role.canSend);
+      if (firstSendable >= 0) {
+        accounts[firstSendable] =
+            accounts[firstSendable].copyWith(isDefaultSender: true);
+        await _storage.write(
+          key: _accountsKey(userId),
+          value:
+              jsonEncode(accounts.map((account) => account.toJson()).toList()),
+        );
+      }
     }
   }
 

@@ -9,7 +9,6 @@ import '../core/sync/message_sync_controller.dart';
 import '../features/auth/data/auth_repository.dart';
 import '../features/conversations/data/conversation_cache_repository.dart';
 import '../features/keys/data/device_key_repository.dart';
-import '../shared/widgets/app_card.dart';
 import 'api_base_url_controller.dart';
 
 const _apiConfirmText = '我确认修改API';
@@ -33,7 +32,9 @@ Future<void> showApiBaseUrlDialog(
     if (draft.resetToDefault) {
       await ref.read(apiBaseUrlControllerProvider.notifier).reset();
     } else {
-      await ref.read(apiBaseUrlControllerProvider.notifier).setBaseUrl(draft.url);
+      await ref
+          .read(apiBaseUrlControllerProvider.notifier)
+          .setBaseUrl(draft.url);
     }
     if (!context.mounted) return;
     await _logoutAfterApiChange(context, ref);
@@ -116,7 +117,8 @@ class _ApiChangeDrawerPanelState extends State<_ApiChangeDrawerPanel> {
     final isDark = theme.brightness == Brightness.dark;
     final panelColor = isDark ? Colors.black : Colors.white;
     final titleColor = isDark ? Colors.white : const Color(0xFF1F2937);
-    final bodyColor = isDark ? const Color(0xFFCBD5E1) : const Color(0xFF52606D);
+    final bodyColor =
+        isDark ? const Color(0xFFCBD5E1) : const Color(0xFF52606D);
     final confirmValid = _confirmController.text.trim() == _apiConfirmText;
 
     return SafeArea(
@@ -162,8 +164,7 @@ class _ApiChangeDrawerPanelState extends State<_ApiChangeDrawerPanel> {
                         _ApiDrawerPage(
                           iconAsset: 'assets/onboarding/screen_share.svg',
                           title: '输入新的 API 地址',
-                          body:
-                              '修改后会退出当前登录。你可以恢复默认地址，也可以输入你确认可信的 HTTPS API。',
+                          body: '修改后会退出当前登录。你可以恢复默认地址，也可以输入你确认可信的 HTTPS API。',
                           titleColor: titleColor,
                           bodyColor: bodyColor,
                           iconColor: titleColor,
@@ -186,8 +187,7 @@ class _ApiChangeDrawerPanelState extends State<_ApiChangeDrawerPanel> {
                         _ApiDrawerPage(
                           iconAsset: 'assets/onboarding/user_shield.svg',
                           title: '最后确认',
-                          body:
-                              '修改 API 后，当前设备会退出登录。请输入“$_apiConfirmText”继续。',
+                          body: '修改 API 后，当前设备会退出登录。请输入“$_apiConfirmText”继续。',
                           titleColor: titleColor,
                           bodyColor: bodyColor,
                           iconColor: titleColor,

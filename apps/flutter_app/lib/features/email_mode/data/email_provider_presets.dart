@@ -37,7 +37,7 @@ const emailProviderPresets = <EmailProviderPreset>[
     imapPort: 993,
     imapSecure: true,
     authHint: '推荐 OAuth 或应用专用密码',
-    helpText: '需要启用 IMAP；普通账号密码通常不可直接用于第三方客户端。',
+    helpText: '需要启用 IMAP；普通账号密码通常不能直接用于第三方客户端。',
   ),
   EmailProviderPreset(
     id: 'outlook',

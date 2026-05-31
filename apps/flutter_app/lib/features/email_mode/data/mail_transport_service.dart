@@ -104,7 +104,7 @@ class MailTransportService {
     );
   }
 
-  Future<MailConnectivityTestResult> testSendConfiguration({
+  Future<MailConnectivityTestResult> checkSendConfiguration({
     required EmailAccount account,
     required String? credential,
     required String recipientEmail,
@@ -123,21 +123,21 @@ class MailTransportService {
     if (recipientEmail.trim().isEmpty || !recipientEmail.contains('@')) {
       return const MailConnectivityTestResult(
         success: false,
-        message: '缺少有效测试收件人',
-        error: '请先在邮箱模式中添加收件人邮箱',
+        message: '缺少有效收件人',
+        error: '请先在邮箱工作台中添加收件人邮箱',
       );
     }
     if (!health.isUsable) {
       return MailConnectivityTestResult(
         success: false,
-        message: '邮件连接测试失败',
+        message: '本地配置检查未通过',
         error: health.message,
       );
     }
-    return MailConnectivityTestResult(
+    return const MailConnectivityTestResult(
       success: true,
-      message: '邮件连接测试通过',
-      error: '已验证发件账号、SMTP 配置、凭据引用和测试收件人。当前版本尚未接入真实 SMTP 发件库，因此未发送实际邮件。',
+      message: '本地配置检查通过',
+      error: '已检查发件账号、SMTP 配置、凭据引用和测试收件人。当前版本尚未接入真实 SMTP 发件库，因此不会发送实际邮件。',
     );
   }
 }

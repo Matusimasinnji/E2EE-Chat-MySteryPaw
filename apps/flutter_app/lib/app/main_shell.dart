@@ -38,29 +38,22 @@ class MainShell extends ConsumerWidget {
 
     return Scaffold(
       body: navigationShell,
-      bottomNavigationBar: AnimatedSwitcher(
-        duration: const Duration(milliseconds: 180),
-        switchInCurve: Curves.easeOutCubic,
-        switchOutCurve: Curves.easeInCubic,
-        child: hideBottomNav
-            ? const SizedBox.shrink()
-            : AppBottomNav(
-                key: ValueKey(emailModeEnabled),
-                currentIndex: _visibleIndex(
-                  navigationShell.currentIndex,
-                  emailModeEnabled,
-                ),
-                emailModeEnabled: emailModeEnabled,
-                onDestinationSelected: (index) {
-                  final branchIndex = _branchIndex(index, emailModeEnabled);
-                  navigationShell.goBranch(
-                    branchIndex,
-                    initialLocation:
-                        branchIndex == navigationShell.currentIndex,
-                  );
-                },
+      bottomNavigationBar: hideBottomNav
+          ? null
+          : AppBottomNav(
+              currentIndex: _visibleIndex(
+                navigationShell.currentIndex,
+                emailModeEnabled,
               ),
-      ),
+              emailModeEnabled: emailModeEnabled,
+              onDestinationSelected: (index) {
+                final branchIndex = _branchIndex(index, emailModeEnabled);
+                navigationShell.goBranch(
+                  branchIndex,
+                  initialLocation: branchIndex == navigationShell.currentIndex,
+                );
+              },
+            ),
     );
   }
 
