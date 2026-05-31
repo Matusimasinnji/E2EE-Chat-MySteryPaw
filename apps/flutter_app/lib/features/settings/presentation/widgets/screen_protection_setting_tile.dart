@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../core/security/screen_security_provider.dart';
+import '../../../../core/security/screen_security_provider.dart';
 
 class ScreenProtectionSettingTile extends ConsumerStatefulWidget {
   const ScreenProtectionSettingTile({super.key});
@@ -60,14 +60,15 @@ class _ScreenProtectionSettingTileState
         borderRadius: BorderRadius.circular(12),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.05),
+            color: Colors.black.withValues(alpha: 0.05),
             blurRadius: 8,
             offset: const Offset(0, 2),
           ),
         ],
       ),
       child: ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        contentPadding:
+            const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         leading: Icon(
           Icons.security,
           color: isEnabled ? Colors.blue : Colors.grey,
@@ -82,9 +83,7 @@ class _ScreenProtectionSettingTileState
         subtitle: Padding(
           padding: const EdgeInsets.only(top: 8.0),
           child: Text(
-            isEnabled
-                ? '已启用 • 后台切换时显示遮罩'
-                : '已禁用 • 后台内容正常显示',
+            isEnabled ? '已启用 • 后台切换时显示遮罩' : '已禁用 • 后台内容正常显示',
             style: TextStyle(
               fontSize: 13,
               color: Colors.grey[600],
@@ -145,11 +144,10 @@ class _ScreenProtectionToggleState extends State<_ScreenProtectionToggle> {
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(16),
               color: widget.isEnabled
-                  ? Colors.blue.withOpacity(0.2)
-                  : Colors.grey.withOpacity(0.1),
+                  ? Colors.blue.withValues(alpha: 0.2)
+                  : Colors.grey.withValues(alpha: 0.1),
               border: Border.all(
-                color:
-                    widget.isEnabled ? Colors.blue : Colors.grey[400]!,
+                color: widget.isEnabled ? Colors.blue : Colors.grey[400]!,
                 width: 1.5,
               ),
             ),
@@ -168,10 +166,8 @@ class _ScreenProtectionToggleState extends State<_ScreenProtectionToggle> {
                       color: widget.isEnabled ? Colors.blue : Colors.grey,
                       boxShadow: [
                         BoxShadow(
-                          color: (widget.isEnabled
-                                  ? Colors.blue
-                                  : Colors.grey)
-                              .withOpacity(0.4),
+                          color: (widget.isEnabled ? Colors.blue : Colors.grey)
+                              .withValues(alpha: 0.4),
                           blurRadius: 8,
                           offset: const Offset(0, 2),
                         ),

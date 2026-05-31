@@ -14,7 +14,11 @@ import '../../../config/api_base_url_controller.dart';
 import '../../../config/api_settings_dialog.dart';
 import '../../../core/auth/session_controller.dart';
 import '../../../core/network/dio_factory.dart';
+import '../../../core/notifications/local_notification_service.dart';
 import '../../../core/platform/platform_info.dart';
+import '../../../core/security/biometric_auth_service.dart';
+import '../../../core/security/privacy_protection_controller.dart';
+import '../../../core/security/screen_security_provider.dart';
 import '../../../core/sync/message_sync_controller.dart';
 import '../../../core/sync/sync_settings.dart';
 import '../../auth/data/auth_repository.dart';
@@ -22,6 +26,7 @@ import '../../conversations/data/conversation_cache_repository.dart';
 import '../../conversations/data/conversation_local_settings.dart';
 import '../../keys/data/device_key_repository.dart';
 import '../../settings/presentation/widgets/settings_group.dart';
+import '../../settings/presentation/widgets/test_action_row.dart';
 import '../../update/update_service.dart';
 import '../data/version_check_provider.dart';
 import '../data/version_check_service.dart';
@@ -866,6 +871,87 @@ class _SecuritySection extends ConsumerWidget {
   final String Function(int bytes) autoDownloadText;
   final VoidCallback onChooseAutoDownload;
 
+  Future<void> _showTestResult(
+    BuildContext context, {
+    required String title,
+    required bool success,
+    required String message,
+    String? detail,
+  }) {
+    return showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(title),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  success ? Icons.check_circle_outline : Icons.error_outline,
+                  color: success
+                      ? Theme.of(context).colorScheme.primary
+                      : Theme.of(context).colorScheme.error,
+                ),
+                const SizedBox(width: 8),
+                Expanded(child: Text(message)),
+              ],
+            ),
+            if (detail != null && detail.trim().isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Text(detail),
+            ],
+          ],
+        ),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('知道了'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _testNotification(BuildContext context, WidgetRef ref) async {
+    final ok =
+        await ref.read(localNotificationServiceProvider).showTestNotification();
+    if (!context.mounted) return;
+    await _showTestResult(
+      context,
+      title: '测试通知',
+      success: ok,
+      message: ok ? '已触发本地测试通知' : '测试通知发送失败',
+      detail: ok ? '如果系统通知权限已开启，你应该能在通知中心看到一条测试消息。' : '请检查系统通知权限或设备通知设置。',
+    );
+  }
+
+  Future<void> _testBiometric(BuildContext context) async {
+    final service = const BiometricAuthService();
+    final available = await service.availableBiometrics();
+    if (!context.mounted) return;
+    if (available.isEmpty) {
+      await _showTestResult(
+        context,
+        title: '测试生物识别',
+        success: false,
+        message: '当前设备没有可用生物识别',
+        detail: '请确认设备支持面容 ID、指纹 ID，并已在系统设置中录入。',
+      );
+      return;
+    }
+    final ok = await service.authenticate(reason: '用于测试应用锁生物识别是否可用');
+    if (!context.mounted) return;
+    await _showTestResult(
+      context,
+      title: '测试生物识别',
+      success: ok,
+      message: ok ? '生物识别验证成功' : '生物识别验证失败',
+      detail: '可用方式：${available.join('、')}',
+    );
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final userId = ref.watch(sessionControllerProvider).user?.id;
@@ -901,6 +987,20 @@ class _SecuritySection extends ConsumerWidget {
                   subtitle: '扫描联系人安全码二维码并验证身份指纹',
                   leading: const Icon(Icons.qr_code_scanner),
                   onTap: () => context.push('/safety-code/scan'),
+                ),
+                TestActionRow(
+                  title: '测试通知',
+                  subtitle: '触发一次本地消息通知，不改变通知设置',
+                  icon: Icons.notifications_active_outlined,
+                  buttonLabel: '测试',
+                  onPressed: () => unawaited(_testNotification(context, ref)),
+                ),
+                TestActionRow(
+                  title: '测试生物识别',
+                  subtitle: '调用系统面容 ID / 指纹 ID，不改变应用锁设置',
+                  icon: Icons.fingerprint,
+                  buttonLabel: '测试',
+                  onPressed: () => unawaited(_testBiometric(context)),
                 ),
                 FutureBuilder<int>(
                   future: userId == null
@@ -970,6 +1070,13 @@ class _SecuritySection extends ConsumerWidget {
                           await ref
                               .read(conversationLocalSettingsProvider)
                               .setGlobalPrivacyBlurEnabled(userId, value);
+                          await ref
+                              .read(screenProtectionEnabledProvider.notifier)
+                              .toggle(value);
+                          ref
+                              .read(
+                                  privacyProtectionControllerProvider.notifier)
+                              .setGlobalPrivacyBlurEnabled(value);
                           if (context.mounted) {
                             ScaffoldMessenger.of(context).showSnackBar(
                               SnackBar(
@@ -1019,6 +1126,12 @@ class _AppSection extends ConsumerWidget {
               subtitle: apiBaseUrl,
               leading: const Icon(Icons.cloud_outlined),
               onTap: onOpenApiSettings,
+            ),
+            SettingsRow(
+              title: '消息通知设置',
+              subtitle: '通知隐私、测试通知、后台同步与轮询间隔',
+              leading: const Icon(Icons.notifications_outlined),
+              onTap: () => context.push('/notification-settings'),
             ),
           ],
         ),

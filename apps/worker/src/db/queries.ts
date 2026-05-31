@@ -1381,9 +1381,7 @@ export const upsertScreenshotDisableApproval = (
       `INSERT INTO screenshot_disable_approvals (
         conversation_id, requested_by_user_id, requested_at
       ) VALUES (?, ?, ?)
-      ON CONFLICT(conversation_id) DO UPDATE SET
-        requested_by_user_id = excluded.requested_by_user_id,
-        requested_at = excluded.requested_at`
+      ON CONFLICT(conversation_id) DO NOTHING`
     )
     .bind(conversationId, requestedByUserId, requestedAt)
     .run();

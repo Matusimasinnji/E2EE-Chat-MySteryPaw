@@ -1129,6 +1129,34 @@ conversationsRoutes.get("/:conversationId/settings", async (c) => {
   });
 });
 
+conversationsRoutes.post("/:conversationId/screenshot-notification", async (c) => {
+  const params = conversationIdParamSchema.safeParse(c.req.param());
+  if (!params.success) {
+    return fail(c, 422, "VALIDATION_ERROR", "Invalid conversation id.");
+  }
+  const user = c.get("user");
+  const conversation = await selectActiveConversationForUser(
+    c.env.DB,
+    params.data.conversationId,
+    user.id
+  );
+  if (!conversation) {
+    return fail(c, 404, "CONVERSATION_NOT_FOUND", "Conversation was not found.");
+  }
+  if (conversation.screenshot_protection_enabled === 0) {
+    return ok(c, { notified: false });
+  }
+  await addEvent(c.env, c.env.DB, {
+    conversationId: params.data.conversationId,
+    actorUserId: user.id,
+    eventType: "screenshot_or_recording_detected",
+    targetUserId: null,
+    keyVersion: null,
+    createdAt: nowUnixMs()
+  });
+  return ok(c, { notified: true });
+});
+
 conversationsRoutes.patch("/:conversationId/settings", async (c) => {
   const params = conversationIdParamSchema.safeParse(c.req.param());
   const parsed = updateConversationSettingRequestSchema.safeParse(await readJson(c));
@@ -1180,6 +1208,18 @@ conversationsRoutes.patch("/:conversationId/settings", async (c) => {
           parsed.data.approveDisableScreenshotProtection === true &&
           pending != null &&
           pending.requested_by_user_id !== user.id;
+        if (pending != null && !approvedByPeer) {
+          return fail(
+            c,
+            409,
+            pending.requested_by_user_id === user.id
+              ? "SCREENSHOT_DISABLE_APPROVAL_PENDING"
+              : "SCREENSHOT_DISABLE_APPROVAL_REQUIRES_DECISION",
+            pending.requested_by_user_id === user.id
+              ? "Disable request is already waiting for the other participant."
+              : "The other participant has already requested this change. Approve or reject that request."
+          );
+        }
         if (!approvedByPeer) {
           try {
             await upsertScreenshotDisableApproval(

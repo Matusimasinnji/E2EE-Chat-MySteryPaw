@@ -32,6 +32,18 @@ class MailTransportHealthResult {
   }
 }
 
+class MailConnectivityTestResult {
+  const MailConnectivityTestResult({
+    required this.success,
+    required this.message,
+    this.error,
+  });
+
+  final bool success;
+  final String message;
+  final String? error;
+}
+
 class MailTransportService {
   const MailTransportService();
 
@@ -89,6 +101,43 @@ class MailTransportService {
       imapConfigured: imapConfigured,
       credentialConfigured: hasCredential,
       message: missing.isEmpty ? '本地配置完整，等待 SMTP/IMAP 接入。' : missing.join('；'),
+    );
+  }
+
+  Future<MailConnectivityTestResult> testSendConfiguration({
+    required EmailAccount account,
+    required String? credential,
+    required String recipientEmail,
+  }) async {
+    final health = checkAccountConfiguration(
+      account,
+      hasCredential: credential != null && credential.isNotEmpty,
+    );
+    if (!account.role.canSend) {
+      return const MailConnectivityTestResult(
+        success: false,
+        message: '当前邮箱账号不是发件账号',
+        error: '账号角色未启用发件能力',
+      );
+    }
+    if (recipientEmail.trim().isEmpty || !recipientEmail.contains('@')) {
+      return const MailConnectivityTestResult(
+        success: false,
+        message: '缺少有效测试收件人',
+        error: '请先在邮箱模式中添加收件人邮箱',
+      );
+    }
+    if (!health.isUsable) {
+      return MailConnectivityTestResult(
+        success: false,
+        message: '邮件连接测试失败',
+        error: health.message,
+      );
+    }
+    return MailConnectivityTestResult(
+      success: true,
+      message: '邮件连接测试通过',
+      error: '已验证发件账号、SMTP 配置、凭据引用和测试收件人。当前版本尚未接入真实 SMTP 发件库，因此未发送实际邮件。',
     );
   }
 }

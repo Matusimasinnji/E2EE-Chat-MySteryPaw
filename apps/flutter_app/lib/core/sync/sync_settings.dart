@@ -8,22 +8,39 @@ enum PlaintextCacheMode {
   session;
 }
 
+enum NotificationPrivacyMode {
+  hideAll,
+  showConversation,
+  showPreview;
+}
+
 class SyncSettings {
   const SyncSettings({
     required this.autoSyncEnabled,
     required this.pollingIntervalSeconds,
     this.plaintextCacheMode = PlaintextCacheMode.none,
+    this.notificationsEnabled = true,
+    this.notificationPrivacyMode = NotificationPrivacyMode.hideAll,
+    this.backgroundRealtimeSyncEnabled = false,
   });
+
+  static const allowedPollingIntervals = [5, 10, 30, 60, 300];
 
   static const defaultSettings = SyncSettings(
     autoSyncEnabled: true,
     pollingIntervalSeconds: 30,
     plaintextCacheMode: PlaintextCacheMode.none,
+    notificationsEnabled: true,
+    notificationPrivacyMode: NotificationPrivacyMode.hideAll,
+    backgroundRealtimeSyncEnabled: false,
   );
 
   final bool autoSyncEnabled;
   final int pollingIntervalSeconds;
   final PlaintextCacheMode plaintextCacheMode;
+  final bool notificationsEnabled;
+  final NotificationPrivacyMode notificationPrivacyMode;
+  final bool backgroundRealtimeSyncEnabled;
 
   Duration? get interval =>
       autoSyncEnabled ? Duration(seconds: pollingIntervalSeconds) : null;
@@ -32,12 +49,20 @@ class SyncSettings {
     bool? autoSyncEnabled,
     int? pollingIntervalSeconds,
     PlaintextCacheMode? plaintextCacheMode,
+    bool? notificationsEnabled,
+    NotificationPrivacyMode? notificationPrivacyMode,
+    bool? backgroundRealtimeSyncEnabled,
   }) {
     return SyncSettings(
       autoSyncEnabled: autoSyncEnabled ?? this.autoSyncEnabled,
       pollingIntervalSeconds:
           pollingIntervalSeconds ?? this.pollingIntervalSeconds,
       plaintextCacheMode: plaintextCacheMode ?? this.plaintextCacheMode,
+      notificationsEnabled: notificationsEnabled ?? this.notificationsEnabled,
+      notificationPrivacyMode:
+          notificationPrivacyMode ?? this.notificationPrivacyMode,
+      backgroundRealtimeSyncEnabled:
+          backgroundRealtimeSyncEnabled ?? this.backgroundRealtimeSyncEnabled,
     );
   }
 
@@ -45,6 +70,9 @@ class SyncSettings {
         'autoSyncEnabled': autoSyncEnabled,
         'pollingIntervalSeconds': pollingIntervalSeconds,
         'plaintextCacheMode': plaintextCacheMode.name,
+        'notificationsEnabled': notificationsEnabled,
+        'notificationPrivacyMode': notificationPrivacyMode.name,
+        'backgroundRealtimeSyncEnabled': backgroundRealtimeSyncEnabled,
       };
 
   factory SyncSettings.fromJson(Map<String, dynamic> json) {
@@ -62,11 +90,20 @@ class SyncSettings {
         (mode) => mode.name == json['plaintextCacheMode']?.toString(),
         orElse: () => PlaintextCacheMode.none,
       ),
+      notificationsEnabled: json['notificationsEnabled'] == null
+          ? defaultSettings.notificationsEnabled
+          : json['notificationsEnabled'] == true,
+      notificationPrivacyMode: NotificationPrivacyMode.values.firstWhere(
+        (mode) => mode.name == json['notificationPrivacyMode']?.toString(),
+        orElse: () => NotificationPrivacyMode.hideAll,
+      ),
+      backgroundRealtimeSyncEnabled:
+          json['backgroundRealtimeSyncEnabled'] == true,
     );
   }
 
   static int _normalizeInterval(int value) {
-    return const [30, 60].contains(value) ? value : 30;
+    return allowedPollingIntervals.contains(value) ? value : 30;
   }
 }
 

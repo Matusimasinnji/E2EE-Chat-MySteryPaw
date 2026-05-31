@@ -38,7 +38,9 @@ import LocalAuthentication
         let enabled = (call.arguments as? [String: Any])?["enabled"] as? Bool ?? false
         self?.secureScreenEnabled = enabled
         self?.applyScreenshotBlocking(enabled)
-        self?.setPrivacyShield(enabled: enabled)
+        if !enabled {
+          self?.setPrivacyShield(enabled: false)
+        }
         result(true)
       }
       let storageChannel = FlutterMethodChannel(name: storageChannelName, binaryMessenger: controller.binaryMessenger)

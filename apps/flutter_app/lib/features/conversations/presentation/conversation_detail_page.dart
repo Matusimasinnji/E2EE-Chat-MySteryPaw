@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:io';
-import 'dart:ui' as ui;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -19,8 +18,7 @@ import '../../../core/errors/app_error.dart';
 import '../../../core/network/authenticated_web_socket.dart';
 import '../../../core/network/dio_factory.dart';
 import '../../../core/platform/platform_info.dart';
-import '../../../core/privacy/privacy_screen_controller.dart';
-import '../../../core/security/screen_security_service.dart';
+import '../../../core/security/privacy_protection_controller.dart';
 import '../../../core/network/service_connectivity.dart';
 import '../../../core/sync/message_sync_controller.dart';
 import '../../../security/identity_key_manager.dart';
@@ -159,9 +157,7 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
   List<CiphertextMessage> _accumulatedMessages = [];
   bool _hasMoreOlder = true;
   bool _isLoadingHistory = false;
-  bool _privacyOverlayVisible = false;
   bool? _lastSecureScreenPreference;
-  bool? _lastPrivacyBlurPreference;
   bool _syncingPrivacyControls = false;
   bool _initialGroupKeyWarmupDone = false;
   static const double _chatSettingsSheetMaxHeightFactor =
@@ -170,8 +166,10 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
   @override
   void initState() {
     super.initState();
-    unawaited(ScreenSecurityService.enableSecureMode());
     WidgetsBinding.instance.addObserver(this);
+    ref
+        .read(privacyProtectionControllerProvider.notifier)
+        .setActiveConversation(widget.conversationId);
     _scrollController.addListener(_onScroll);
     _connectRoomWebSocket();
     final userId = ref.read(sessionControllerProvider).user?.id;
@@ -203,8 +201,12 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
     WidgetsBinding.instance.removeObserver(this);
     unawaited(_roomSocketSub?.cancel());
     unawaited(_roomSocket?.sink.close());
-    unawaited(ScreenSecurityService.disableSecureMode());
-    unawaited(PrivacyScreenController.setSecureScreen(false));
+    ref
+        .read(privacyProtectionControllerProvider.notifier)
+        .setActiveConversation(null);
+    ref
+        .read(privacyProtectionControllerProvider.notifier)
+        .setConversationScreenshotProtectionEnabled(false);
     _messageController.dispose();
     _scrollController.dispose();
     super.dispose();
@@ -447,17 +449,16 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    ref
+        .read(privacyProtectionControllerProvider.notifier)
+        .setAppLifecycleState(state);
     if (state == AppLifecycleState.inactive ||
         state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden) {
-      if (_lastPrivacyBlurPreference != false && mounted) {
-        setState(() => _privacyOverlayVisible = true);
-      }
       return;
     }
-    if (state != AppLifecycleState.resumed) return;
-    if (_privacyOverlayVisible && mounted) {
-      setState(() => _privacyOverlayVisible = false);
+    if (state != AppLifecycleState.resumed) {
+      return;
     }
     final userId = ref.read(sessionControllerProvider).user?.id;
     if (userId != null) {
@@ -488,13 +489,14 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
           .getScreenshotProtectionEnabled(widget.conversationId);
       final privacyBlur = await settings.globalPrivacyBlurEnabled(userId);
       if (!mounted) return;
-      _lastPrivacyBlurPreference = privacyBlur;
-      if (!privacyBlur && _privacyOverlayVisible) {
-        setState(() => _privacyOverlayVisible = false);
-      }
+      ref
+          .read(privacyProtectionControllerProvider.notifier)
+          .setGlobalPrivacyBlurEnabled(privacyBlur);
       if (_lastSecureScreenPreference != secureScreen) {
         _lastSecureScreenPreference = secureScreen;
-        await PrivacyScreenController.setSecureScreen(secureScreen);
+        ref
+            .read(privacyProtectionControllerProvider.notifier)
+            .setConversationScreenshotProtectionEnabled(secureScreen);
       }
     } finally {
       _syncingPrivacyControls = false;
@@ -2532,6 +2534,14 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
                         ],
                       ),
                     ),
+                  if (conversation?.kind == 'direct' &&
+                      screenshotDisablePending &&
+                      screenshotDisableRequestedByUserId == currentUserId)
+                    const ListTile(
+                      leading: Icon(Icons.hourglass_top_outlined),
+                      title: Text('已发送关闭截图保护请求'),
+                      subtitle: Text('需要对方同意后才会关闭截图/录屏保护'),
+                    ),
                   SwitchListTile(
                     secondary: const Icon(Icons.save_alt_outlined),
                     title: const Text('允许本机搜索此聊天'),
@@ -2565,31 +2575,32 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
                                 if (!value &&
                                     conversation?.kind == 'direct' &&
                                     secureScreen) {
-                                  final approve = await showDialog<bool>(
+                                  final sendRequest = await showDialog<bool>(
                                     context: context,
                                     builder: (context) => AlertDialog(
-                                      title: const Text('关闭需对方同意'),
+                                      title: const Text('关闭需要对方同意'),
                                       content: const Text(
-                                          '已启用截图保护的一对一聊天，关闭时需要对方手动同意。\n\n是否作为“同意方”执行关闭？\n如果不是同意方，将仅发送关闭请求给对方。'),
+                                        '一对一聊天关闭截图/录屏保护时，必须由对方手动同意。iOS 不能绝对阻止截图，关闭后风险会更高。',
+                                      ),
                                       actions: [
                                         TextButton(
                                           onPressed: () =>
                                               Navigator.of(context).pop(false),
-                                          child: const Text('发送请求'),
+                                          child: const Text('取消'),
                                         ),
                                         FilledButton(
                                           onPressed: () =>
                                               Navigator.of(context).pop(true),
-                                          child: const Text('同意并关闭'),
+                                          child: const Text('发送请求'),
                                         ),
                                       ],
                                     ),
                                   );
+                                  if (sendRequest != true) return;
                                   await repository
                                       .setScreenshotProtectionEnabled(
                                     conversation?.id ?? widget.conversationId,
                                     false,
-                                    approveDisable: approve == true,
                                   );
                                 } else {
                                   await repository
@@ -2597,8 +2608,8 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
                                     conversation?.id ?? widget.conversationId,
                                     value,
                                   );
+                                  setSheetState(() => secureScreen = value);
                                 }
-                                setSheetState(() => secureScreen = value);
                               } on AppError catch (error) {
                                 if (context.mounted) {
                                   ScaffoldMessenger.of(context).showSnackBar(
@@ -2973,6 +2984,8 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
         return '截图保护已由对方同意关闭';
       case 'screenshot_protection_disable_rejected':
         return '对方拒绝了关闭截图保护请求';
+      case 'screenshot_or_recording_detected':
+        return '对方尝试截图/录屏，聊天内容已隐藏';
       default:
         return eventType;
     }
@@ -2984,6 +2997,19 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
       if (previous?.lastSyncedAt != next.lastSyncedAt) {
         ref.invalidate(messagesProvider(widget.conversationId));
       }
+    });
+    ref.listen<PrivacyProtectionState>(privacyProtectionControllerProvider,
+        (previous, next) {
+      final captureStarted =
+          previous?.isScreenCaptured != true && next.isScreenCaptured;
+      final screenshotDetected = previous?.recentScreenshotDetected != true &&
+          next.recentScreenshotDetected;
+      if (!mounted || (!captureStarted && !screenshotDetected)) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(captureStarted ? '检测到录屏，聊天内容已隐藏' : '检测到截图，聊天内容已隐藏'),
+        ),
+      );
     });
 
     final session = ref.watch(sessionControllerProvider);
@@ -3642,41 +3668,7 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
               ),
             ],
           ),
-          if (_privacyOverlayVisible)
-            const Positioned.fill(child: _PrivacyBlurOverlay()),
         ],
-      ),
-    );
-  }
-}
-
-class _PrivacyBlurOverlay extends StatelessWidget {
-  const _PrivacyBlurOverlay();
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return Material(
-      color: colorScheme.surface.withValues(alpha: 0.82),
-      child: BackdropFilter(
-        filter: ui.ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-        child: Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                Icons.shield_outlined,
-                size: 42,
-                color: colorScheme.primary,
-              ),
-              const SizedBox(height: 12),
-              Text(
-                '聊天内容已隐藏',
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-            ],
-          ),
-        ),
       ),
     );
   }

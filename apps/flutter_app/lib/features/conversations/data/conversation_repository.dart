@@ -521,7 +521,8 @@ class ConversationRepository {
     final response =
         await _apiClient.getJson(query.isEmpty ? '/sync' : '/sync?$query');
     if (!response.ok) {
-      throw response.error?.toAppError() ?? const AppError('Unable to sync messages.');
+      throw response.error?.toAppError() ??
+          const AppError('Unable to sync messages.');
     }
     final payload = SyncPayload.fromJson(response.data ?? const {});
     final userId = _userId;
@@ -553,6 +554,7 @@ class ConversationRepository {
     }
     return payload;
   }
+
   Future<CiphertextMessage> sendEncryptedMessage({
     required String conversationId,
     required String senderDeviceId,
@@ -575,7 +577,8 @@ class ConversationRepository {
       },
     );
     if (!response.ok) {
-      throw response.error?.toAppError() ?? const AppError('Unable to send encrypted message.');
+      throw response.error?.toAppError() ??
+          const AppError('Unable to send encrypted message.');
     }
 
     final message = response.data?['message'];
@@ -591,6 +594,7 @@ class ConversationRepository {
     _connectivity.markOnline();
     return sent;
   }
+
   Future<CiphertextMessage> recallMessage(String messageId) async {
     final response = await _apiClient.deleteJson('/messages/$messageId');
     if (!response.ok) {
@@ -625,7 +629,8 @@ class ConversationRepository {
     int? keyVersion,
   }) async {
     if (kReleaseMode) {
-      throw const AppError('Development placeholder messages are disabled in release builds.');
+      throw const AppError(
+          'Development placeholder messages are disabled in release builds.');
     }
     if (draftText.trim().isEmpty) {
       throw const AppError('Message cannot be empty.');
@@ -648,7 +653,8 @@ class ConversationRepository {
       },
     );
     if (!response.ok) {
-      throw response.error?.toAppError() ?? const AppError('Unable to send placeholder message.');
+      throw response.error?.toAppError() ??
+          const AppError('Unable to send placeholder message.');
     }
 
     final message = response.data?['message'];
@@ -658,6 +664,7 @@ class ConversationRepository {
 
     return CiphertextMessage.fromJson(message);
   }
+
   String _randomBase64Url(int byteLength) {
     final random = Random.secure();
     final bytes = List<int>.generate(byteLength, (_) => random.nextInt(256));
@@ -695,9 +702,9 @@ class ConversationRepository {
 
   Future<void> setScreenshotProtectionEnabled(
     String conversationId,
-    bool enabled,
-    {bool approveDisable = false}
-  ) async {
+    bool enabled, {
+    bool approveDisable = false,
+  }) async {
     final response = await _apiClient.patchJson(
       '/conversations/$conversationId/settings',
       body: {
@@ -718,14 +725,31 @@ class ConversationRepository {
     );
     if (!response.ok) {
       throw response.error?.toAppError() ??
-          const AppError('Unable to reject disable screenshot protection request.');
+          const AppError(
+            'Unable to reject disable screenshot protection request.',
+          );
     }
   }
 
-  Future<Map<String, dynamic>> getConversationSettings(String conversationId) async {
-    final response = await _apiClient.getJson('/conversations/$conversationId/settings');
+  Future<void> notifyScreenshotEvent(String conversationId) async {
+    final response = await _apiClient.postJson(
+      '/conversations/$conversationId/screenshot-notification',
+      body: {'timestamp': DateTime.now().toIso8601String()},
+    );
     if (!response.ok) {
-      throw response.error?.toAppError() ?? const AppError('Unable to load conversation settings.');
+      throw response.error?.toAppError() ??
+          const AppError('Unable to notify screenshot event.');
+    }
+  }
+
+  Future<Map<String, dynamic>> getConversationSettings(
+    String conversationId,
+  ) async {
+    final response =
+        await _apiClient.getJson('/conversations/$conversationId/settings');
+    if (!response.ok) {
+      throw response.error?.toAppError() ??
+          const AppError('Unable to load conversation settings.');
     }
     return response.data ?? const <String, dynamic>{};
   }

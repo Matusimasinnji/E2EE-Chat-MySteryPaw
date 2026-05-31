@@ -1,54 +1,52 @@
 import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import '../network/dio_factory.dart';
 
 const _screenProtectionKey = 'screen_protection_enabled';
 
 final screenProtectionEnabledProvider =
     StateNotifierProvider<ScreenProtectionNotifier, bool>((ref) {
-  return ScreenProtectionNotifier(ref);
-});
-
-/// Events from screen security (screenshot, capture started/stopped)
-final screenSecurityEventProvider = StreamProvider<ScreenSecurityNotification>((ref) {
-  return ref.watch(screenProtectionNotifierProvider).eventStream;
+  return ScreenProtectionNotifier();
 });
 
 final screenProtectionNotifierProvider =
     Provider<ScreenProtectionNotifier>((ref) {
-  return ScreenProtectionNotifier(ref);
+  return ref.watch(screenProtectionEnabledProvider.notifier);
+});
+
+final screenSecurityEventProvider =
+    StreamProvider<ScreenSecurityNotification>((ref) {
+  return ref.watch(screenProtectionNotifierProvider).eventStream;
 });
 
 class ScreenSecurityNotification {
-  final ScreenSecurityEventType type;
-  final DateTime timestamp;
-
   ScreenSecurityNotification({
     required this.type,
     required this.timestamp,
   });
+
+  final ScreenSecurityEventType type;
+  final DateTime timestamp;
 }
 
 enum ScreenSecurityEventType { screenshot, captureStarted, captureStopped }
 
 class ScreenProtectionNotifier extends StateNotifier<bool> {
-  final Ref _ref;
-  final StreamController<ScreenSecurityNotification> _eventController =
-      StreamController<ScreenSecurityNotification>.broadcast();
-  
-  Stream<ScreenSecurityNotification> get eventStream => _eventController.stream;
-
-  ScreenProtectionNotifier(this._ref) : super(true) {
+  ScreenProtectionNotifier() : super(true) {
     _initialize();
   }
+
+  final StreamController<ScreenSecurityNotification> _eventController =
+      StreamController<ScreenSecurityNotification>.broadcast();
+
+  Stream<ScreenSecurityNotification> get eventStream => _eventController.stream;
 
   Future<void> _initialize() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final enabled = prefs.getBool(_screenProtectionKey) ?? true;
-      state = enabled;
-    } catch (e) {
+      state = prefs.getBool(_screenProtectionKey) ?? true;
+    } catch (_) {
       state = true;
     }
   }
@@ -56,41 +54,24 @@ class ScreenProtectionNotifier extends StateNotifier<bool> {
   Future<void> toggle(bool enabled) async {
     final previousState = state;
     state = enabled;
-    
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool(_screenProtectionKey, enabled);
-    } catch (e) {
-      // Rollback on error
+    } catch (_) {
       state = previousState;
       rethrow;
     }
   }
 
-  /// 通知对方有截屏事件
   Future<void> notifyScreenshotEvent(String conversationId) async {
-    try {
-      _eventController.add(
-        ScreenSecurityNotification(
-          type: ScreenSecurityEventType.screenshot,
-          timestamp: DateTime.now(),
-        ),
-      );
-      
-      // 发送截屏事件到服务器
-      await _ref.read(dioProvider).post(
-        '/api/conversations/$conversationId/screenshot-notification',
-        data: {
-          'timestamp': DateTime.now().toIso8601String(),
-        },
-      );
-    } catch (e) {
-      // Log error but don't throw
-      print('Failed to notify screenshot: $e');
-    }
+    _eventController.add(
+      ScreenSecurityNotification(
+        type: ScreenSecurityEventType.screenshot,
+        timestamp: DateTime.now(),
+      ),
+    );
   }
 
-  /// 通知对方屏幕录制开始
   Future<void> notifyCaptureStarted() async {
     _eventController.add(
       ScreenSecurityNotification(
@@ -100,7 +81,6 @@ class ScreenProtectionNotifier extends StateNotifier<bool> {
     );
   }
 
-  /// 通知对方屏幕录制停止
   Future<void> notifyCaptureStopped() async {
     _eventController.add(
       ScreenSecurityNotification(

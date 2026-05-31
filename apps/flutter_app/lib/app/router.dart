@@ -18,6 +18,7 @@ import '../features/keys/presentation/device_keys_page.dart';
 import '../features/onboarding/presentation/onboarding_page.dart';
 import '../features/profile/presentation/app_lock_page.dart';
 import '../features/profile/presentation/my_page.dart';
+import '../features/profile/presentation/notification_settings_page.dart';
 import '../features/profile/presentation/safety_code_scan_page.dart';
 import '../features/settings/presentation/settings_page.dart';
 import '../features/update/update_page.dart';
@@ -35,6 +36,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           location.startsWith('/contacts/') ||
           location == '/me' ||
           location == '/app-lock' ||
+          location == '/notification-settings' ||
           location == '/safety-code/scan' ||
           location == '/email' ||
           location.startsWith('/email/contacts/') ||
@@ -137,6 +139,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/app-lock',
         builder: (context, state) => const AppLockPage(),
+      ),
+      GoRoute(
+        path: '/notification-settings',
+        builder: (context, state) => const NotificationSettingsPage(),
       ),
       GoRoute(
         path: '/safety-code/scan',

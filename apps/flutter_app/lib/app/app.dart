@@ -1,4 +1,4 @@
-﻿import 'dart:async';
+import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,6 +7,7 @@ import '../core/auth/session_controller.dart';
 import '../core/notifications/local_notification_service.dart';
 import '../core/security/app_lock_controller.dart';
 import '../core/security/app_lock_overlay.dart';
+import '../core/security/privacy_protection_controller.dart';
 import '../features/conversations/data/conversation_local_settings.dart';
 import '../core/sync/message_sync_controller.dart';
 import '../config/api_base_url_controller.dart';
@@ -26,7 +27,6 @@ class E2EEChatApp extends ConsumerStatefulWidget {
 class _E2EEChatAppState extends ConsumerState<E2EEChatApp>
     with WidgetsBindingObserver {
   bool _syncControllerStarted = false;
-  bool _appBlurVisible = false;
   bool _globalBlurEnabled = true;
   Timer? _appLockTimer;
   DateTime _lastInteractionAt = DateTime.now();
@@ -51,11 +51,19 @@ class _E2EEChatAppState extends ConsumerState<E2EEChatApp>
       }
       if (next.isAuthenticated && next.user != null) {
         unawaited(_refreshGlobalBlurPreference(next.user!.id));
-      } else if (_globalBlurEnabled != true || _appBlurVisible) {
+        final pendingIntent = ref.read(notificationLaunchIntentProvider);
+        if (pendingIntent != null) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            _handleNotificationLaunchIntent(pendingIntent);
+          });
+        }
+      } else if (_globalBlurEnabled != true) {
         setState(() {
           _globalBlurEnabled = true;
-          _appBlurVisible = false;
         });
+        ref
+            .read(privacyProtectionControllerProvider.notifier)
+            .setGlobalPrivacyBlurEnabled(true);
       }
     }, fireImmediately: true);
     ref.listenManual(appLockControllerProvider, (previous, next) {
@@ -64,6 +72,12 @@ class _E2EEChatAppState extends ConsumerState<E2EEChatApp>
       }
       _scheduleAppLockTimer();
     }, fireImmediately: true);
+    ref.listenManual(notificationLaunchIntentProvider, (previous, next) {
+      if (next == null) return;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _handleNotificationLaunchIntent(next);
+      });
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       unawaited(ref.read(localNotificationServiceProvider).initialize());
       unawaited(ref.read(appLockControllerProvider.notifier).load());
@@ -80,13 +94,9 @@ class _E2EEChatAppState extends ConsumerState<E2EEChatApp>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    final shouldBlurForState = state == AppLifecycleState.inactive ||
-        state == AppLifecycleState.paused ||
-        state == AppLifecycleState.hidden;
-    final shouldShow = _globalBlurEnabled && shouldBlurForState;
-    if (_appBlurVisible != shouldShow && mounted) {
-      setState(() => _appBlurVisible = shouldShow);
-    }
+    ref
+        .read(privacyProtectionControllerProvider.notifier)
+        .setAppLifecycleState(state);
     if (state == AppLifecycleState.resumed) {
       _lockIfIdleTimeoutPassed();
     }
@@ -144,10 +154,10 @@ class _E2EEChatAppState extends ConsumerState<E2EEChatApp>
     if (_globalBlurEnabled == enabled) return;
     setState(() {
       _globalBlurEnabled = enabled;
-      if (!enabled) {
-        _appBlurVisible = false;
-      }
     });
+    ref
+        .read(privacyProtectionControllerProvider.notifier)
+        .setGlobalPrivacyBlurEnabled(enabled);
   }
 
   Future<void> _loadConfigAndRestoreSession() async {
@@ -164,6 +174,22 @@ class _E2EEChatAppState extends ConsumerState<E2EEChatApp>
     } catch (_) {
       // Key management page can surface actionable errors if automatic setup fails.
     }
+  }
+
+  void _handleNotificationLaunchIntent(NotificationLaunchIntent intent) {
+    if (!mounted) return;
+    if (!ref.read(sessionControllerProvider).isAuthenticated) {
+      return;
+    }
+    final router = ref.read(routerProvider);
+    if (intent.type == 'new_message' &&
+        intent.conversationId != null &&
+        intent.conversationId!.isNotEmpty) {
+      router.go('/chats/${Uri.encodeComponent(intent.conversationId!)}');
+    } else {
+      router.go('/chats');
+    }
+    ref.read(notificationLaunchIntentProvider.notifier).state = null;
   }
 
   Future<void> _restoreSession() async {
@@ -195,6 +221,7 @@ class _E2EEChatAppState extends ConsumerState<E2EEChatApp>
   Widget build(BuildContext context) {
     final router = ref.watch(routerProvider);
     final themeMode = ref.watch(themeModeProvider);
+    final privacyState = ref.watch(privacyProtectionControllerProvider);
 
     return Listener(
       behavior: HitTestBehavior.translucent,
@@ -209,28 +236,13 @@ class _E2EEChatAppState extends ConsumerState<E2EEChatApp>
         routerConfig: router,
         builder: (context, child) {
           final content = child ?? const SizedBox.shrink();
-          final protectedContent = !_appBlurVisible
-              ? content
-              : Stack(
-                  children: [
-                    content,
-                    const Positioned.fill(
-                      child: ColoredBox(
-                        color: Color(0xCC111111),
-                        child: Center(
-                          child: Text(
-                            '隐私保护已开启',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 18,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                );
+          final protectedContent = Stack(
+            children: [
+              content,
+              if (privacyState.effectiveMaskVisible)
+                const Positioned.fill(child: PrivacyBlurOverlay()),
+            ],
+          );
           return AppLockOverlay(child: protectedContent);
         },
       ),

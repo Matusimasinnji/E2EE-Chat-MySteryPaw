@@ -21,6 +21,7 @@ class MainActivity : FlutterActivity() {
 	private val PRIVACY_CHANNEL = "e2ee/privacy"
 	private val STORAGE_CHANNEL = "e2ee/storage"
 	private val BIOMETRIC_CHANNEL = "e2ee/biometric_auth"
+	private val FOREGROUND_SYNC_CHANNEL = "e2ee/foreground_sync"
 
 	override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
 		super.configureFlutterEngine(flutterEngine)
@@ -85,6 +86,34 @@ class MainActivity : FlutterActivity() {
 					val reason = call.argument<String>("reason") ?: "解锁应用"
 					authenticateBiometric(reason, result)
 				}
+				else -> result.notImplemented()
+			}
+		}
+
+		MethodChannel(flutterEngine.dartExecutor.binaryMessenger, FOREGROUND_SYNC_CHANNEL).setMethodCallHandler { call, result ->
+			when (call.method) {
+				"start" -> {
+					try {
+						val intent = Intent(this, ForegroundSyncService::class.java)
+						if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+							startForegroundService(intent)
+						} else {
+							startService(intent)
+						}
+						result.success(true)
+					} catch (e: Exception) {
+						result.error("foreground_sync_error", e.message, null)
+					}
+				}
+				"stop" -> {
+					try {
+						stopService(Intent(this, ForegroundSyncService::class.java))
+						result.success(true)
+					} catch (e: Exception) {
+						result.error("foreground_sync_error", e.message, null)
+					}
+				}
+				"isRunning" -> result.success(ForegroundSyncService.isRunning)
 				else -> result.notImplemented()
 			}
 		}

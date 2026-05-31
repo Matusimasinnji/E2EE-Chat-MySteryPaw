@@ -12,6 +12,7 @@ import 'sync_state.dart';
 
 typedef SyncRequest = Future<SyncPayload> Function({int? since});
 typedef AuthenticatedReader = bool Function();
+typedef CurrentUserIdReader = String? Function();
 
 final syncSettingsStoreProvider = Provider<SyncSettingsStore>((ref) {
   return SecureSyncSettingsStore();
@@ -34,8 +35,10 @@ final messageSyncControllerProvider =
     saveSettings: (settings) =>
         ref.read(syncSettingsRepositoryProvider).save(settings),
     isAuthenticated: () => ref.read(sessionControllerProvider).isAuthenticated,
-    notifyNewMessages: (count) =>
-        ref.read(localNotificationServiceProvider).showNewMessages(count),
+    currentUserId: () => ref.read(sessionControllerProvider).user?.id,
+    notifyNewMessages: (notification) => ref
+        .read(localNotificationServiceProvider)
+        .showNewMessages(notification),
   );
   return controller;
 });
@@ -47,12 +50,15 @@ class MessageSyncController extends StateNotifier<SyncState>
     required Future<SyncSettings> Function() loadSettings,
     required Future<void> Function(SyncSettings settings) saveSettings,
     required AuthenticatedReader isAuthenticated,
-    Future<void> Function(int count)? notifyNewMessages,
+    CurrentUserIdReader? currentUserId,
+    Future<void> Function(NewMessageNotification notification)?
+        notifyNewMessages,
     bool observeLifecycle = true,
   })  : _syncRequest = syncRequest,
         _loadSettings = loadSettings,
         _saveSettings = saveSettings,
         _isAuthenticated = isAuthenticated,
+        _currentUserId = currentUserId,
         _notifyNewMessages = notifyNewMessages,
         _observesLifecycle = observeLifecycle,
         super(const SyncState.initial()) {
@@ -65,7 +71,9 @@ class MessageSyncController extends StateNotifier<SyncState>
   final Future<SyncSettings> Function() _loadSettings;
   final Future<void> Function(SyncSettings settings) _saveSettings;
   final AuthenticatedReader _isAuthenticated;
-  final Future<void> Function(int count)? _notifyNewMessages;
+  final CurrentUserIdReader? _currentUserId;
+  final Future<void> Function(NewMessageNotification notification)?
+      _notifyNewMessages;
   final bool _observesLifecycle;
 
   Timer? _timer;
@@ -73,6 +81,7 @@ class MessageSyncController extends StateNotifier<SyncState>
   DateTime? _lastSyncTriggerAt;
   bool _foreground = true;
   bool _disposed = false;
+  bool _backgroundRealtimeSyncEnabled = false;
 
   bool get isRunning => state.isRunning;
 
@@ -93,6 +102,7 @@ class MessageSyncController extends StateNotifier<SyncState>
     }
 
     final settings = await _loadSettings();
+    _backgroundRealtimeSyncEnabled = settings.backgroundRealtimeSyncEnabled;
     state = state.copyWith(
       autoSyncEnabled: settings.autoSyncEnabled,
       pollingIntervalSeconds: settings.pollingIntervalSeconds,
@@ -115,13 +125,13 @@ class MessageSyncController extends StateNotifier<SyncState>
 
   Future<void> setInterval(Duration? interval) async {
     final current = await _loadSettings();
-    final settings = SyncSettings(
+    final settings = current.copyWith(
       autoSyncEnabled: interval != null,
       pollingIntervalSeconds:
           interval?.inSeconds ?? state.pollingIntervalSeconds,
-      plaintextCacheMode: current.plaintextCacheMode,
     );
     await _saveSettings(settings);
+    _backgroundRealtimeSyncEnabled = settings.backgroundRealtimeSyncEnabled;
     state = state.copyWith(
       autoSyncEnabled: settings.autoSyncEnabled,
       pollingIntervalSeconds: settings.pollingIntervalSeconds,
@@ -137,6 +147,24 @@ class MessageSyncController extends StateNotifier<SyncState>
   Future<void> setPlaintextCacheMode(PlaintextCacheMode mode) async {
     final current = await _loadSettings();
     await _saveSettings(current.copyWith(plaintextCacheMode: mode));
+  }
+
+  Future<void> setNotificationsEnabled(bool enabled) async {
+    final current = await _loadSettings();
+    await _saveSettings(current.copyWith(notificationsEnabled: enabled));
+  }
+
+  Future<void> setNotificationPrivacyMode(NotificationPrivacyMode mode) async {
+    final current = await _loadSettings();
+    await _saveSettings(current.copyWith(notificationPrivacyMode: mode));
+  }
+
+  Future<void> setBackgroundRealtimeSyncEnabled(bool enabled) async {
+    final current = await _loadSettings();
+    final settings = current.copyWith(backgroundRealtimeSyncEnabled: enabled);
+    await _saveSettings(settings);
+    _backgroundRealtimeSyncEnabled = enabled;
+    _scheduleTimer();
   }
 
   Future<void> syncNow() {
@@ -165,11 +193,11 @@ class MessageSyncController extends StateNotifier<SyncState>
     state = state.copyWith(isSyncing: true);
     try {
       var cursor = state.lastServerTime;
-      var totalMessages = 0;
+      final incomingByConversation = <String, List<CiphertextMessage>>{};
       SyncPayload? payload;
       for (var page = 0; page < 20; page += 1) {
         payload = await _syncRequest(since: cursor);
-        totalMessages += payload.messages.length;
+        _collectIncomingMessages(payload.messages, incomingByConversation);
         if (!payload.hasMore) break;
         final nextValues = payload.nextCursor.values
             .where((value) => cursor == null || value > cursor)
@@ -184,8 +212,15 @@ class MessageSyncController extends StateNotifier<SyncState>
       if (payload == null) {
         return;
       }
-      if (!_foreground && totalMessages > 0) {
-        unawaited(_notifyNewMessages?.call(totalMessages));
+      final settings = await _loadSettings();
+      _backgroundRealtimeSyncEnabled = settings.backgroundRealtimeSyncEnabled;
+      if (!_foreground &&
+          settings.notificationsEnabled &&
+          incomingByConversation.isNotEmpty) {
+        _notifyIncomingMessages(
+          incomingByConversation,
+          settings.notificationPrivacyMode,
+        );
       }
       final nextServerTime = payload.hasMore
           ? state.lastServerTime
@@ -199,7 +234,7 @@ class MessageSyncController extends StateNotifier<SyncState>
         lastSyncedAt: DateTime.now(),
         lastServerTime: nextServerTime,
         lastResult:
-            '同步完成：${payload.conversations.length} 个会话，${payload.messages.length} 条消息',
+            '同步完成，${payload.conversations.length} 个会话，${payload.messages.length} 条消息',
       );
     } catch (_) {
       if (_disposed) {
@@ -221,17 +256,17 @@ class MessageSyncController extends StateNotifier<SyncState>
 
     Duration? effectiveInterval;
     if (!_foreground) {
-      effectiveInterval = const Duration(seconds: 300);
+      effectiveInterval = _backgroundRealtimeSyncEnabled
+          ? Duration(seconds: state.pollingIntervalSeconds)
+          : const Duration(seconds: 300);
     } else {
       switch (state.syncMode) {
         case SyncMode.websocketHealthy:
           effectiveInterval = const Duration(seconds: 180);
           break;
         case SyncMode.websocketDegraded:
-          effectiveInterval = const Duration(seconds: 30);
-          break;
         case SyncMode.pollingFallback:
-          effectiveInterval = const Duration(seconds: 30);
+          effectiveInterval = Duration(seconds: state.pollingIntervalSeconds);
           break;
         case SyncMode.offline:
           effectiveInterval = null;
@@ -246,6 +281,41 @@ class MessageSyncController extends StateNotifier<SyncState>
       }
       unawaited(syncNow());
     });
+  }
+
+  void _collectIncomingMessages(
+    List<CiphertextMessage> messages,
+    Map<String, List<CiphertextMessage>> target,
+  ) {
+    final currentUserId = _currentUserId?.call();
+    if (currentUserId == null || currentUserId.isEmpty) return;
+    for (final message in messages) {
+      if (message.senderUserId == currentUserId) continue;
+      target.putIfAbsent(message.conversationId, () => []).add(message);
+    }
+  }
+
+  void _notifyIncomingMessages(
+    Map<String, List<CiphertextMessage>> byConversation,
+    NotificationPrivacyMode privacyMode,
+  ) {
+    for (final entry in byConversation.entries) {
+      final messages = entry.value;
+      if (messages.isEmpty) continue;
+      unawaited(
+        _notifyNewMessages?.call(
+          NewMessageNotification(
+            count: messages.length,
+            conversationId: entry.key,
+            senderUserId:
+                messages.length == 1 ? messages.first.senderUserId : null,
+            messageIds:
+                messages.map((message) => message.id).toList(growable: false),
+            privacyMode: privacyMode,
+          ),
+        ),
+      );
+    }
   }
 
   @override
@@ -276,8 +346,9 @@ class MessageSyncController extends StateNotifier<SyncState>
     state = state.copyWith(
       syncMode: mode,
       websocketFailureStreak: failureStreak,
-      websocketReconnectCount:
-          reconnectFailed ? state.websocketReconnectCount + 1 : state.websocketReconnectCount,
+      websocketReconnectCount: reconnectFailed
+          ? state.websocketReconnectCount + 1
+          : state.websocketReconnectCount,
       lastPongAt: receivedPong ? DateTime.now() : state.lastPongAt,
     );
     _scheduleTimer();

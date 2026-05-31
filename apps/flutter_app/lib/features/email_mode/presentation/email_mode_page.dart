@@ -11,6 +11,7 @@ import '../../../core/auth/session_controller.dart';
 import '../../../features/conversations/data/conversation_local_settings.dart';
 import '../../../features/keys/data/device_key_repository.dart';
 import '../../../features/settings/presentation/widgets/settings_group.dart';
+import '../../../features/settings/presentation/widgets/test_action_row.dart';
 import '../data/email_account_models.dart';
 import '../data/email_mode_repository.dart';
 import '../data/email_mode_settings.dart';
@@ -28,6 +29,7 @@ class EmailModePage extends ConsumerStatefulWidget {
 
 class _EmailModePageState extends ConsumerState<EmailModePage> {
   late Future<_EmailModeSettingsSnapshot> _settingsFuture;
+  bool _testingMail = false;
 
   @override
   void initState() {
@@ -205,6 +207,103 @@ class _EmailModePageState extends ConsumerState<EmailModePage> {
     ref.invalidate(emailRecipientsProvider);
   }
 
+  Future<void> _testMailConnection(
+    List<EmailAccount> accounts,
+    List<EmailRecipient> recipients,
+  ) async {
+    if (_testingMail) return;
+    final sendAccounts = accounts
+        .where((account) => account.enabled && account.role.canSend)
+        .toList(growable: false);
+    if (sendAccounts.isEmpty || recipients.isEmpty) {
+      await _showTestResult(
+        title: '邮件连通性测试',
+        success: false,
+        message: sendAccounts.isEmpty ? '没有可用发件邮箱' : '没有测试收件人',
+        detail:
+            sendAccounts.isEmpty ? '请先添加角色为“只发件”或“收发”的邮箱账号。' : '请先添加至少一个收件人邮箱。',
+      );
+      return;
+    }
+    setState(() => _testingMail = true);
+    final repository = ref.read(emailModeRepositoryProvider);
+    final account = sendAccounts.first;
+    try {
+      final credential = await repository.readCredential(account.credentialRef);
+      final result = await const MailTransportService().testSendConfiguration(
+        account: account,
+        credential: credential,
+        recipientEmail: recipients.first.emailAddress,
+      );
+      await repository.updateAccountHealth(
+        account,
+        lastSendSuccessAt:
+            result.success ? DateTime.now().millisecondsSinceEpoch : null,
+        lastError: result.success ? '' : (result.error ?? result.message),
+      );
+      ref.invalidate(emailAccountsProvider);
+      if (!mounted) return;
+      await _showTestResult(
+        title: '邮件连通性测试',
+        success: result.success,
+        message: result.message,
+        detail: result.error,
+      );
+    } catch (error) {
+      if (!mounted) return;
+      await _showTestResult(
+        title: '邮件连通性测试',
+        success: false,
+        message: '邮件连接测试失败',
+        detail: error.toString(),
+      );
+    } finally {
+      if (mounted) setState(() => _testingMail = false);
+    }
+  }
+
+  Future<void> _showTestResult({
+    required String title,
+    required bool success,
+    required String message,
+    String? detail,
+  }) {
+    return showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(title),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  success ? Icons.check_circle_outline : Icons.error_outline,
+                  color: success
+                      ? Theme.of(context).colorScheme.primary
+                      : Theme.of(context).colorScheme.error,
+                ),
+                const SizedBox(width: 8),
+                Expanded(child: Text(message)),
+              ],
+            ),
+            if (detail != null && detail.trim().isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Text(detail),
+            ],
+          ],
+        ),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('知道了'),
+          ),
+        ],
+      ),
+    );
+  }
+
   String _newId(String prefix) {
     final random = Random.secure();
     final bytes = List<int>.generate(16, (_) => random.nextInt(256));
@@ -271,6 +370,11 @@ class _EmailModePageState extends ConsumerState<EmailModePage> {
                     );
                   }
                 },
+                onTestMailConnection: () => _testMailConnection(
+                  items,
+                  recipientItems,
+                ),
+                testingMail: _testingMail,
                 onOpenImport: () => context.push('/email-mode/import'),
                 onOpenChatCards: () => context.push('/email-mode/chat-cards'),
                 onReceiptModeChanged: _setReceiptMode,
@@ -303,6 +407,8 @@ class _EmailModeContent extends StatelessWidget {
     required this.onDeleteRecipient,
     required this.onDeleteAccount,
     required this.onCheckAccount,
+    required this.onTestMailConnection,
+    required this.testingMail,
     required this.onOpenImport,
     required this.onOpenChatCards,
     required this.onReceiptModeChanged,
@@ -322,6 +428,8 @@ class _EmailModeContent extends StatelessWidget {
   final ValueChanged<EmailRecipient> onDeleteRecipient;
   final ValueChanged<EmailAccount> onDeleteAccount;
   final ValueChanged<EmailAccount> onCheckAccount;
+  final VoidCallback onTestMailConnection;
+  final bool testingMail;
   final VoidCallback onOpenImport;
   final VoidCallback onOpenChatCards;
   final ValueChanged<MailReceiptMode> onReceiptModeChanged;
@@ -385,6 +493,13 @@ class _EmailModeContent extends StatelessWidget {
         SettingsGroup(
           title: '邮箱账号',
           children: [
+            TestActionRow(
+              title: '测试连接',
+              subtitle: '验证发件账号、凭据引用和测试收件人，不会修改邮箱配置',
+              icon: Icons.outgoing_mail,
+              busy: testingMail,
+              onPressed: onTestMailConnection,
+            ),
             SettingsRow(
               title: '账号数量',
               subtitle:
