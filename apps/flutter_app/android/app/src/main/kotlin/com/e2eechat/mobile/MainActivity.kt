@@ -75,6 +75,13 @@ class MainActivity : FlutterActivity() {
 						result.error("storage_error", e.message, null)
 					}
 				}
+				"getAppStorageBytes" -> {
+					try {
+						result.success(directorySize(File(applicationInfo.dataDir)))
+					} catch (e: Exception) {
+						result.error("storage_error", e.message, null)
+					}
+				}
 				else -> result.notImplemented()
 			}
 		}
@@ -139,6 +146,16 @@ class MainActivity : FlutterActivity() {
 			}
 		}
 		return emptyList()
+	}
+
+	private fun directorySize(file: File): Long {
+		if (!file.exists()) return 0L
+		if (file.isFile) return file.length()
+		var total = 0L
+		file.listFiles()?.forEach { child ->
+			total += directorySize(child)
+		}
+		return total
 	}
 
 	private fun authenticateBiometric(reason: String, result: MethodChannel.Result) {

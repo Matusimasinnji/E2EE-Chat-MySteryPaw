@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../core/auth/session_controller.dart';
 import '../features/conversations/data/conversation_local_settings.dart';
+import '../features/profile/presentation/profile_navigation_state.dart';
 import 'app_bottom_nav.dart';
 
 class MainShell extends ConsumerWidget {
@@ -25,6 +26,8 @@ class MainShell extends ConsumerWidget {
     final emailModeEnabled = userId == null
         ? false
         : ref.watch(emailModeEnabledProvider(userId)).valueOrNull ?? false;
+    final hideBottomNav = navigationShell.currentIndex == _meBranch &&
+        ref.watch(profileSubPageDepthProvider) > 0;
     if (!emailModeEnabled && navigationShell.currentIndex == _emailBranch) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (context.mounted) {
@@ -35,19 +38,28 @@ class MainShell extends ConsumerWidget {
 
     return Scaffold(
       body: navigationShell,
-      bottomNavigationBar: AppBottomNav(
-        currentIndex: _visibleIndex(
-          navigationShell.currentIndex,
-          emailModeEnabled,
-        ),
-        emailModeEnabled: emailModeEnabled,
-        onDestinationSelected: (index) {
-          final branchIndex = _branchIndex(index, emailModeEnabled);
-          navigationShell.goBranch(
-            branchIndex,
-            initialLocation: branchIndex == navigationShell.currentIndex,
-          );
-        },
+      bottomNavigationBar: AnimatedSwitcher(
+        duration: const Duration(milliseconds: 180),
+        switchInCurve: Curves.easeOutCubic,
+        switchOutCurve: Curves.easeInCubic,
+        child: hideBottomNav
+            ? const SizedBox.shrink()
+            : AppBottomNav(
+                key: ValueKey(emailModeEnabled),
+                currentIndex: _visibleIndex(
+                  navigationShell.currentIndex,
+                  emailModeEnabled,
+                ),
+                emailModeEnabled: emailModeEnabled,
+                onDestinationSelected: (index) {
+                  final branchIndex = _branchIndex(index, emailModeEnabled);
+                  navigationShell.goBranch(
+                    branchIndex,
+                    initialLocation:
+                        branchIndex == navigationShell.currentIndex,
+                  );
+                },
+              ),
       ),
     );
   }

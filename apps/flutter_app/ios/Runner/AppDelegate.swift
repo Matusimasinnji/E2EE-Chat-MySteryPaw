@@ -45,15 +45,23 @@ import LocalAuthentication
       }
       let storageChannel = FlutterMethodChannel(name: storageChannelName, binaryMessenger: controller.binaryMessenger)
       storageChannel.setMethodCallHandler { call, result in
-        guard call.method == "getTotalStorageBytes" else {
+        switch call.method {
+        case "getTotalStorageBytes":
+          do {
+            let total = try self.totalStorageBytes()
+            result(total)
+          } catch {
+            result(FlutterError(code: "storage_error", message: "failed to read storage", details: nil))
+          }
+        case "getAppStorageBytes":
+          do {
+            let total = try self.appStorageBytes()
+            result(total)
+          } catch {
+            result(FlutterError(code: "storage_error", message: "failed to read app storage", details: nil))
+          }
+        default:
           result(FlutterMethodNotImplemented)
-          return
-        }
-        do {
-          let total = try self.totalStorageBytes()
-          result(total)
-        } catch {
-          result(FlutterError(code: "storage_error", message: "failed to read storage", details: nil))
         }
       }
       let biometricChannel = FlutterMethodChannel(name: biometricChannelName, binaryMessenger: controller.binaryMessenger)
@@ -143,6 +151,39 @@ import LocalAuthentication
     let home = URL(fileURLWithPath: NSHomeDirectory())
     let values = try home.resourceValues(forKeys: [.volumeTotalCapacityKey])
     return Int64(values.volumeTotalCapacity ?? 0)
+  }
+
+  private func appStorageBytes() throws -> Int64 {
+    let urls = [
+      URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Documents"),
+      URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library"),
+      URL(fileURLWithPath: NSTemporaryDirectory())
+    ]
+    return try urls.reduce(Int64(0)) { total, url in
+      total + (try folderSize(url))
+    }
+  }
+
+  private func folderSize(_ url: URL) throws -> Int64 {
+    let manager = FileManager.default
+    guard manager.fileExists(atPath: url.path) else { return 0 }
+    let resourceKeys: Set<URLResourceKey> = [.isRegularFileKey, .fileSizeKey]
+    guard let enumerator = manager.enumerator(
+      at: url,
+      includingPropertiesForKeys: Array(resourceKeys),
+      options: [.skipsHiddenFiles],
+      errorHandler: nil
+    ) else {
+      return 0
+    }
+    var total = Int64(0)
+    for case let fileURL as URL in enumerator {
+      let values = try fileURL.resourceValues(forKeys: resourceKeys)
+      if values.isRegularFile == true {
+        total += Int64(values.fileSize ?? 0)
+      }
+    }
+    return total
   }
 
   private func availableBiometrics() -> [String] {

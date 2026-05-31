@@ -49,36 +49,54 @@ class _AppLockOverlayState extends ConsumerState<AppLockOverlay> {
       });
     }
 
+    final scheme = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Material(
-      color: Theme.of(context).colorScheme.surface,
-      child: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 420),
-              child: Card(
-                elevation: 0,
-                child: Padding(
-                  padding: const EdgeInsets.all(20),
-                  child: _UnlockPanel(
-                    controller: _secretController,
-                    pattern: _pattern,
-                    error: _error,
-                    lockState: lockState,
-                    onPatternChanged: (next) {
-                      setState(() {
-                        _pattern
-                          ..clear()
-                          ..addAll(next);
-                        _error = null;
-                      });
-                    },
-                    onAppendDigit: _appendDigit,
-                    onBackspaceDigit: _backspaceDigit,
-                    onClearDigit: _clearDigits,
-                    onUnlock: _unlock,
-                    onBiometricUnlock: _unlockWithBiometrics,
+      color: Colors.transparent,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              isDark ? const Color(0xFF151820) : const Color(0xFFEFF5FF),
+              isDark ? const Color(0xFF0B0D10) : const Color(0xFFF7F8FB),
+            ],
+          ),
+        ),
+        child: SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 420),
+                child: Card(
+                  elevation: 0,
+                  color: scheme.surface,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(28),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.all(22),
+                    child: _UnlockPanel(
+                      controller: _secretController,
+                      pattern: _pattern,
+                      error: _error,
+                      lockState: lockState,
+                      onPatternChanged: (next) {
+                        setState(() {
+                          _pattern
+                            ..clear()
+                            ..addAll(next);
+                          _error = null;
+                        });
+                      },
+                      onAppendDigit: _appendDigit,
+                      onBackspaceDigit: _backspaceDigit,
+                      onClearDigit: _clearDigits,
+                      onUnlock: _unlock,
+                      onBiometricUnlock: _unlockWithBiometrics,
+                    ),
                   ),
                 ),
               ),
@@ -210,10 +228,20 @@ class _UnlockPanel extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Icon(
-          Icons.lock_outline,
-          size: 48,
-          color: Theme.of(context).colorScheme.primary,
+        Center(
+          child: Container(
+            width: 68,
+            height: 68,
+            decoration: BoxDecoration(
+              color: Theme.of(context).colorScheme.primaryContainer,
+              borderRadius: BorderRadius.circular(22),
+            ),
+            child: Icon(
+              Icons.lock_outline,
+              size: 34,
+              color: Theme.of(context).colorScheme.onPrimaryContainer,
+            ),
+          ),
         ),
         const SizedBox(height: 16),
         Text(

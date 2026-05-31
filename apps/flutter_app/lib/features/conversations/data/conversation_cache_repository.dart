@@ -11,6 +11,29 @@ final conversationCacheRepositoryProvider =
   return ConversationCacheRepository();
 });
 
+class ConversationCacheStorageStats {
+  const ConversationCacheStorageStats({
+    required this.conversationListBytes,
+    required this.encryptedMessageBytes,
+    required this.plaintextMessageBytes,
+    required this.attachmentBytes,
+    required this.hiddenConversationBytes,
+  });
+
+  final int conversationListBytes;
+  final int encryptedMessageBytes;
+  final int plaintextMessageBytes;
+  final int attachmentBytes;
+  final int hiddenConversationBytes;
+
+  int get total =>
+      conversationListBytes +
+      encryptedMessageBytes +
+      plaintextMessageBytes +
+      attachmentBytes +
+      hiddenConversationBytes;
+}
+
 class ConversationCacheRepository {
   ConversationCacheRepository({
     FlutterSecureStorage? storage,
@@ -223,6 +246,65 @@ class ConversationCacheRepository {
     );
   }
 
+  Future<ConversationCacheStorageStats> storageStats(String userId) async {
+    final all = await _storage.readAll();
+    final conversationsRaw = all[_conversationsKey(userId)] ?? '';
+    final hiddenRaw = all[_hiddenKey(userId)] ?? '';
+    final messagesPrefix = 'chatCache.$userId.messages.';
+    final plaintextPrefix = 'chatCache.$userId.plaintext.';
+    final attachmentPrefix = 'chatCache.$userId.attachment.';
+    var encryptedBytes = 0;
+    var plaintextBytes = 0;
+    var attachmentBytes = 0;
+    for (final entry in all.entries) {
+      final key = entry.key;
+      final value = entry.value;
+      if (key.startsWith(messagesPrefix)) {
+        encryptedBytes += utf8.encode(value).length;
+      } else if (key.startsWith(plaintextPrefix)) {
+        plaintextBytes += utf8.encode(value).length;
+      } else if (key.startsWith(attachmentPrefix)) {
+        try {
+          attachmentBytes += base64Decode(value).length;
+        } catch (_) {
+          attachmentBytes += utf8.encode(value).length;
+        }
+      }
+    }
+    return ConversationCacheStorageStats(
+      conversationListBytes: utf8.encode(conversationsRaw).length,
+      encryptedMessageBytes: encryptedBytes,
+      plaintextMessageBytes: plaintextBytes,
+      attachmentBytes: attachmentBytes,
+      hiddenConversationBytes: utf8.encode(hiddenRaw).length,
+    );
+  }
+
+  Future<void> clearPlaintextCaches(String userId) async {
+    final all = await _storage.readAll();
+    final prefix = 'chatCache.$userId.plaintext.';
+    for (final key in all.keys.where((key) => key.startsWith(prefix))) {
+      await _storage.delete(key: key);
+    }
+    _sessionPlaintext.removeWhere((key, _) => key.startsWith('$userId:'));
+  }
+
+  Future<void> clearAttachmentBytes(String userId) async {
+    final all = await _storage.readAll();
+    final prefix = 'chatCache.$userId.attachment.';
+    for (final key in all.keys.where((key) => key.startsWith(prefix))) {
+      await _storage.delete(key: key);
+    }
+  }
+
+  Future<void> clearMessageCaches(String userId) async {
+    final all = await _storage.readAll();
+    final prefix = 'chatCache.$userId.messages.';
+    for (final key in all.keys.where((key) => key.startsWith(prefix))) {
+      await _storage.delete(key: key);
+    }
+  }
+
   Future<Set<String>> hiddenConversationIds(String userId) async {
     final raw = await _storage.read(key: _hiddenKey(userId));
     if (raw == null || raw.isEmpty) return <String>{};
@@ -252,5 +334,6 @@ class ConversationCacheRepository {
     }
     await _storage.delete(key: _conversationsKey(userId));
     await _storage.delete(key: _hiddenKey(userId));
+    await clearAttachmentBytes(userId);
   }
 }

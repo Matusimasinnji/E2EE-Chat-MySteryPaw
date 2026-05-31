@@ -1,11 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter/services.dart';
 import 'package:gal/gal.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
@@ -1506,7 +1506,37 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
     DevicePublicKeys? recipientDevice,
     String? recipientUserId,
   }) async {
-    final picked = await _imagePicker.pickVideo(source: ImageSource.camera);
+    XFile? picked;
+    try {
+      picked = await _imagePicker.pickVideo(
+        source: ImageSource.camera,
+        maxDuration: const Duration(minutes: 3),
+      );
+    } on PlatformException catch (error) {
+      if (!mounted) return;
+      final denied = error.code.toLowerCase().contains('denied') ||
+          error.code.toLowerCase().contains('permission');
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            denied ? '请允许相机和麦克风权限后再拍摄视频' : '无法打开相机拍摄视频',
+          ),
+        ),
+      );
+      return;
+    } on MissingPluginException {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('当前设备暂不支持拍摄视频')),
+      );
+      return;
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('拍摄视频失败，请稍后重试')),
+      );
+      return;
+    }
     if (picked == null) return;
     await _saveCapturedMediaIfNeeded(
       senderUserId: senderUserId,
@@ -3599,79 +3629,98 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
                           ),
                         ],
                       ),
-                      if (_showAttachmentPanel &&
-                          MediaQuery.of(context).viewInsets.bottom == 0)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 8),
-                          child: _InlineAttachmentPanel(
-                            onCaptureImage: canSend
-                                ? () => unawaited(_captureAndSendImage(
-                                      senderUserId: currentUser!.id,
-                                      senderDeviceId: senderDeviceId!,
-                                      conversation: conversationValue,
-                                      isGroup: isGroup,
-                                      isTemporary: isTemporary,
-                                      recipientDevice: recipientDevice,
-                                      recipientUserId: recipientUserId,
-                                    ))
-                                : null,
-                            onCaptureVideo: canSend
-                                ? () => unawaited(_captureAndSendVideo(
-                                      senderUserId: currentUser!.id,
-                                      senderDeviceId: senderDeviceId!,
-                                      conversation: conversationValue,
-                                      isGroup: isGroup,
-                                      isTemporary: isTemporary,
-                                      recipientDevice: recipientDevice,
-                                      recipientUserId: recipientUserId,
-                                    ))
-                                : null,
-                            onPickImage: canSend
-                                ? () => unawaited(_pickAndSendImage(
-                                      senderUserId: currentUser!.id,
-                                      senderDeviceId: senderDeviceId!,
-                                      conversation: conversationValue,
-                                      isGroup: isGroup,
-                                      isTemporary: isTemporary,
-                                      recipientDevice: recipientDevice,
-                                      recipientUserId: recipientUserId,
-                                    ))
-                                : null,
-                            onPickVideo: canSend
-                                ? () => unawaited(_pickAndSendVideo(
-                                      senderUserId: currentUser!.id,
-                                      senderDeviceId: senderDeviceId!,
-                                      conversation: conversationValue,
-                                      isGroup: isGroup,
-                                      isTemporary: isTemporary,
-                                      recipientDevice: recipientDevice,
-                                      recipientUserId: recipientUserId,
-                                    ))
-                                : null,
-                            onPickFile: canSend
-                                ? () => unawaited(_pickAndSendFile(
-                                      senderUserId: currentUser!.id,
-                                      senderDeviceId: senderDeviceId!,
-                                      conversation: conversationValue,
-                                      isGroup: isGroup,
-                                      isTemporary: isTemporary,
-                                      recipientDevice: recipientDevice,
-                                      recipientUserId: recipientUserId,
-                                    ))
-                                : null,
-                            onSticker: canSend
-                                ? () => unawaited(_showStickerSheet(
-                                      senderUserId: currentUser!.id,
-                                      senderDeviceId: senderDeviceId!,
-                                      conversation: conversationValue,
-                                      isGroup: isGroup,
-                                      isTemporary: isTemporary,
-                                      recipientDevice: recipientDevice,
-                                      recipientUserId: recipientUserId,
-                                    ))
-                                : null,
-                          ),
-                        ),
+                      AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 220),
+                        switchInCurve: Curves.easeOutCubic,
+                        switchOutCurve: Curves.easeInCubic,
+                        transitionBuilder: (child, animation) {
+                          return SizeTransition(
+                            sizeFactor: animation,
+                            axisAlignment: -1,
+                            child: FadeTransition(
+                              opacity: animation,
+                              child: child,
+                            ),
+                          );
+                        },
+                        child: _showAttachmentPanel &&
+                                MediaQuery.of(context).viewInsets.bottom == 0
+                            ? Padding(
+                                key: const ValueKey('attachment-panel'),
+                                padding: const EdgeInsets.only(top: 8),
+                                child: _InlineAttachmentPanel(
+                                  onCaptureImage: canSend
+                                      ? () => unawaited(_captureAndSendImage(
+                                            senderUserId: currentUser!.id,
+                                            senderDeviceId: senderDeviceId!,
+                                            conversation: conversationValue,
+                                            isGroup: isGroup,
+                                            isTemporary: isTemporary,
+                                            recipientDevice: recipientDevice,
+                                            recipientUserId: recipientUserId,
+                                          ))
+                                      : null,
+                                  onCaptureVideo: canSend
+                                      ? () => unawaited(_captureAndSendVideo(
+                                            senderUserId: currentUser!.id,
+                                            senderDeviceId: senderDeviceId!,
+                                            conversation: conversationValue,
+                                            isGroup: isGroup,
+                                            isTemporary: isTemporary,
+                                            recipientDevice: recipientDevice,
+                                            recipientUserId: recipientUserId,
+                                          ))
+                                      : null,
+                                  onPickImage: canSend
+                                      ? () => unawaited(_pickAndSendImage(
+                                            senderUserId: currentUser!.id,
+                                            senderDeviceId: senderDeviceId!,
+                                            conversation: conversationValue,
+                                            isGroup: isGroup,
+                                            isTemporary: isTemporary,
+                                            recipientDevice: recipientDevice,
+                                            recipientUserId: recipientUserId,
+                                          ))
+                                      : null,
+                                  onPickVideo: canSend
+                                      ? () => unawaited(_pickAndSendVideo(
+                                            senderUserId: currentUser!.id,
+                                            senderDeviceId: senderDeviceId!,
+                                            conversation: conversationValue,
+                                            isGroup: isGroup,
+                                            isTemporary: isTemporary,
+                                            recipientDevice: recipientDevice,
+                                            recipientUserId: recipientUserId,
+                                          ))
+                                      : null,
+                                  onPickFile: canSend
+                                      ? () => unawaited(_pickAndSendFile(
+                                            senderUserId: currentUser!.id,
+                                            senderDeviceId: senderDeviceId!,
+                                            conversation: conversationValue,
+                                            isGroup: isGroup,
+                                            isTemporary: isTemporary,
+                                            recipientDevice: recipientDevice,
+                                            recipientUserId: recipientUserId,
+                                          ))
+                                      : null,
+                                  onSticker: canSend
+                                      ? () => unawaited(_showStickerSheet(
+                                            senderUserId: currentUser!.id,
+                                            senderDeviceId: senderDeviceId!,
+                                            conversation: conversationValue,
+                                            isGroup: isGroup,
+                                            isTemporary: isTemporary,
+                                            recipientDevice: recipientDevice,
+                                            recipientUserId: recipientUserId,
+                                          ))
+                                      : null,
+                                ),
+                              )
+                            : const SizedBox.shrink(
+                                key: ValueKey('attachment-panel-empty'),
+                              ),
+                      ),
                     ],
                   ),
                 ),

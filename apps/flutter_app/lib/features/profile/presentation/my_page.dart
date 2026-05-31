@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -29,6 +28,7 @@ import '../../settings/presentation/widgets/test_action_row.dart';
 import '../../update/update_service.dart';
 import '../data/version_check_provider.dart';
 import '../data/version_check_service.dart';
+import 'profile_navigation_state.dart';
 
 class MyPage extends ConsumerWidget {
   const MyPage({super.key});
@@ -514,11 +514,20 @@ class MyPage extends ConsumerWidget {
 
   Future<void> _openSection(
     BuildContext context,
+    WidgetRef ref,
     Widget page,
   ) async {
-    await Navigator.of(context).push<void>(
-      MaterialPageRoute<void>(builder: (_) => page),
-    );
+    final depth = ref.read(profileSubPageDepthProvider);
+    ref.read(profileSubPageDepthProvider.notifier).state = depth + 1;
+    try {
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute<void>(builder: (_) => page),
+      );
+    } finally {
+      final nextDepth = ref.read(profileSubPageDepthProvider) - 1;
+      ref.read(profileSubPageDepthProvider.notifier).state =
+          nextDepth < 0 ? 0 : nextDepth;
+    }
   }
 
   @override
@@ -549,6 +558,7 @@ class MyPage extends ConsumerWidget {
             isGuest: user?.isGuest ?? true,
             onTap: () => _openSection(
               context,
+              ref,
               _SectionScaffold(
                 title: '账号',
                 child: _AccountSection(
@@ -570,6 +580,7 @@ class MyPage extends ConsumerWidget {
                 leading: const Icon(Icons.person_outline),
                 onTap: () => _openSection(
                   context,
+                  ref,
                   _SectionScaffold(
                     title: '账号',
                     child: _AccountSection(
@@ -587,6 +598,7 @@ class MyPage extends ConsumerWidget {
                 leading: const Icon(Icons.shield_outlined),
                 onTap: () => _openSection(
                   context,
+                  ref,
                   _SectionScaffold(
                     title: '安全',
                     child: _SecuritySection(
@@ -606,6 +618,7 @@ class MyPage extends ConsumerWidget {
                 leading: const Icon(Icons.app_settings_alt_outlined),
                 onTap: () => _openSection(
                   context,
+                  ref,
                   _SectionScaffold(
                     title: '应用',
                     child: _AppSection(
@@ -623,12 +636,14 @@ class MyPage extends ConsumerWidget {
                 leading: const Icon(Icons.storage_outlined),
                 onTap: () => _openSection(
                   context,
+                  ref,
                   _SectionScaffold(
                     title: '存储',
                     child: _StorageSection(
                       onOpenStorageDetails: () => _openSection(
                         context,
-                        const _StorageDetailsPage(),
+                        ref,
+                        const _StorageDetailsPageV2(),
                       ),
                       onClearCache: () => _clearCache(context, ref),
                     ),
@@ -641,12 +656,14 @@ class MyPage extends ConsumerWidget {
                 leading: const Icon(Icons.info_outline),
                 onTap: () => _openSection(
                   context,
+                  ref,
                   _SectionScaffold(
                     title: '关于',
                     child: _AboutSection(
                       onCheckUpdate: () => _checkUpdate(context, ref),
                       onOpenDeveloperInfo: () => _openSection(
                         context,
+                        ref,
                         const _DeveloperInfoPage(),
                       ),
                     ),
@@ -1264,8 +1281,276 @@ class _DeveloperInfoPage extends StatelessWidget {
   }
 }
 
-class _StorageDetailsPage extends ConsumerWidget {
-  const _StorageDetailsPage();
+class _StorageDetailsPageV2 extends ConsumerStatefulWidget {
+  const _StorageDetailsPageV2();
+
+  @override
+  ConsumerState<_StorageDetailsPageV2> createState() =>
+      _StorageDetailsPageV2State();
+}
+
+class _StorageDetailsDataV2 {
+  const _StorageDetailsDataV2({
+    required this.essential,
+    required this.fileSystemTotal,
+    required this.chatStats,
+    required this.deviceTotal,
+    required this.nativeAppTotal,
+  });
+
+  final int essential;
+  final int fileSystemTotal;
+  final ConversationCacheStorageStats chatStats;
+  final int? deviceTotal;
+  final int? nativeAppTotal;
+
+  int get displayedTotal => nativeAppTotal ?? fileSystemTotal;
+}
+
+class _StorageDetailsPageV2State extends ConsumerState<_StorageDetailsPageV2> {
+  static const MethodChannel _storageChannel = MethodChannel('e2ee/storage');
+  late Future<_StorageDetailsDataV2> _future;
+
+  @override
+  void initState() {
+    super.initState();
+    _future = _load();
+  }
+
+  static String _fmt(int bytes) {
+    if (bytes < 1024) return '$bytes B';
+    if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
+    return '${(bytes / 1024 / 1024).toStringAsFixed(2)} MB';
+  }
+
+  Future<int?> _deviceTotalBytes() async {
+    try {
+      return await _storageChannel.invokeMethod<int>('getTotalStorageBytes');
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<int?> _nativeAppBytes() async {
+    try {
+      return await _storageChannel.invokeMethod<int>('getAppStorageBytes');
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<int> _dirSize(Directory dir) async {
+    if (!await dir.exists()) return 0;
+    var size = 0;
+    await for (final entity in dir.list(followLinks: false)) {
+      try {
+        if (entity is File) {
+          size += await entity.length();
+        } else if (entity is Directory) {
+          size += await _dirSize(entity);
+        }
+      } catch (_) {}
+    }
+    return size;
+  }
+
+  Future<_StorageDetailsDataV2> _load() async {
+    final userId = ref.read(sessionControllerProvider).user?.id;
+    final emptyStats = const ConversationCacheStorageStats(
+      conversationListBytes: 0,
+      encryptedMessageBytes: 0,
+      plaintextMessageBytes: 0,
+      attachmentBytes: 0,
+      hiddenConversationBytes: 0,
+    );
+    if (userId == null) {
+      return _StorageDetailsDataV2(
+        essential: 0,
+        fileSystemTotal: 0,
+        chatStats: emptyStats,
+        deviceTotal: null,
+        nativeAppTotal: null,
+      );
+    }
+    final chatStats = await ref
+        .read(conversationCacheRepositoryProvider)
+        .storageStats(userId);
+    final supportDir = await getApplicationSupportDirectory();
+    final docsDir = await getApplicationDocumentsDirectory();
+    final tempDir = await getTemporaryDirectory();
+    final fileSystemTotal = await _dirSize(supportDir) +
+        await _dirSize(docsDir) +
+        await _dirSize(tempDir);
+    final nativeAppTotal = await _nativeAppBytes();
+    final displayedTotal = nativeAppTotal ?? fileSystemTotal;
+    return _StorageDetailsDataV2(
+      essential: (displayedTotal - chatStats.total).clamp(0, displayedTotal),
+      fileSystemTotal: fileSystemTotal,
+      chatStats: chatStats,
+      deviceTotal: await _deviceTotalBytes(),
+      nativeAppTotal: nativeAppTotal,
+    );
+  }
+
+  Future<void> _refresh() async {
+    setState(() {
+      _future = _load();
+    });
+  }
+
+  Future<void> _clear({
+    required String title,
+    required String message,
+    required Future<void> Function(String userId) action,
+  }) async {
+    final userId = ref.read(sessionControllerProvider).user?.id;
+    if (userId == null) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(title),
+        content: Text(message),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('删除'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    await action(userId);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('已清理本地数据')),
+    );
+    await _refresh();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return _SectionScaffold(
+      title: '存储详情',
+      child: FutureBuilder<_StorageDetailsDataV2>(
+        future: _future,
+        builder: (context, snapshot) {
+          const emptyStats = ConversationCacheStorageStats(
+            conversationListBytes: 0,
+            encryptedMessageBytes: 0,
+            plaintextMessageBytes: 0,
+            attachmentBytes: 0,
+            hiddenConversationBytes: 0,
+          );
+          final data = snapshot.data ??
+              const _StorageDetailsDataV2(
+                essential: 0,
+                fileSystemTotal: 0,
+                chatStats: emptyStats,
+                deviceTotal: null,
+                nativeAppTotal: null,
+              );
+          final ratio = (data.deviceTotal != null && data.deviceTotal! > 0)
+              ? (data.displayedTotal / data.deviceTotal!).clamp(0.0, 1.0)
+              : 0.0;
+          final repo = ref.read(conversationCacheRepositoryProvider);
+          return SettingsGroup(
+            title: '',
+            children: [
+              ListTile(
+                leading: const Icon(Icons.pie_chart_outline),
+                title: const Text('App 占用 / 手机总存储'),
+                subtitle: Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      LinearProgressIndicator(value: ratio),
+                      const SizedBox(height: 6),
+                      Text(
+                        data.deviceTotal == null
+                            ? '${_fmt(data.displayedTotal)} / 无法读取总存储'
+                            : '${_fmt(data.displayedTotal)} / ${_fmt(data.deviceTotal!)}',
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              SettingsRow(
+                title: '应用占用',
+                subtitle: data.nativeAppTotal == null
+                    ? '${_fmt(data.fileSystemTotal)}（系统未返回 App 总占用）'
+                    : _fmt(data.nativeAppTotal!),
+                leading: const Icon(Icons.sd_storage_outlined),
+              ),
+              SettingsRow(
+                title: '必要文件',
+                subtitle: _fmt(data.essential),
+                leading: const Icon(Icons.security_outlined),
+              ),
+              SettingsRow(
+                title: '会话列表缓存',
+                subtitle: _fmt(data.chatStats.conversationListBytes),
+                leading: const Icon(Icons.forum_outlined),
+              ),
+              SettingsRow(
+                title: '密文聊天记录',
+                subtitle: _fmt(data.chatStats.encryptedMessageBytes),
+                leading: const Icon(Icons.lock_outline),
+                trailing: TextButton(
+                  onPressed: data.chatStats.encryptedMessageBytes == 0
+                      ? null
+                      : () => _clear(
+                            title: '删除本地密文聊天记录？',
+                            message: '只清理本机缓存，不会删除服务端密文或对方设备中的消息。',
+                            action: repo.clearMessageCaches,
+                          ),
+                  child: const Text('删除'),
+                ),
+              ),
+              SettingsRow(
+                title: '明文预览缓存',
+                subtitle: _fmt(data.chatStats.plaintextMessageBytes),
+                leading: const Icon(Icons.visibility_off_outlined),
+                trailing: TextButton(
+                  onPressed: data.chatStats.plaintextMessageBytes == 0
+                      ? null
+                      : () => _clear(
+                            title: '删除明文预览缓存？',
+                            message: '会清理本机保存的解密预览文本，不影响密文消息。',
+                            action: repo.clearPlaintextCaches,
+                          ),
+                  child: const Text('删除'),
+                ),
+              ),
+              SettingsRow(
+                title: '聊天附件本地缓存',
+                subtitle: _fmt(data.chatStats.attachmentBytes),
+                leading: const Icon(Icons.attach_file),
+                trailing: TextButton(
+                  onPressed: data.chatStats.attachmentBytes == 0
+                      ? null
+                      : () => _clear(
+                            title: '删除本地附件缓存？',
+                            message: '会删除聊天里下载到本机的附件缓存，需要时可重新下载。',
+                            action: repo.clearAttachmentBytes,
+                          ),
+                  child: const Text('删除'),
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+class StorageDetailsPageDeprecated extends ConsumerWidget {
+  const StorageDetailsPageDeprecated({super.key});
   static const MethodChannel _storageChannel = MethodChannel('e2ee/storage');
 
   static String _fmt(int bytes) {

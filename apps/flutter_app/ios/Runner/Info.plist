@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="UTF-8"?>
+﻿<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
@@ -7,7 +7,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>匿爪</string>
+	<string>鍖跨埅</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -27,7 +27,7 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>匿爪</string>
+	<string>鍖跨埅</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -39,13 +39,15 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
-	<string>用于扫描密钥备份二维码。</string>
+	<string>Use camera for chat photos, videos, and QR scanning.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Use microphone when recording chat videos.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>用于从相册选择密钥备份二维码图片。</string>
+	<string>Choose photos and videos for encrypted chat attachments.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>用于将密钥备份二维码保存到相册。</string>
+	<string>Save captured media when gallery sync is enabled.</string>
 	<key>NSFaceIDUsageDescription</key>
-	<string>用于通过面容 ID 解锁应用锁。</string>
+	<string>Unlock the app with Face ID.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
