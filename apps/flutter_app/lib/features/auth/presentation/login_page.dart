@@ -8,7 +8,6 @@ import '../../../shared/widgets/primary_button.dart';
 import '../../../shared/widgets/page_header.dart';
 import '../../../shared/widgets/app_card.dart';
 import '../../../core/errors/app_error.dart';
-import '../../onboarding/data/onboarding_repository.dart';
 import '../data/auth_dtos.dart';
 import '../data/auth_repository.dart';
 
@@ -19,59 +18,16 @@ class LoginPage extends ConsumerStatefulWidget {
   ConsumerState<LoginPage> createState() => _LoginPageState();
 }
 
-class LoginBackground extends StatelessWidget {
-  final bool disableInteractions;
-
-  const LoginBackground({super.key, this.disableInteractions = false});
-
-  @override
-  Widget build(BuildContext context) {
-    final widget = SingleChildScrollView(
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 720),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 36),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                AppCard(
-                  padding: const EdgeInsets.all(20),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: const [
-                      SizedBox(height: 12),
-                      SizedBox(height: 12),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-
-    return disableInteractions ? IgnorePointer(child: widget) : widget;
-  }
-}
-
 class _LoginPageState extends ConsumerState<LoginPage> {
   final _formKey = GlobalKey<FormState>();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   bool _loading = false;
   String? _error;
-  bool _onboardingChecked = false;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _showOnboardingIfNeeded();
-    });
   }
 
   @override
@@ -79,14 +35,6 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     _emailController.dispose();
     _passwordController.dispose();
     super.dispose();
-  }
-
-  Future<void> _showOnboardingIfNeeded() async {
-    if (_onboardingChecked) {
-      return;
-    }
-    _onboardingChecked = true;
-    await ref.read(onboardingRepositoryProvider).markOnboardingSeen();
   }
 
   Future<void> _login() async {

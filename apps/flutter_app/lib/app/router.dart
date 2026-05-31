@@ -15,7 +15,6 @@ import '../features/email_mode/presentation/email_mode_page.dart';
 import '../features/email_mode/presentation/email_workbench_page.dart';
 import '../features/email_mode/presentation/mail_package_import_page.dart';
 import '../features/keys/presentation/device_keys_page.dart';
-import '../features/onboarding/presentation/onboarding_page.dart';
 import '../features/profile/presentation/app_lock_page.dart';
 import '../features/profile/presentation/my_page.dart';
 import '../features/profile/presentation/notification_settings_page.dart';
@@ -60,10 +59,6 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/register',
         builder: (context, state) => const RegisterPage(),
-      ),
-      GoRoute(
-        path: '/onboarding',
-        builder: (context, state) => const OnboardingDrawerPage(),
       ),
       StatefulShellRoute.indexedStack(
         builder: (context, state, navigationShell) {

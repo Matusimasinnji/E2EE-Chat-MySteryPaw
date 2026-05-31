@@ -1,4 +1,4 @@
-import 'dart:async';
+﻿import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -16,7 +16,6 @@ import '../features/keys/data/device_key_repository.dart';
 import 'router.dart';
 import 'theme.dart';
 import 'theme_mode_controller.dart';
-import 'language_controller.dart';
 
 class E2EEChatApp extends ConsumerStatefulWidget {
   const E2EEChatApp({super.key});
@@ -162,7 +161,6 @@ class _E2EEChatAppState extends ConsumerState<E2EEChatApp>
   }
 
   Future<void> _loadConfigAndRestoreSession() async {
-    await ref.read(appLanguageProvider.notifier).load();
     await ref.read(apiBaseUrlControllerProvider.notifier).load();
     await _restoreSession();
   }
@@ -223,7 +221,6 @@ class _E2EEChatAppState extends ConsumerState<E2EEChatApp>
   Widget build(BuildContext context) {
     final router = ref.watch(routerProvider);
     final themeMode = ref.watch(themeModeProvider);
-    final language = ref.watch(appLanguageProvider);
     final privacyState = ref.watch(privacyProtectionControllerProvider);
 
     return Listener(
@@ -231,13 +228,11 @@ class _E2EEChatAppState extends ConsumerState<E2EEChatApp>
       onPointerDown: (_) => _recordInteraction(),
       onPointerSignal: (_) => _recordInteraction(),
       child: MaterialApp.router(
-        title: '匿爪',
+        title: '\u533F\u722A',
         debugShowCheckedModeBanner: false,
         theme: buildAppTheme(brightness: Brightness.light),
         darkTheme: buildAppTheme(brightness: Brightness.dark),
         themeMode: themeMode,
-        locale: language.locale,
-        supportedLocales: supportedAppLocales,
         routerConfig: router,
         builder: (context, child) {
           final content = child ?? const SizedBox.shrink();
