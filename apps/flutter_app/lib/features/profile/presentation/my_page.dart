@@ -16,7 +16,6 @@ import '../../../core/auth/session_controller.dart';
 import '../../../core/network/dio_factory.dart';
 import '../../../core/notifications/local_notification_service.dart';
 import '../../../core/platform/platform_info.dart';
-import '../../../core/security/biometric_auth_service.dart';
 import '../../../core/security/privacy_protection_controller.dart';
 import '../../../core/security/screen_security_provider.dart';
 import '../../../core/sync/message_sync_controller.dart';
@@ -927,31 +926,6 @@ class _SecuritySection extends ConsumerWidget {
     );
   }
 
-  Future<void> _testBiometric(BuildContext context) async {
-    final service = const BiometricAuthService();
-    final available = await service.availableBiometrics();
-    if (!context.mounted) return;
-    if (available.isEmpty) {
-      await _showTestResult(
-        context,
-        title: '测试生物识别',
-        success: false,
-        message: '当前设备没有可用生物识别',
-        detail: '请确认设备支持面容 ID、指纹 ID，并已在系统设置中录入。',
-      );
-      return;
-    }
-    final ok = await service.authenticate(reason: '用于测试应用锁生物识别是否可用');
-    if (!context.mounted) return;
-    await _showTestResult(
-      context,
-      title: '测试生物识别',
-      success: ok,
-      message: ok ? '生物识别验证成功' : '生物识别验证失败',
-      detail: '可用方式：${available.join('、')}',
-    );
-  }
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final userId = ref.watch(sessionControllerProvider).user?.id;
@@ -994,13 +968,6 @@ class _SecuritySection extends ConsumerWidget {
                   icon: Icons.notifications_active_outlined,
                   buttonLabel: '测试',
                   onPressed: () => unawaited(_testNotification(context, ref)),
-                ),
-                TestActionRow(
-                  title: '测试生物识别',
-                  subtitle: '调用系统面容 ID / 指纹 ID，不改变应用锁设置',
-                  icon: Icons.fingerprint,
-                  buttonLabel: '测试',
-                  onPressed: () => unawaited(_testBiometric(context)),
                 ),
                 FutureBuilder<int>(
                   future: userId == null

@@ -219,7 +219,7 @@ class MessageSyncController extends StateNotifier<SyncState>
           incomingByConversation.isNotEmpty) {
         _notifyIncomingMessages(
           incomingByConversation,
-          settings.notificationPrivacyMode,
+          settings,
         );
       }
       final nextServerTime = payload.hasMore
@@ -297,7 +297,7 @@ class MessageSyncController extends StateNotifier<SyncState>
 
   void _notifyIncomingMessages(
     Map<String, List<CiphertextMessage>> byConversation,
-    NotificationPrivacyMode privacyMode,
+    SyncSettings settings,
   ) {
     for (final entry in byConversation.entries) {
       final messages = entry.value;
@@ -311,7 +311,15 @@ class MessageSyncController extends StateNotifier<SyncState>
                 messages.length == 1 ? messages.first.senderUserId : null,
             messageIds:
                 messages.map((message) => message.id).toList(growable: false),
-            privacyMode: privacyMode,
+            title: settings.notificationPrivacyMode ==
+                    NotificationPrivacyMode.customContent
+                ? settings.customNotificationTitle
+                : null,
+            body: settings.notificationPrivacyMode ==
+                    NotificationPrivacyMode.customContent
+                ? settings.customNotificationBody
+                : null,
+            privacyMode: settings.notificationPrivacyMode,
           ),
         ),
       );

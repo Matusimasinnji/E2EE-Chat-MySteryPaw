@@ -152,8 +152,8 @@ class _AppLockOverlayState extends ConsumerState<AppLockOverlay> {
   void _backspaceDigit() {
     if (_secretController.text.isEmpty) return;
     setState(() {
-      _secretController.text =
-          _secretController.text.substring(0, _secretController.text.length - 1);
+      _secretController.text = _secretController.text
+          .substring(0, _secretController.text.length - 1);
       _error = null;
     });
   }
@@ -196,9 +196,10 @@ class _UnlockPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final settings = lockState.settings;
     final isPattern = settings.credentialType == AppLockCredentialType.pattern;
-    final isPin = settings.credentialType == AppLockCredentialType.fourDigitPin ||
-        settings.credentialType == AppLockCredentialType.sixDigitPin ||
-        settings.credentialType == AppLockCredentialType.customDigitPin;
+    final isPin =
+        settings.credentialType == AppLockCredentialType.fourDigitPin ||
+            settings.credentialType == AppLockCredentialType.sixDigitPin ||
+            settings.credentialType == AppLockCredentialType.customDigitPin;
     final expectedPinLength = switch (settings.credentialType) {
       AppLockCredentialType.fourDigitPin => 4,
       AppLockCredentialType.sixDigitPin => 6,
@@ -272,10 +273,10 @@ class _UnlockPanel extends StatelessWidget {
         const SizedBox(height: 16),
         if (!isPin)
           FilledButton.icon(
-          onPressed: onUnlock,
-          icon: const Icon(Icons.lock_open_outlined),
-          label: const Text('解锁'),
-        ),
+            onPressed: onUnlock,
+            icon: const Icon(Icons.lock_open_outlined),
+            label: const Text('解锁'),
+          ),
         if (settings.biometricEnabled && lockState.biometricsAvailable) ...[
           const SizedBox(height: 8),
           OutlinedButton.icon(
@@ -325,35 +326,114 @@ class PatternPad extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     return AspectRatio(
       aspectRatio: 1,
-      child: GridView.builder(
-        physics: const NeverScrollableScrollPhysics(),
-        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: 3,
-          mainAxisSpacing: 18,
-          crossAxisSpacing: 18,
-        ),
-        itemCount: 9,
-        itemBuilder: (context, index) {
-          final active = selected.contains(index);
-          return IconButton.filledTonal(
-            style: IconButton.styleFrom(
-              backgroundColor:
-                  active ? scheme.primaryContainer : scheme.surfaceContainer,
-            ),
-            onPressed: () {
-              final next = List<int>.of(selected);
-              if (active) {
-                next.remove(index);
-              } else {
-                next.add(index);
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final size = constraints.biggest.shortestSide;
+          final centers = List<Offset>.generate(9, (index) {
+            final row = index ~/ 3;
+            final col = index % 3;
+            return Offset(
+              size * (col + 0.5) / 3,
+              size * (row + 0.5) / 3,
+            );
+          });
+          var dragNext = List<int>.of(selected);
+          void addFromPosition(Offset position) {
+            final radius = size / 7;
+            for (var index = 0; index < centers.length; index += 1) {
+              if ((centers[index] - position).distance <= radius &&
+                  !dragNext.contains(index)) {
+                dragNext = [...dragNext, index];
+                onChanged(dragNext);
+                return;
               }
-              onChanged(next);
-            },
-            icon: Text('${index + 1}'),
+            }
+          }
+
+          return GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onPanStart: (details) => addFromPosition(details.localPosition),
+            onPanUpdate: (details) => addFromPosition(details.localPosition),
+            onTapUp: (details) => addFromPosition(details.localPosition),
+            child: CustomPaint(
+              painter: _PatternPadPainter(
+                centers: centers,
+                selected: selected,
+                activeColor: scheme.primary,
+                inactiveColor: scheme.surfaceContainerHighest,
+                lineColor: scheme.primary,
+                textColor: scheme.onPrimary,
+                inactiveTextColor: scheme.onSurfaceVariant,
+              ),
+              size: Size.square(size),
+            ),
           );
         },
       ),
     );
+  }
+}
+
+class _PatternPadPainter extends CustomPainter {
+  const _PatternPadPainter({
+    required this.centers,
+    required this.selected,
+    required this.activeColor,
+    required this.inactiveColor,
+    required this.lineColor,
+    required this.textColor,
+    required this.inactiveTextColor,
+  });
+
+  final List<Offset> centers;
+  final List<int> selected;
+  final Color activeColor;
+  final Color inactiveColor;
+  final Color lineColor;
+  final Color textColor;
+  final Color inactiveTextColor;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final radius = size.shortestSide / 13;
+    final linePaint = Paint()
+      ..color = lineColor
+      ..strokeWidth = 4
+      ..strokeCap = StrokeCap.round;
+    for (var index = 0; index < selected.length - 1; index += 1) {
+      canvas.drawLine(
+        centers[selected[index]],
+        centers[selected[index + 1]],
+        linePaint,
+      );
+    }
+    for (var index = 0; index < centers.length; index += 1) {
+      final active = selected.contains(index);
+      canvas.drawCircle(
+        centers[index],
+        radius,
+        Paint()..color = active ? activeColor : inactiveColor,
+      );
+      final textPainter = TextPainter(
+        text: TextSpan(
+          text: '${index + 1}',
+          style: TextStyle(
+            color: active ? textColor : inactiveTextColor,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      textPainter.paint(
+        canvas,
+        centers[index] - Offset(textPainter.width / 2, textPainter.height / 2),
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _PatternPadPainter oldDelegate) {
+    return true;
   }
 }
 
@@ -379,9 +459,8 @@ class _PinDots extends StatelessWidget {
           margin: const EdgeInsets.symmetric(horizontal: 6),
           decoration: BoxDecoration(
             shape: BoxShape.circle,
-            color: index < currentLength
-                ? scheme.primary
-                : scheme.outlineVariant,
+            color:
+                index < currentLength ? scheme.primary : scheme.outlineVariant,
           ),
         ),
       ),

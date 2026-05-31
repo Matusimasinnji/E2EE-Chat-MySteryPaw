@@ -11,7 +11,8 @@ enum PlaintextCacheMode {
 enum NotificationPrivacyMode {
   hideAll,
   showConversation,
-  showPreview;
+  showPreview,
+  customContent;
 }
 
 class SyncSettings {
@@ -21,6 +22,8 @@ class SyncSettings {
     this.plaintextCacheMode = PlaintextCacheMode.none,
     this.notificationsEnabled = true,
     this.notificationPrivacyMode = NotificationPrivacyMode.hideAll,
+    this.customNotificationTitle = '匿爪',
+    this.customNotificationBody = '你有新的安全消息',
     this.backgroundRealtimeSyncEnabled = false,
   });
 
@@ -32,6 +35,8 @@ class SyncSettings {
     plaintextCacheMode: PlaintextCacheMode.none,
     notificationsEnabled: true,
     notificationPrivacyMode: NotificationPrivacyMode.hideAll,
+    customNotificationTitle: '匿爪',
+    customNotificationBody: '你有新的安全消息',
     backgroundRealtimeSyncEnabled: false,
   );
 
@@ -40,6 +45,8 @@ class SyncSettings {
   final PlaintextCacheMode plaintextCacheMode;
   final bool notificationsEnabled;
   final NotificationPrivacyMode notificationPrivacyMode;
+  final String customNotificationTitle;
+  final String customNotificationBody;
   final bool backgroundRealtimeSyncEnabled;
 
   Duration? get interval =>
@@ -51,6 +58,8 @@ class SyncSettings {
     PlaintextCacheMode? plaintextCacheMode,
     bool? notificationsEnabled,
     NotificationPrivacyMode? notificationPrivacyMode,
+    String? customNotificationTitle,
+    String? customNotificationBody,
     bool? backgroundRealtimeSyncEnabled,
   }) {
     return SyncSettings(
@@ -61,6 +70,10 @@ class SyncSettings {
       notificationsEnabled: notificationsEnabled ?? this.notificationsEnabled,
       notificationPrivacyMode:
           notificationPrivacyMode ?? this.notificationPrivacyMode,
+      customNotificationTitle:
+          customNotificationTitle ?? this.customNotificationTitle,
+      customNotificationBody:
+          customNotificationBody ?? this.customNotificationBody,
       backgroundRealtimeSyncEnabled:
           backgroundRealtimeSyncEnabled ?? this.backgroundRealtimeSyncEnabled,
     );
@@ -72,6 +85,8 @@ class SyncSettings {
         'plaintextCacheMode': plaintextCacheMode.name,
         'notificationsEnabled': notificationsEnabled,
         'notificationPrivacyMode': notificationPrivacyMode.name,
+        'customNotificationTitle': customNotificationTitle,
+        'customNotificationBody': customNotificationBody,
         'backgroundRealtimeSyncEnabled': backgroundRealtimeSyncEnabled,
       };
 
@@ -93,12 +108,27 @@ class SyncSettings {
       notificationsEnabled: json['notificationsEnabled'] == null
           ? defaultSettings.notificationsEnabled
           : json['notificationsEnabled'] == true,
-      notificationPrivacyMode: NotificationPrivacyMode.values.firstWhere(
-        (mode) => mode.name == json['notificationPrivacyMode']?.toString(),
-        orElse: () => NotificationPrivacyMode.hideAll,
+      notificationPrivacyMode: _parseNotificationPrivacyMode(
+        json['notificationPrivacyMode']?.toString(),
       ),
+      customNotificationTitle:
+          json['customNotificationTitle']?.toString().trim().isNotEmpty == true
+              ? json['customNotificationTitle'].toString()
+              : defaultSettings.customNotificationTitle,
+      customNotificationBody:
+          json['customNotificationBody']?.toString().trim().isNotEmpty == true
+              ? json['customNotificationBody'].toString()
+              : defaultSettings.customNotificationBody,
       backgroundRealtimeSyncEnabled:
           json['backgroundRealtimeSyncEnabled'] == true,
+    );
+  }
+
+  static NotificationPrivacyMode _parseNotificationPrivacyMode(String? value) {
+    if (value == 'showPreview') return NotificationPrivacyMode.hideAll;
+    return NotificationPrivacyMode.values.firstWhere(
+      (mode) => mode.name == value,
+      orElse: () => NotificationPrivacyMode.hideAll,
     );
   }
 

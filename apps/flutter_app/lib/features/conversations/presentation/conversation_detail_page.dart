@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:gal/gal.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 import '../../attachments/data/sticker_repository.dart';
 
@@ -24,6 +25,7 @@ import '../../../core/sync/message_sync_controller.dart';
 import '../../../security/identity_key_manager.dart';
 import '../../../security/message_crypto.dart';
 import '../../../security/safety_code.dart';
+import '../../../security/safety_code_qr.dart';
 import '../../../security/safety_verification_store.dart';
 import '../../attachments/data/attachment_dtos.dart';
 import '../../attachments/data/attachment_repository.dart';
@@ -2938,6 +2940,13 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
       myIdentityPublicKey: myRecord.identityPublicKey,
       peerIdentityPublicKey: peerDevice.identityPublicKey,
     );
+    final qrProfile = await SafetyCodeQrProfile.create(
+      contactId: currentUserId,
+      identityFingerprint: myRecord.fingerprint,
+      deviceFingerprint: myRecord.fingerprint,
+      sign: (payload) =>
+          ref.read(identityKeyManagerProvider).signIdentityPayload(payload),
+    );
     final store = SafetyVerificationStore();
     final status = await store.isStillVerified(
       myUserId: currentUserId,
@@ -2954,6 +2963,7 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
           myFingerprint: myRecord.fingerprint,
           peerFingerprint: peerDevice.publicFingerprint,
           safetyCode: code,
+          qrData: qrProfile.encode(),
           status: status,
           onMarkVerified: () async {
             await store.write(
@@ -3734,6 +3744,7 @@ class _SafetyCodePage extends StatefulWidget {
     required this.myFingerprint,
     required this.peerFingerprint,
     required this.safetyCode,
+    required this.qrData,
     required this.status,
     required this.onMarkVerified,
     required this.onClear,
@@ -3743,6 +3754,7 @@ class _SafetyCodePage extends StatefulWidget {
   final String myFingerprint;
   final String peerFingerprint;
   final SafetyCode safetyCode;
+  final String qrData;
   final SafetyVerificationStatus status;
   final Future<void> Function() onMarkVerified;
   final Future<void> Function() onClear;
@@ -3777,13 +3789,24 @@ class _SafetyCodePageState extends State<_SafetyCodePage> {
             elevation: 0,
             child: Padding(
               padding: const EdgeInsets.all(16),
-              child: SelectableText(
-                widget.safetyCode.displayCode,
-                textAlign: TextAlign.center,
-                style: Theme.of(context)
-                    .textTheme
-                    .headlineSmall
-                    ?.copyWith(fontWeight: FontWeight.w700),
+              child: Column(
+                children: [
+                  QrImageView(
+                    data: widget.qrData,
+                    version: QrVersions.auto,
+                    size: 220,
+                    backgroundColor: Colors.white,
+                  ),
+                  const SizedBox(height: 16),
+                  SelectableText(
+                    widget.safetyCode.displayCode,
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context)
+                        .textTheme
+                        .headlineSmall
+                        ?.copyWith(fontWeight: FontWeight.w700),
+                  ),
+                ],
               ),
             ),
           ),
@@ -3822,6 +3845,12 @@ class _SafetyCodePageState extends State<_SafetyCodePage> {
                   },
             icon: const Icon(Icons.verified_outlined),
             label: const Text('标记为已验证'),
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: _busy ? null : () => context.push('/safety-code/scan'),
+            icon: const Icon(Icons.qr_code_scanner),
+            label: const Text('扫描安全码'),
           ),
           const SizedBox(height: 8),
           OutlinedButton.icon(

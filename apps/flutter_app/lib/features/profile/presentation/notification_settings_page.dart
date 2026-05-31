@@ -91,7 +91,27 @@ class _NotificationSettingsPageState
   }
 
   Future<void> _testLocalNotification() async {
+    final proceed = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('测试本地通知'),
+            content: const Text('请点击确认后返回桌面，App 会等待 3 秒再发送测试通知。'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(false),
+                child: const Text('取消'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.of(context).pop(true),
+                child: const Text('确认，3 秒后发送'),
+              ),
+            ],
+          ),
+        ) ??
+        false;
+    if (!proceed) return;
     setState(() => _testingLocal = true);
+    await Future<void>.delayed(const Duration(seconds: 3));
     final ok =
         await ref.read(localNotificationServiceProvider).showTestNotification();
     if (!mounted) return;
@@ -254,6 +274,15 @@ class _NotificationSettingsPageState
                     leading: const Icon(Icons.privacy_tip_outlined),
                     onTap: () => _choosePrivacyMode(settings),
                   ),
+                  if (settings.notificationPrivacyMode ==
+                      NotificationPrivacyMode.customContent)
+                    SettingsRow(
+                      title: '自定义通知内容',
+                      subtitle:
+                          '${settings.customNotificationTitle} / ${settings.customNotificationBody}',
+                      leading: const Icon(Icons.edit_notifications_outlined),
+                      onTap: () => _editCustomNotificationContent(settings),
+                    ),
                 ],
               ),
               SettingsGroup(
@@ -335,6 +364,7 @@ class _NotificationSettingsPageState
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: NotificationPrivacyMode.values
+              .where((mode) => mode != NotificationPrivacyMode.showPreview)
               .map(
                 (mode) => ListTile(
                   leading: Icon(
@@ -388,12 +418,84 @@ class _NotificationSettingsPageState
     _refresh();
   }
 
+  Future<void> _editCustomNotificationContent(SyncSettings settings) async {
+    final titleController = TextEditingController(
+      text: settings.customNotificationTitle,
+    );
+    final bodyController = TextEditingController(
+      text: settings.customNotificationBody,
+    );
+    final next = await showModalBottomSheet<({String title, String body})>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (context) {
+        final bottom = MediaQuery.viewInsetsOf(context).bottom;
+        return SafeArea(
+          top: false,
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(16, 0, 16, 16 + bottom),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: titleController,
+                  maxLength: 24,
+                  decoration: const InputDecoration(
+                    labelText: '通知标题',
+                    prefixIcon: Icon(Icons.title),
+                  ),
+                ),
+                TextField(
+                  controller: bodyController,
+                  maxLength: 60,
+                  decoration: const InputDecoration(
+                    labelText: '通知内容',
+                    prefixIcon: Icon(Icons.short_text),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    onPressed: () {
+                      Navigator.of(context).pop((
+                        title: titleController.text.trim(),
+                        body: bodyController.text.trim(),
+                      ));
+                    },
+                    child: const Text('保存'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+    titleController.dispose();
+    bodyController.dispose();
+    if (next == null) return;
+    await _save(
+      settings.copyWith(
+        customNotificationTitle: next.title.isEmpty
+            ? SyncSettings.defaultSettings.customNotificationTitle
+            : next.title,
+        customNotificationBody: next.body.isEmpty
+            ? SyncSettings.defaultSettings.customNotificationBody
+            : next.body,
+      ),
+    );
+  }
+
   String _privacyModeText(NotificationPrivacyMode mode) {
     switch (mode) {
       case NotificationPrivacyMode.hideAll:
         return '隐藏全部内容';
       case NotificationPrivacyMode.showConversation:
         return '显示会话有新消息';
+      case NotificationPrivacyMode.customContent:
+        return '自定义消息通知内容';
       case NotificationPrivacyMode.showPreview:
         return '显示本地预览';
     }
@@ -405,6 +507,8 @@ class _NotificationSettingsPageState
         return '仅显示收到几条新消息。';
       case NotificationPrivacyMode.showConversation:
         return '提示某会话收到新消息，不显示明文。';
+      case NotificationPrivacyMode.customContent:
+        return '使用你设置的固定标题和内容，不包含消息明文。';
       case NotificationPrivacyMode.showPreview:
         return '只有本地安全预览可用时显示，否则自动隐藏。';
     }

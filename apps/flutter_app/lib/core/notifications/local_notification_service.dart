@@ -44,6 +44,7 @@ class NewMessageNotification {
     switch (privacyMode) {
       case NotificationPrivacyMode.showConversation:
         return '某会话收到新消息';
+      case NotificationPrivacyMode.customContent:
       case NotificationPrivacyMode.showPreview:
       case NotificationPrivacyMode.hideAll:
         return count > 1 ? '收到 $count 条新消息' : '收到 1 条新消息';
