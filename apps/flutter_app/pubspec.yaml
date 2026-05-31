@@ -50,4 +50,5 @@ flutter:
   uses-material-design: true
   assets:
     - assets/app_icon.png
+    - assets/i18n/
     - assets/onboarding/

@@ -5,6 +5,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../shared/widgets/app_card.dart';
+import '../../../shared/widgets/app_language_picker.dart';
 import '../../../shared/widgets/primary_button.dart';
 import '../data/onboarding_repository.dart';
 
@@ -135,7 +136,8 @@ class _OnboardingDrawerPanelState
         child: Align(
           alignment: Alignment.bottomCenter,
           child: Padding(
-            padding: isIOS ? EdgeInsets.zero : EdgeInsets.only(bottom: safeBottom),
+            padding:
+                isIOS ? EdgeInsets.zero : EdgeInsets.only(bottom: safeBottom),
             child: SizedBox(
               height: height,
               width: double.infinity,
@@ -149,6 +151,14 @@ class _OnboardingDrawerPanelState
                 child: Column(
                   children: [
                     const SizedBox(height: 6),
+                    const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 6),
+                      child: Align(
+                        alignment: Alignment.centerRight,
+                        child: AppLanguageSelectorButton(compact: true),
+                      ),
+                    ),
+                    const SizedBox(height: 4),
                     Expanded(
                       child: PageView.builder(
                         controller: _pageController,

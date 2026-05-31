@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 import 'dart:io';
 import 'package:path_provider/path_provider.dart';
 import '../../../app/app_version.dart';
+import '../../../app/language_controller.dart';
 import '../../../app/theme_mode_controller.dart';
 import '../../../config/api_base_url_controller.dart';
 import '../../../config/api_settings_dialog.dart';
@@ -19,6 +20,7 @@ import '../../../core/security/privacy_protection_controller.dart';
 import '../../../core/security/screen_security_provider.dart';
 import '../../../core/sync/message_sync_controller.dart';
 import '../../../core/sync/sync_settings.dart';
+import '../../../shared/widgets/app_language_picker.dart';
 import '../../auth/data/auth_repository.dart';
 import '../../conversations/data/conversation_cache_repository.dart';
 import '../../conversations/data/conversation_local_settings.dart';
@@ -614,7 +616,7 @@ class MyPage extends ConsumerWidget {
               ),
               SettingsRow(
                 title: '应用',
-                subtitle: '外观、服务器、邮箱模式与更新',
+                subtitle: '外观、语言、服务器、邮箱模式与更新',
                 leading: const Icon(Icons.app_settings_alt_outlined),
                 onTap: () => _openSection(
                   context,
@@ -1093,6 +1095,7 @@ class _AppSection extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final apiBaseUrl = ref.watch(apiBaseUrlControllerProvider);
     final themeMode = ref.watch(themeModeProvider);
+    final language = ref.watch(appLanguageProvider);
 
     return Column(
       children: [
@@ -1104,6 +1107,12 @@ class _AppSection extends ConsumerWidget {
               subtitle: themeModeText(themeMode),
               leading: const Icon(Icons.palette_outlined),
               onTap: onChooseThemeMode,
+            ),
+            SettingsRow(
+              title: '语言',
+              subtitle: language.nativeName,
+              leading: const Icon(Icons.language_outlined),
+              onTap: () => showAppLanguagePicker(context, ref),
             ),
             SettingsRow(
               title: '后端 API',
