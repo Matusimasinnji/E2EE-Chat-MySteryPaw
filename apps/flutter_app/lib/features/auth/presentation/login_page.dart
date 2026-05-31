@@ -10,7 +10,6 @@ import '../../../shared/widgets/app_card.dart';
 import '../../../shared/widgets/app_language_picker.dart';
 import '../../../core/errors/app_error.dart';
 import '../../onboarding/data/onboarding_repository.dart';
-import '../../onboarding/presentation/onboarding_page.dart';
 import '../data/auth_dtos.dart';
 import '../data/auth_repository.dart';
 
@@ -88,12 +87,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
       return;
     }
     _onboardingChecked = true;
-    final seen =
-        await ref.read(onboardingRepositoryProvider).hasSeenOnboarding();
-    if (!mounted || seen) {
-      return;
-    }
-    await showOnboardingDrawerSheet(context);
+    await ref.read(onboardingRepositoryProvider).markOnboardingSeen();
   }
 
   Future<void> _login() async {

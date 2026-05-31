@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="UTF-8"?>
+﻿<?xml version="1.0" encoding="UTF-8"?>
 <document type="com.apple.InterfaceBuilder3.CocoaTouch.Storyboard.XIB" version="3.0" toolsVersion="22505" targetRuntime="iOS.CocoaTouch" propertyAccessControl="none" useAutolayout="YES" useTraitCollections="NO" useSafeAreas="NO" colorLabelsEnabled="NO" initialViewController="01J-lp-oVM">
     <device type="retina6_1" orientation="portrait" appearance="light"/>
     <dependencies>
@@ -15,7 +15,7 @@
                         <rect key="frame" x="0.0" y="0.0" width="390" height="844"/>
                         <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
                         <subviews>
-                            <label opaque="NO" userInteractionEnabled="NO" contentMode="upper" horizontalHuggingPriority="251" verticalHuggingPriority="251" text="匿爪" textAlignment="center" lineBreakMode="tailTruncation" baselineAdjustment="alignBaselines" adjustsFontSizeToFit="NO" translatesAutoresizingMaskIntoConstraints="NO" id="E2EE-Label">
+                            <label opaque="NO" userInteractionEnabled="NO" contentMode="upper" horizontalHuggingPriority="251" verticalHuggingPriority="251" text="&#x533F;&#x722A;" textAlignment="center" lineBreakMode="tailTruncation" baselineAdjustment="alignBaselines" adjustsFontSizeToFit="NO" translatesAutoresizingMaskIntoConstraints="NO" id="E2EE-Label">
                                 <rect key="frame" x="95" y="372" width="200" height="44"/>
                                 <fontDescription key="fontDescription" type="system" pointSize="28" weight="semibold"/>
                                 <color key="textColor" white="0.33333333333333331" alpha="1" colorSpace="custom" customColorSpace="genericGamma22GrayColorSpace"/>
