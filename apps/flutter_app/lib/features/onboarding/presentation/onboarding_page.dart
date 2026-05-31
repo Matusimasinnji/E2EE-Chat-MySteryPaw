@@ -12,17 +12,7 @@ import '../data/onboarding_repository.dart';
 const _onboardingDrawerHeightFactor = 0.97;
 
 Future<void> showOnboardingDrawerSheet(BuildContext context) {
-  return showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    isDismissible: false,
-    enableDrag: false,
-    backgroundColor: Colors.transparent,
-    barrierColor: Colors.transparent,
-    builder: (context) => _OnboardingDrawerPanel(
-      onClosed: () => Navigator.of(context).pop(),
-    ),
-  );
+  return Future<void>.value();
 }
 
 class OnboardingDrawerPage extends StatelessWidget {
@@ -30,12 +20,12 @@ class OnboardingDrawerPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Theme.of(context).colorScheme.surface,
-      body: _OnboardingDrawerPanel(
-        onClosed: () => context.go('/login'),
-      ),
-    );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (context.mounted) {
+        context.go('/login');
+      }
+    });
+    return const Scaffold(body: SizedBox.shrink());
   }
 }
 

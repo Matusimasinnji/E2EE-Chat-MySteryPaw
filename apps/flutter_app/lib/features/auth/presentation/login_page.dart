@@ -7,7 +7,6 @@ import '../../../core/auth/session_controller.dart';
 import '../../../shared/widgets/primary_button.dart';
 import '../../../shared/widgets/page_header.dart';
 import '../../../shared/widgets/app_card.dart';
-import '../../../shared/widgets/app_language_picker.dart';
 import '../../../core/errors/app_error.dart';
 import '../../onboarding/data/onboarding_repository.dart';
 import '../data/auth_dtos.dart';
@@ -225,8 +224,6 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                           mainAxisSize: MainAxisSize.min,
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            const AppLanguageSelectorButton(fullWidth: true),
-                            const SizedBox(height: 16),
                             TextFormField(
                               controller: _emailController,
                               keyboardType: TextInputType.emailAddress,
