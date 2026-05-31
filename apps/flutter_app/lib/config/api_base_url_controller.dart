@@ -45,12 +45,14 @@ class ApiBaseUrlController extends StateNotifier<String> {
       throw const FormatException('Invalid API URL.');
     }
     if (kReleaseMode && uri.scheme != 'https') {
-      throw const FormatException('Release builds only allow HTTPS API servers.');
+      throw const FormatException(
+          'Release builds only allow HTTPS API servers.');
     }
     if (!kReleaseMode &&
         uri.scheme != 'https' &&
         !(uri.scheme == 'http' && isLocalDebugHost)) {
-      throw const FormatException('HTTP API servers are only allowed for local debug hosts.');
+      throw const FormatException(
+          'HTTP API servers are only allowed for local debug hosts.');
     }
     return trimmed.endsWith('/')
         ? trimmed.substring(0, trimmed.length - 1)

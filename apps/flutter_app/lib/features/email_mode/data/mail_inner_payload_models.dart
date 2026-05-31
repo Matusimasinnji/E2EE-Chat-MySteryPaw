@@ -63,6 +63,10 @@ class MailMessageInnerPayload extends MailTypedInnerPayload {
     );
   }
 
+  String get messageId => message['messageId']?.toString() ?? '';
+  int get createdAt => int.tryParse(antiReplay['createdAt'].toString()) ?? 0;
+  String get plaintextBody => message['body']?.toString() ?? '';
+
   @override
   Map<String, Object?> toJson() => {
         'innerType': type.name,
@@ -290,7 +294,7 @@ class MailInnerPayloadParser {
     final typeName = json['innerType']?.toString();
     final type = MailInnerPayloadType.values.firstWhere(
       (value) => value.name == typeName,
-      orElse: () => throw const FormatException('不支持的内层包类型'),
+      orElse: () => throw const FormatException('Unsupported inner payload.'),
     );
     return switch (type) {
       MailInnerPayloadType.message => MailMessageInnerPayload.fromJson(json),
@@ -316,7 +320,7 @@ class MailInnerPayloadBuilder {
     required int createdAt,
   }) {
     if (missingSeq.isEmpty) {
-      throw const FormatException('补包请求缺少序号');
+      throw const FormatException('Missing sequence list is empty.');
     }
     final normalized = missingSeq.toSet().toList()..sort();
     return MailResendRequestInnerPayload(
@@ -331,7 +335,7 @@ class MailInnerPayloadBuilder {
 String _string(Map<String, dynamic> json, String key) {
   final value = json[key]?.toString();
   if (value == null || value.isEmpty) {
-    throw FormatException('内层包缺少字段：$key');
+    throw FormatException('Inner payload field is missing: $key');
   }
   return value;
 }
@@ -339,7 +343,7 @@ String _string(Map<String, dynamic> json, String key) {
 int _int(Map<String, dynamic> json, String key) {
   final value = int.tryParse(json[key]?.toString() ?? '');
   if (value == null) {
-    throw FormatException('内层包字段不是整数：$key');
+    throw FormatException('Inner payload field is not an integer: $key');
   }
   return value;
 }
@@ -347,7 +351,7 @@ int _int(Map<String, dynamic> json, String key) {
 List<String> _stringList(Map<String, dynamic> json, String key) {
   final value = json[key];
   if (value is! List) {
-    throw FormatException('内层包字段不是列表：$key');
+    throw FormatException('Inner payload field is not a list: $key');
   }
   return value.map((item) => item.toString()).toList(growable: false);
 }
@@ -355,12 +359,12 @@ List<String> _stringList(Map<String, dynamic> json, String key) {
 List<int> _intList(Map<String, dynamic> json, String key) {
   final value = json[key];
   if (value is! List) {
-    throw FormatException('内层包字段不是列表：$key');
+    throw FormatException('Inner payload field is not a list: $key');
   }
   return value.map((item) {
     final parsed = int.tryParse(item.toString());
     if (parsed == null) {
-      throw FormatException('内层包字段不是整数列表：$key');
+      throw FormatException('Inner payload field is not an int list: $key');
     }
     return parsed;
   }).toList(growable: false);
@@ -369,7 +373,7 @@ List<int> _intList(Map<String, dynamic> json, String key) {
 Map<String, Object?> _map(Map<String, dynamic> json, String key) {
   final value = json[key];
   if (value is! Map<String, dynamic>) {
-    throw FormatException('内层包字段不是对象：$key');
+    throw FormatException('Inner payload field is not an object: $key');
   }
   return Map<String, Object?>.from(value);
 }

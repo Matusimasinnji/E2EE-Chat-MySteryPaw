@@ -33,6 +33,9 @@ class EmailOutboxTask {
     required this.updatedAt,
     this.error,
     this.isPlaceholderPackage = false,
+    this.innerPayloadType,
+    this.conversationId,
+    this.plaintextPreviewLocalOnly,
   });
 
   final String id;
@@ -48,6 +51,9 @@ class EmailOutboxTask {
   final int createdAt;
   final int updatedAt;
   final bool isPlaceholderPackage;
+  final String? innerPayloadType;
+  final String? conversationId;
+  final String? plaintextPreviewLocalOnly;
 
   factory EmailOutboxTask.fromJson(Map<String, dynamic> json) {
     return EmailOutboxTask(
@@ -70,6 +76,9 @@ class EmailOutboxTask {
       createdAt: int.tryParse(json['createdAt']?.toString() ?? '') ?? 0,
       updatedAt: int.tryParse(json['updatedAt']?.toString() ?? '') ?? 0,
       isPlaceholderPackage: json['isPlaceholderPackage'] == true,
+      innerPayloadType: json['innerPayloadType']?.toString(),
+      conversationId: json['conversationId']?.toString(),
+      plaintextPreviewLocalOnly: json['plaintextPreviewLocalOnly']?.toString(),
     );
   }
 
@@ -84,6 +93,10 @@ class EmailOutboxTask {
         'mailBody': mailBody,
         'status': status.name,
         'isPlaceholderPackage': isPlaceholderPackage,
+        if (innerPayloadType != null) 'innerPayloadType': innerPayloadType,
+        if (conversationId != null) 'conversationId': conversationId,
+        if (plaintextPreviewLocalOnly != null)
+          'plaintextPreviewLocalOnly': plaintextPreviewLocalOnly,
         if (error != null && error!.isNotEmpty) 'error': error,
         'createdAt': createdAt,
         'updatedAt': updatedAt,
@@ -108,6 +121,9 @@ class EmailOutboxTask {
       createdAt: createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       isPlaceholderPackage: isPlaceholderPackage,
+      innerPayloadType: innerPayloadType,
+      conversationId: conversationId,
+      plaintextPreviewLocalOnly: plaintextPreviewLocalOnly,
     );
   }
 }
@@ -115,11 +131,11 @@ class EmailOutboxTask {
 extension EmailOutboxTaskStatusX on EmailOutboxTaskStatus {
   String get label {
     return switch (this) {
-      EmailOutboxTaskStatus.draft => '草稿',
-      EmailOutboxTaskStatus.ready => '待发送',
-      EmailOutboxTaskStatus.sending => '发送中',
-      EmailOutboxTaskStatus.sent => '已发送',
-      EmailOutboxTaskStatus.failed => '失败',
+      EmailOutboxTaskStatus.draft => 'Draft',
+      EmailOutboxTaskStatus.ready => 'Ready',
+      EmailOutboxTaskStatus.sending => 'Sending',
+      EmailOutboxTaskStatus.sent => 'Sent',
+      EmailOutboxTaskStatus.failed => 'Failed',
     };
   }
 }

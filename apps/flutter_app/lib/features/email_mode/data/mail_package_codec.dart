@@ -65,14 +65,18 @@ class MailPackageCodec {
   };
 
   String encodeEnvelope(MailPackageEnvelope envelope) {
-    return _base64UrlNoPadding(utf8.encode(canonicalJson(envelope.toJson())));
+    final canonical = canonicalJson(
+      envelope.toJson(),
+      omitIntegritySelfFields: false,
+    );
+    return _base64UrlNoPadding(utf8.encode(canonical));
   }
 
   MailPackageEnvelope decodeEnvelope(String encoded) {
     final decoded = utf8.decode(_base64UrlDecode(encoded.trim()));
     final value = jsonDecode(decoded);
     if (value is! Map<String, dynamic>) {
-      throw const FormatException('加密包格式错误');
+      throw const FormatException('Invalid mail package envelope.');
     }
     _assertPrivacyBoundary(value);
     return MailPackageEnvelope.fromJson(value);
@@ -80,8 +84,8 @@ class MailPackageCodec {
 
   String buildMailBody(MailPackageEnvelope envelope) {
     return [
-      '这是一封 E2EE Chat 邮箱模式加密包。',
-      '请在 E2EE Chat 中导入以下内容。',
+      '\u8fd9\u662f\u4e00\u5c01 E2EE Chat \u90ae\u7bb1\u6a21\u5f0f\u52a0\u5bc6\u5305\u3002',
+      '\u8bf7\u5728 E2EE Chat \u4e2d\u5bfc\u5165\u4ee5\u4e0b\u5185\u5bb9\u3002',
       '',
       beginMarker,
       encodeEnvelope(envelope),
@@ -90,20 +94,19 @@ class MailPackageCodec {
   }
 
   MailPackageEnvelope parseMailBody(String text) {
-    final encoded = extractEncodedPackage(text);
-    return decodeEnvelope(encoded);
+    return decodeEnvelope(extractEncodedPackage(text));
   }
 
   String extractEncodedPackage(String text) {
     final begin = text.indexOf(beginMarker);
     final end = text.indexOf(endMarker);
     if (begin < 0 || end < 0 || end <= begin) {
-      throw const FormatException('无法识别邮箱加密包');
+      throw const FormatException('Unable to recognize mail package.');
     }
     final bodyStart = begin + beginMarker.length;
     final encoded = text.substring(bodyStart, end).trim().replaceAll('\n', '');
     if (encoded.isEmpty) {
-      throw const FormatException('加密包格式错误');
+      throw const FormatException('Invalid mail package body.');
     }
     return encoded;
   }
@@ -115,18 +118,21 @@ class MailPackageCodec {
   }) {
     if (envelope.type != MailPackageEnvelope.packageType ||
         envelope.version != MailPackageEnvelope.currentVersion) {
-      throw const FormatException('加密包格式错误');
+      throw const FormatException('Invalid mail package envelope.');
     }
     if (envelope.protocolVersion > MailPackageEnvelope.currentProtocolVersion) {
-      throw const FormatException('该邮箱加密包需要更新 App 后才能导入');
+      throw const FormatException(
+        'This mail package requires a newer app version.',
+      );
     }
     if (importedPackageIds.contains(envelope.packageId)) {
-      throw const FormatException('该加密包已经导入过');
+      throw const FormatException(
+          'This mail package has already been imported.');
     }
     _assertPrivacyBoundary(envelope.toJson());
     final expectedHash = canonicalHash(envelope);
     if (envelope.integrity.canonicalHash != expectedHash) {
-      throw const FormatException('加密包已被修改或损坏');
+      throw const FormatException('Mail package was modified or damaged.');
     }
     if (verifySignature != null &&
         !verifySignature(
@@ -134,18 +140,30 @@ class MailPackageCodec {
           signature: envelope.integrity.senderSignature,
           signatureAlgorithm: envelope.integrity.signatureAlgorithm,
         )) {
-      throw const FormatException('加密包签名验证失败');
+      throw const FormatException(
+          'Mail package signature verification failed.');
     }
     return MailPackageValidationResult(envelope);
   }
 
   String canonicalHash(MailPackageEnvelope envelope) {
-    final canonical = canonicalJson(envelope.toJson(includeSignature: false));
+    final canonical = canonicalJson(
+      envelope.toJson(includeSignature: false),
+      omitIntegritySelfFields: true,
+    );
     return 'sha256:${sha256.convert(utf8.encode(canonical))}';
   }
 
-  String canonicalJson(Object? value) {
-    return jsonEncode(_canonicalValue(value));
+  String canonicalJson(
+    Object? value, {
+    bool omitIntegritySelfFields = true,
+  }) {
+    return jsonEncode(
+      _canonicalValue(
+        value,
+        omitIntegritySelfFields: omitIntegritySelfFields,
+      ),
+    );
   }
 
   MailPackageEnvelope buildEnvelope({
@@ -185,7 +203,10 @@ class MailPackageCodec {
     );
   }
 
-  Object? _canonicalValue(Object? value) {
+  Object? _canonicalValue(
+    Object? value, {
+    required bool omitIntegritySelfFields,
+  }) {
     if (value == null) return null;
     if (value is Map) {
       final result = <String, Object?>{};
@@ -193,13 +214,26 @@ class MailPackageCodec {
       for (final key in keys) {
         final child = value[key];
         if (child == null) continue;
-        if (key == 'senderSignature' || key == 'canonicalHash') continue;
-        result[key] = _canonicalValue(child);
+        if (omitIntegritySelfFields &&
+            (key == 'senderSignature' || key == 'canonicalHash')) {
+          continue;
+        }
+        result[key] = _canonicalValue(
+          child,
+          omitIntegritySelfFields: omitIntegritySelfFields,
+        );
       }
       return result;
     }
     if (value is Iterable) {
-      return value.map(_canonicalValue).toList(growable: false);
+      return value
+          .map(
+            (item) => _canonicalValue(
+              item,
+              omitIntegritySelfFields: omitIntegritySelfFields,
+            ),
+          )
+          .toList(growable: false);
     }
     return value;
   }
@@ -207,16 +241,16 @@ class MailPackageCodec {
   void _assertPrivacyBoundary(Map<String, dynamic> value) {
     for (final field in value.keys) {
       if (!allowedEnvelopeFields.contains(field)) {
-        throw FormatException('外层包含不允许的字段：$field');
+        throw FormatException('Envelope contains disallowed field: $field');
       }
       if (forbiddenEnvelopeFields.contains(field)) {
-        throw FormatException('外层包含敏感字段：$field');
+        throw FormatException('Envelope contains sensitive field: $field');
       }
     }
     final jsonText = jsonEncode(value);
     for (final field in forbiddenEnvelopeFields) {
       if (jsonText.contains('"$field"')) {
-        throw FormatException('外层包含敏感字段：$field');
+        throw FormatException('Envelope contains sensitive field: $field');
       }
     }
   }

@@ -123,23 +123,27 @@ class MailPackageSecurityService {
     required MailPackageEnvelope envelope,
     required String senderIdentityPublicKey,
   }) async {
-    if (envelope.integrity.signatureAlgorithm != 'ed25519') {
-      return false;
-    }
-    final expectedHash = _codec.canonicalHash(envelope);
-    if (expectedHash != envelope.integrity.canonicalHash) {
-      return false;
-    }
-    return _signingAlgorithm.verify(
-      utf8.encode(expectedHash),
-      signature: Signature(
-        _base64UrlDecode(envelope.integrity.senderSignature),
-        publicKey: SimplePublicKey(
-          _decodeKeyText(senderIdentityPublicKey, 'ed25519:'),
-          type: KeyPairType.ed25519,
+    try {
+      if (envelope.integrity.signatureAlgorithm != 'ed25519') {
+        return false;
+      }
+      final expectedHash = _codec.canonicalHash(envelope);
+      if (expectedHash != envelope.integrity.canonicalHash) {
+        return false;
+      }
+      return _signingAlgorithm.verify(
+        utf8.encode(expectedHash),
+        signature: Signature(
+          _base64UrlDecode(envelope.integrity.senderSignature),
+          publicKey: SimplePublicKey(
+            _decodeKeyText(senderIdentityPublicKey, 'ed25519:'),
+            type: KeyPairType.ed25519,
+          ),
         ),
-      ),
-    );
+      );
+    } catch (_) {
+      return false;
+    }
   }
 
   String _hmacHint({

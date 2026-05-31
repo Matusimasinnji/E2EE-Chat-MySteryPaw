@@ -181,7 +181,8 @@ class ContactEntry {
       conversationId: conversationId ?? this.conversationId,
       blocked: blocked ?? this.blocked,
       preferredContactKind: preferredContactKind ?? this.preferredContactKind,
-      preferredContactValue: preferredContactValue ?? this.preferredContactValue,
+      preferredContactValue:
+          preferredContactValue ?? this.preferredContactValue,
     );
   }
 }
@@ -240,7 +241,8 @@ class ContactRepository {
         : existing.copyWith(
             email: entry.email,
             displayName: entry.displayName,
-            contactCode: (entry.contactCode != null && entry.contactCode!.trim().isNotEmpty)
+            contactCode: (entry.contactCode != null &&
+                    entry.contactCode!.trim().isNotEmpty)
                 ? entry.contactCode!.trim()
                 : existing.contactCode,
             remark: entry.remark ?? existing.remark,

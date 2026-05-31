@@ -1,7 +1,5 @@
-import 'dart:convert';
 import 'dart:math';
 
-import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,11 +8,15 @@ import 'package:go_router/go_router.dart';
 import '../../../core/auth/session_controller.dart';
 import '../../contacts/data/contact_repository.dart';
 import '../../conversations/data/conversation_local_settings.dart';
+import '../../keys/data/device_key_repository.dart';
 import '../../settings/presentation/widgets/settings_group.dart';
 import '../data/email_account_models.dart';
 import '../data/email_mode_repository.dart';
 import '../data/email_outbox_repository.dart';
+import '../data/mail_inner_payload_models.dart';
 import '../data/mail_package_codec.dart';
+import '../data/mail_package_security_service.dart';
+import '../data/mail_payload_crypto_service.dart';
 
 class EmailWorkbenchPage extends ConsumerStatefulWidget {
   const EmailWorkbenchPage({super.key});
@@ -41,9 +43,7 @@ class _EmailWorkbenchPageState extends ConsumerState<EmailWorkbenchPage> {
     final emailModeEnabled = ref.watch(emailModeEnabledProvider(userId));
     return emailModeEnabled.when(
       data: (enabled) {
-        if (!enabled) {
-          return const _EmailModeDisabledView();
-        }
+        if (!enabled) return const _EmailModeDisabledView();
         return _buildWorkbench(context);
       },
       loading: () => const Scaffold(
@@ -110,11 +110,18 @@ class _EmailWorkbenchPageState extends ConsumerState<EmailWorkbenchPage> {
   }
 
   Future<void> _sendToSelectedTarget() async {
-    final userId = ref.read(sessionControllerProvider).user?.id;
+    final user = ref.read(sessionControllerProvider).user;
+    final userId = user?.id;
     final target = _selectedTarget;
     if (userId == null || target == null) return;
     final text = _commandController.text.trim();
     if (text.isEmpty) return;
+
+    final material = await ref.read(identityKeyManagerProvider).readMaterial();
+    if (material == null) {
+      _showSnack('请先生成本机身份密钥后再生成邮箱包。');
+      return;
+    }
 
     final accounts = await ref.read(emailAccountsProvider.future);
     final sendAccounts = accounts
@@ -133,16 +140,64 @@ class _EmailWorkbenchPageState extends ConsumerState<EmailWorkbenchPage> {
       orElse: () => sendAccounts.first,
     );
     final now = DateTime.now().millisecondsSinceEpoch;
-    final packageId = _newId('pkg');
+    final messageId = _newId('mail_msg');
+    final innerPackageId = _newId('inner_pkg');
+    final conversationId = target.targetId;
+    final senderDeviceId = material.record.serverDeviceId?.isNotEmpty == true
+        ? material.record.serverDeviceId!
+        : material.record.keyId;
+    final innerPayload = MailMessageInnerPayload(
+      conversationId: conversationId,
+      conversationEpoch: 0,
+      messageSeq: now,
+      previousEnvelopeHash: '',
+      senderUserId: userId,
+      senderDeviceId: senderDeviceId,
+      recipientUserIds: [target.targetId],
+      keyVersion: 0,
+      message: {
+        'kind': 'text',
+        'messageId': messageId,
+        'body': text,
+        'attachments': const <Object?>[],
+      },
+      receiptPolicy: const {
+        'requestReceipt': false,
+        'receiptMode': 'off',
+      },
+      antiReplay: {
+        'innerPackageId': innerPackageId,
+        'createdAt': now,
+        'expiresAt': now + const Duration(days: 7).inMilliseconds,
+      },
+    );
+
     final codec = MailPackageCodec();
-    final envelope = codec.buildEnvelope(
+    final payloadJson = codec.canonicalJson(innerPayload.toJson());
+    final crypto = MailPayloadCryptoService();
+    final encryptedPayload = await crypto.encryptLocalDev(
+      userId: userId,
+      cleartext: payloadJson,
+    );
+    final security = MailPackageSecurityService(codec: codec);
+    final packageId = security.newPackageId();
+    final createdAtBucket = security.createdAtBucket(now);
+    final envelope = await security.signEnvelope(
+      material: material,
       packageId: packageId,
-      routingHint: _opaqueHint('route', target.targetId),
-      keyHint: _opaqueHint('key', target.targetId),
-      createdAtBucket: now - (now % const Duration(hours: 6).inMilliseconds),
-      payloadCiphertext: _opaqueHint('placeholder_payload', packageId),
-      payloadNonce: _opaqueHint('placeholder_nonce', packageId),
-      senderSignature: _opaqueHint('placeholder_signature', packageId),
+      routingHint: security.routingHint(
+        routingSecret: 'local-dev-only:$userId',
+        conversationId: conversationId,
+        epochBucket: createdAtBucket,
+      ),
+      keyHint: security.keyHint(
+        conversationSecret: 'local-dev-only:$userId:$conversationId',
+        keyVersion: 0,
+      ),
+      createdAtBucket: createdAtBucket,
+      payloadCiphertext: encryptedPayload.payloadCiphertext,
+      payloadNonce: encryptedPayload.payloadNonce,
+      cipherSuite: MailPayloadCryptoService.localDevCipherSuite,
     );
     final task = EmailOutboxTask(
       id: _newId('mail_task'),
@@ -156,10 +211,13 @@ class _EmailWorkbenchPageState extends ConsumerState<EmailWorkbenchPage> {
       packageId: packageId,
       mailBody: codec.buildMailBody(envelope),
       status: EmailOutboxTaskStatus.ready,
-      error: '占位/演示包：当前仅生成占位邮件包任务，真实加密 payload 待接入。',
+      error: '已生成本地加密包，等待 SMTP 接入。${MailPayloadCryptoService.localDevWarning}',
       createdAt: now,
       updatedAt: now,
-      isPlaceholderPackage: true,
+      isPlaceholderPackage: false,
+      innerPayloadType: innerPayload.type.name,
+      conversationId: conversationId,
+      plaintextPreviewLocalOnly: _preview(text),
     );
     await ref.read(emailOutboxRepositoryProvider).saveTask(task);
     ref.invalidate(emailOutboxTasksProvider);
@@ -168,7 +226,7 @@ class _EmailWorkbenchPageState extends ConsumerState<EmailWorkbenchPage> {
     setState(() {
       _selectedTarget = target.copyWith(emailAddress: toEmail);
     });
-    _showSnack('已写入 Outbox：这是占位邮件包任务，未执行真实加密或 SMTP 发送。');
+    _showSnack('已生成本地加密包：等待 SMTP 接入。');
   }
 
   Future<void> _copyLatestTask(_EmailTarget target) async {
@@ -311,9 +369,10 @@ class _EmailWorkbenchPageState extends ConsumerState<EmailWorkbenchPage> {
     return '${prefix}_$hex';
   }
 
-  String _opaqueHint(String scope, String seed) {
-    final digest = sha256.convert(utf8.encode('$scope:$seed'));
-    return base64Url.encode(digest.bytes).replaceAll('=', '');
+  String _preview(String text) {
+    final compact = text.replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (compact.length <= 80) return compact;
+    return '${compact.substring(0, 80)}...';
   }
 
   void _showSnack(String message) {
@@ -611,7 +670,7 @@ class _RecentOutboxGroup extends ConsumerWidget {
             return const [
               SettingsRow(
                 title: '暂无任务',
-                subtitle: '在对象页输入内容后会生成 Outbox 占位任务。',
+                subtitle: '在对象页输入内容后会生成本地加密包任务。',
                 leading: Icon(Icons.outbox_outlined),
               ),
             ];
@@ -623,7 +682,7 @@ class _RecentOutboxGroup extends ConsumerWidget {
                 title: Text(task.toEmail),
                 subtitle: Text(
                   [
-                    task.isPlaceholderPackage ? '占位包/演示包' : '邮件包',
+                    task.isPlaceholderPackage ? '占位包/演示包' : '本地加密包',
                     task.status.label,
                     task.error ?? '',
                   ].where((line) => line.isNotEmpty).join(' / '),
@@ -681,8 +740,8 @@ class _EmailThreadView extends ConsumerWidget {
                 elevation: 0,
                 child: ListTile(
                   leading: Icon(Icons.info_outline),
-                  title: Text('当前仅生成占位邮件包任务'),
-                  subtitle: Text('真实加密 payload、真实签名和 SMTP 发送仍待接入。'),
+                  title: Text('当前生成本地可解密邮件包'),
+                  subtitle: Text(MailPayloadCryptoService.localDevWarning),
                 ),
               ),
               const SizedBox(height: 12),
@@ -695,7 +754,7 @@ class _EmailThreadView extends ConsumerWidget {
                         child: ListTile(
                           leading: Icon(Icons.outbox_outlined),
                           title: Text('暂无邮件任务'),
-                          subtitle: Text('在底部输入内容后，会生成待发送占位邮件包任务。'),
+                          subtitle: Text('在底部输入内容后，会生成待发送本地加密包。'),
                         ),
                       ),
                     ];
@@ -709,12 +768,14 @@ class _EmailThreadView extends ConsumerWidget {
                           title: Text(
                             task.isPlaceholderPackage
                                 ? '占位包/演示包：${task.status.label}'
-                                : task.status.label,
+                                : '本地加密包：${task.status.label}',
                           ),
                           subtitle: Text(
                             [
                               '收件：${task.toEmail}',
                               'packageId: ${task.packageId}',
+                              if (task.plaintextPreviewLocalOnly != null)
+                                '本地预览：${task.plaintextPreviewLocalOnly}',
                               task.error ?? '',
                             ].where((line) => line.isNotEmpty).join('\n'),
                           ),
@@ -785,8 +846,8 @@ class _EmailCommandInput extends StatelessWidget {
                 minLines: 1,
                 maxLines: 4,
                 decoration: const InputDecoration(
-                  hintText: '输入内容后生成占位邮件包任务',
-                  helperText: '当前未接入真实加密 payload',
+                  hintText: '输入内容后生成本地加密包',
+                  helperText: '使用 local-dev-only 开发密钥，不能用于真实安全通信',
                   border: OutlineInputBorder(),
                   isDense: true,
                 ),
@@ -794,7 +855,7 @@ class _EmailCommandInput extends StatelessWidget {
             ),
             const SizedBox(width: 8),
             IconButton.filled(
-              tooltip: '生成占位邮件包任务',
+              tooltip: '生成本地加密包',
               icon: const Icon(Icons.send_outlined),
               onPressed: onSubmit,
             ),

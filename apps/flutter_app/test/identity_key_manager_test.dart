@@ -191,8 +191,7 @@ void main() {
     expect(store.serverDeviceId, '');
   });
 
-  test(
-      'storeImportedKeyring does not preserve old serverDeviceId from backup',
+  test('storeImportedKeyring does not preserve old serverDeviceId from backup',
       () async {
     final store = FakeIdentityKeyStore();
     final manager = IdentityKeyManager(store: store);
@@ -223,4 +222,3 @@ void main() {
     expect(stored?.serverDeviceId, isNull);
   });
 }
-

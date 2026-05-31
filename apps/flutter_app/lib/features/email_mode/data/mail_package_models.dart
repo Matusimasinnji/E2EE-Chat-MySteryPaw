@@ -59,7 +59,7 @@ class MailPackageEnvelope {
   factory MailPackageEnvelope.fromJson(Map<String, dynamic> json) {
     final integrity = json['integrity'];
     if (integrity is! Map<String, dynamic>) {
-      throw const FormatException('加密包格式错误');
+      throw const FormatException('Invalid mail package integrity.');
     }
     return MailPackageEnvelope(
       type: json['type']?.toString() ?? '',
@@ -93,6 +93,8 @@ class MailPackageEnvelope {
       };
 
   MailPackageEnvelope copyWith({
+    String? payloadCiphertext,
+    String? payloadNonce,
     MailPackageIntegrity? integrity,
   }) {
     return MailPackageEnvelope(
@@ -104,8 +106,8 @@ class MailPackageEnvelope {
       keyHint: keyHint,
       createdAtBucket: createdAtBucket,
       cipherSuite: cipherSuite,
-      payloadCiphertext: payloadCiphertext,
-      payloadNonce: payloadNonce,
+      payloadCiphertext: payloadCiphertext ?? this.payloadCiphertext,
+      payloadNonce: payloadNonce ?? this.payloadNonce,
       integrity: integrity ?? this.integrity,
     );
   }
@@ -129,17 +131,17 @@ class MailInnerPayload {
     final raw = values['innerType']?.toString();
     return MailInnerPayloadType.values.firstWhere(
       (type) => type.name == raw,
-      orElse: () => throw const FormatException('不支持的内层包类型'),
+      orElse: () => throw const FormatException('Unsupported inner payload.'),
     );
   }
 
   factory MailInnerPayload.fromJson(Map<String, dynamic> json) {
     if (json['innerType'] == null) {
-      throw const FormatException('内层包缺少类型');
+      throw const FormatException('Inner payload type is missing.');
     }
     final typeName = json['innerType']!.toString();
     if (!MailInnerPayloadType.values.any((type) => type.name == typeName)) {
-      throw const FormatException('不支持的内层包类型');
+      throw const FormatException('Unsupported inner payload.');
     }
     return MailInnerPayload(Map<String, Object?>.from(json));
   }

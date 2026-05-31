@@ -50,8 +50,7 @@ class _SwipeReplyContainerState extends State<SwipeReplyContainer>
     return AnimatedBuilder(
       animation: _controller,
       builder: (context, child) {
-        final animatedOffset =
-            _resetAnimation?.value ?? _offset;
+        final animatedOffset = _resetAnimation?.value ?? _offset;
         final revealProgress =
             (animatedOffset.abs() / _maxReveal).clamp(0.0, 1.0);
         return GestureDetector(
@@ -103,9 +102,8 @@ class _SwipeReplyContainerState extends State<SwipeReplyContainer>
                       child: Icon(
                         Icons.reply_rounded,
                         size: 18,
-                        color: Theme.of(context)
-                            .colorScheme
-                            .onSecondaryContainer,
+                        color:
+                            Theme.of(context).colorScheme.onSecondaryContainer,
                       ),
                     ),
                   ),

@@ -201,4 +201,3 @@ void main() {
     expect(members.first.devices, isEmpty);
   });
 }
-

@@ -284,9 +284,8 @@ void main() {
       aad: utf8.encode('key-backup-v1|e2ee-chat'),
     );
     key.destroy();
-    final tamperedCiphertext = base64Url
-        .encode([...secretBox.cipherText, ...secretBox.mac.bytes])
-        .replaceAll('=', '');
+    final tamperedCiphertext = base64Url.encode(
+        [...secretBox.cipherText, ...secretBox.mac.bytes]).replaceAll('=', '');
     final tamperedBackup = Map<String, dynamic>.from(backupJson)
       ..['ciphertext'] = tamperedCiphertext;
 

@@ -5,6 +5,15 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 enum MailPackageImportStatus {
   accepted,
   pendingVerification,
+  verifiedOuterAndInner,
+  decryptedPreview,
+  invalidEnvelope,
+  invalidSignature,
+  decryptFailed,
+  unsupportedPayloadType,
+  conversationNotFound,
+  appliedToConversation,
+  applyFailed,
   duplicatePackage,
   duplicateInnerPackage,
   duplicateMessageSeq,
@@ -27,6 +36,10 @@ class MailPackageImportRecord {
     this.messageSeq,
     this.previousEnvelopeHash,
     this.envelopeHash,
+    this.innerMessageId,
+    this.appliedConversationId,
+    this.appliedMessageId,
+    this.appliedAt,
     this.note,
   });
 
@@ -42,6 +55,10 @@ class MailPackageImportRecord {
   final int? messageSeq;
   final String? previousEnvelopeHash;
   final String? envelopeHash;
+  final String? innerMessageId;
+  final String? appliedConversationId;
+  final String? appliedMessageId;
+  final int? appliedAt;
   final String? note;
 
   factory MailPackageImportRecord.fromJson(Map<String, dynamic> json) {
@@ -61,6 +78,10 @@ class MailPackageImportRecord {
       messageSeq: int.tryParse(json['messageSeq']?.toString() ?? ''),
       previousEnvelopeHash: json['previousEnvelopeHash']?.toString(),
       envelopeHash: json['envelopeHash']?.toString(),
+      innerMessageId: json['innerMessageId']?.toString(),
+      appliedConversationId: json['appliedConversationId']?.toString(),
+      appliedMessageId: json['appliedMessageId']?.toString(),
+      appliedAt: int.tryParse(json['appliedAt']?.toString() ?? ''),
       note: json['note']?.toString(),
     );
   }
@@ -79,8 +100,43 @@ class MailPackageImportRecord {
         if (previousEnvelopeHash != null)
           'previousEnvelopeHash': previousEnvelopeHash,
         if (envelopeHash != null) 'envelopeHash': envelopeHash,
+        if (innerMessageId != null) 'innerMessageId': innerMessageId,
+        if (appliedConversationId != null)
+          'appliedConversationId': appliedConversationId,
+        if (appliedMessageId != null) 'appliedMessageId': appliedMessageId,
+        if (appliedAt != null) 'appliedAt': appliedAt,
         if (note != null) 'note': note,
       };
+
+  MailPackageImportRecord copyWith({
+    MailPackageImportStatus? status,
+    String? innerMessageId,
+    String? appliedConversationId,
+    String? appliedMessageId,
+    int? appliedAt,
+    String? note,
+  }) {
+    return MailPackageImportRecord(
+      packageId: packageId,
+      canonicalHash: canonicalHash,
+      importedAt: importedAt,
+      status: status ?? this.status,
+      routingHint: routingHint,
+      keyHint: keyHint,
+      innerPackageId: innerPackageId,
+      conversationId: conversationId,
+      senderDeviceId: senderDeviceId,
+      messageSeq: messageSeq,
+      previousEnvelopeHash: previousEnvelopeHash,
+      envelopeHash: envelopeHash,
+      innerMessageId: innerMessageId ?? this.innerMessageId,
+      appliedConversationId:
+          appliedConversationId ?? this.appliedConversationId,
+      appliedMessageId: appliedMessageId ?? this.appliedMessageId,
+      appliedAt: appliedAt ?? this.appliedAt,
+      note: note ?? this.note,
+    );
+  }
 }
 
 class MailPackageImportDecision {
@@ -141,6 +197,17 @@ class MailPackageImportStore {
     );
   }
 
+  Future<MailPackageImportRecord?> readRecord(
+    String userId,
+    String packageId,
+  ) async {
+    final records = await readRecords(userId);
+    for (final record in records) {
+      if (record.packageId == packageId) return record;
+    }
+    return null;
+  }
+
   Future<MailPackageImportDecision> inspectOuterPackage({
     required String userId,
     required String packageId,
@@ -149,7 +216,7 @@ class MailPackageImportStore {
     if (ids.contains(packageId)) {
       return const MailPackageImportDecision(
         status: MailPackageImportStatus.duplicatePackage,
-        message: '该加密包已经导入过',
+        message: 'This mail package has already been imported.',
       );
     }
     return const MailPackageImportDecision(
@@ -171,13 +238,13 @@ class MailPackageImportStore {
     if (records.any((record) => record.packageId == packageId)) {
       return const MailPackageImportDecision(
         status: MailPackageImportStatus.duplicatePackage,
-        message: '该加密包已经导入过',
+        message: 'This mail package has already been imported.',
       );
     }
     if (records.any((record) => record.innerPackageId == innerPackageId)) {
       return const MailPackageImportDecision(
         status: MailPackageImportStatus.duplicateInnerPackage,
-        message: '该加密包已经导入过',
+        message: 'This inner mail package has already been imported.',
       );
     }
 
@@ -199,7 +266,7 @@ class MailPackageImportStore {
     if (messageSeq <= lastSeq) {
       return const MailPackageImportDecision(
         status: MailPackageImportStatus.duplicateMessageSeq,
-        message: '该序号已经导入或早于本地确认序号',
+        message: 'This message sequence was already imported or is stale.',
       );
     }
     if (messageSeq > lastSeq + 1) {
@@ -211,7 +278,7 @@ class MailPackageImportStore {
             ? MailPackageImportStatus.rejected
             : MailPackageImportStatus.missingPackage,
         missingSeq: missing,
-        message: '检测到缺少第 ${missing.join(', ')} 包',
+        message: 'Missing package sequence: ${missing.join(', ')}.',
       );
     }
     final expectedPrevious = last.envelopeHash;
@@ -222,7 +289,7 @@ class MailPackageImportStore {
         status: strictVerification
             ? MailPackageImportStatus.rejected
             : MailPackageImportStatus.hashChainMismatch,
-        message: 'hash 链不连续',
+        message: 'Hash chain is not continuous.',
       );
     }
     return const MailPackageImportDecision(

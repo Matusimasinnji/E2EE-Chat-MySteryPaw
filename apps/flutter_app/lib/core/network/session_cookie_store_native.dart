@@ -49,7 +49,8 @@ class NativeSessionCookieStore implements SessionCookieStore {
             if (sessionCookie.endsWith('=')) {
               await _storage.delete(key: _cookieStorageKey);
             } else {
-              await _storage.write(key: _cookieStorageKey, value: sessionCookie);
+              await _storage.write(
+                  key: _cookieStorageKey, value: sessionCookie);
             }
           }
           handler.next(response);

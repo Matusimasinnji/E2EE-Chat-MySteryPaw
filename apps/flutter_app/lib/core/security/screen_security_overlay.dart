@@ -64,8 +64,7 @@ class _ScreenSecurityOverlayState extends ConsumerState<ScreenSecurityOverlay>
 
   @override
   Widget build(BuildContext context) {
-    final screenProtectionEnabled =
-        ref.watch(screenProtectionEnabledProvider);
+    final screenProtectionEnabled = ref.watch(screenProtectionEnabledProvider);
     final shouldShowMask = screenProtectionEnabled && _mask;
 
     return Stack(

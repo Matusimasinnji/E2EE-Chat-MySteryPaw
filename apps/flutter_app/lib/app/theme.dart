@@ -8,18 +8,15 @@ ThemeData buildAppTheme({Brightness brightness = Brightness.light}) {
       isDark ? const Color(0xFF334155) : const Color(0xFFD8E3FA);
   final onPrimary = isDark ? const Color(0xFFE6EDF7) : const Color(0xFFF6F7FF);
   final surface = isDark ? const Color(0xFF0F1720) : const Color(0xFFF5FAFF);
-  final surfaceLow =
-      isDark ? const Color(0xFF1A2632) : const Color(0xFFECF5FC);
+  final surfaceLow = isDark ? const Color(0xFF1A2632) : const Color(0xFFECF5FC);
   final surfaceCard =
       isDark ? const Color(0xFF17212B) : const Color(0xFFFFFFFF);
-  final onSurface =
-      isDark ? const Color(0xFFE6EDF5) : const Color(0xFF23353F);
+  final onSurface = isDark ? const Color(0xFFE6EDF5) : const Color(0xFF23353F);
   final secondary = isDark ? const Color(0xFF9DB1C8) : const Color(0xFF516075);
   const error = Color(0xFFBA1A1A);
 
   final colorScheme =
-      ColorScheme.fromSeed(seedColor: primary, brightness: brightness)
-          .copyWith(
+      ColorScheme.fromSeed(seedColor: primary, brightness: brightness).copyWith(
     primary: primary,
     onPrimary: onPrimary,
     secondary: secondary,

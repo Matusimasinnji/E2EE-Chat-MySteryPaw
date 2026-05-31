@@ -146,6 +146,10 @@ class MessageCryptoService {
       return const DecryptedMessage.placeholder();
     }
 
+    if (header['kind'] == 'email-import') {
+      return _decryptLocalEmailImport(message.ciphertext, header);
+    }
+
     if (header['version'] != version || header['algorithm'] != algorithm) {
       if (header['version'] == groupMessageVersion &&
           header['algorithm'] == groupMessageAlgorithm) {
@@ -703,6 +707,27 @@ class MessageCryptoService {
       return null;
     } catch (_) {
       return null;
+    }
+  }
+
+  DecryptedMessage _decryptLocalEmailImport(
+    String ciphertext,
+    Map<String, Object?> header,
+  ) {
+    const prefix = 'email-import-local-dev-v1:';
+    if (!ciphertext.startsWith(prefix)) {
+      return const DecryptedMessage.failed();
+    }
+    try {
+      final encoded = ciphertext.substring(prefix.length);
+      final text = utf8.decode(base64Url.decode(base64Url.normalize(encoded)));
+      final cryptoMode = header['cryptoMode']?.toString();
+      if (cryptoMode == 'localDevOnly') {
+        return DecryptedMessage.plaintext('邮箱导入 / 本地开发密钥\n$text');
+      }
+      return DecryptedMessage.plaintext(text);
+    } catch (_) {
+      return const DecryptedMessage.failed();
     }
   }
 
