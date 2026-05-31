@@ -164,6 +164,8 @@ class MailPackageImportStore {
   final FlutterSecureStorage _storage;
 
   String _recordsKey(String userId) => 'emailMode.$userId.importedPackages';
+  String _scannedMessagesKey(String userId, String accountId) =>
+      'emailMode.$userId.scannedMailMessages.$accountId';
 
   Future<List<MailPackageImportRecord>> readRecords(String userId) async {
     final raw = await _storage.read(key: _recordsKey(userId));
@@ -181,6 +183,30 @@ class MailPackageImportStore {
         .map((record) => record.packageId)
         .where((id) => id.isNotEmpty)
         .toSet();
+  }
+
+  Future<Set<String>> scannedMessageIds(String userId, String accountId) async {
+    final raw =
+        await _storage.read(key: _scannedMessagesKey(userId, accountId));
+    if (raw == null || raw.isEmpty) return const {};
+    final decoded = jsonDecode(raw);
+    if (decoded is! List) return const {};
+    return decoded.map((item) => item.toString()).toSet();
+  }
+
+  Future<void> markScannedMessageIds(
+    String userId,
+    String accountId,
+    Iterable<String> messageIds,
+  ) async {
+    final ids = {
+      ...await scannedMessageIds(userId, accountId),
+      ...messageIds.where((id) => id.trim().isNotEmpty),
+    };
+    await _storage.write(
+      key: _scannedMessagesKey(userId, accountId),
+      value: jsonEncode(ids.toList()..sort()),
+    );
   }
 
   Future<void> writeRecord(

@@ -8,6 +8,7 @@ import 'package:flutter_app/features/email_mode/data/email_account_models.dart';
 import 'package:flutter_app/features/email_mode/data/email_mode_repository.dart';
 import 'package:flutter_app/features/email_mode/data/mail_imap_receive_service.dart';
 import 'package:flutter_app/features/email_mode/data/mail_inner_payload_models.dart';
+import 'package:flutter_app/features/email_mode/data/mail_mime_parser.dart';
 import 'package:flutter_app/features/email_mode/data/mail_package_codec.dart';
 import 'package:flutter_app/features/email_mode/data/mail_package_import_store.dart';
 import 'package:flutter_app/features/email_mode/data/mail_package_security_service.dart';
@@ -329,6 +330,41 @@ void main() {
     expect(result.results.single.payload, isA<MailMessageInnerPayload>());
   });
 
+  test('MIME parser extracts multipart quoted-printable html and attachments',
+      () async {
+    final body = await mailBody();
+    final encodedBody = body.replaceAll('-', '=2D').replaceAll('\n', '=\n');
+    final raw = [
+      'Content-Type: multipart/mixed; boundary="outer"',
+      '',
+      '--outer',
+      'Content-Type: multipart/alternative; boundary="alt"',
+      '',
+      '--alt',
+      'Content-Type: text/plain; charset=utf-8',
+      'Content-Transfer-Encoding: quoted-printable',
+      '',
+      encodedBody,
+      '--alt',
+      'Content-Type: text/html; charset=utf-8',
+      '',
+      '<html><body><p>ignored</p></body></html>',
+      '--alt--',
+      '--outer',
+      'Content-Type: application/octet-stream; name="package.e2eepkg"',
+      'Content-Disposition: attachment; filename="package.e2eepkg"',
+      'Content-Transfer-Encoding: base64',
+      '',
+      base64Encode(utf8.encode(body)),
+      '--outer--',
+    ].join('\n');
+
+    final parsed = const MailMimeParser().parse(raw);
+
+    expect(parsed.packageTexts, hasLength(2));
+    expect(parsed.parts.where((part) => part.isAttachment), hasLength(1));
+  });
+
   test('duplicate package is skipped', () async {
     await emailRepository.saveAccount(account(), credentialSecret: 'secret');
     await importStore.writeRecord(
@@ -363,5 +399,32 @@ void main() {
     expect(result.duplicatePackages, 1);
     expect(
         result.results.single.status, MailPackageImportStatus.duplicatePackage);
+  });
+
+  test('scanned UID is not processed twice', () async {
+    await emailRepository.saveAccount(account(), credentialSecret: 'secret');
+    final body = await mailBody();
+    final service = MailImapReceiveService(
+      emailRepository: emailRepository,
+      importStore: importStore,
+      conversationCache: conversationCache,
+      identityKeyManager:
+          IdentityKeyManager(store: FakeIdentityKeyStore(material)),
+      transport: FakeImapTransport([
+        MailImapRawMessage(
+          id: 'uid_1',
+          subject: MailPackageCodec.subject,
+          body: body,
+        ),
+      ]),
+    );
+
+    final first =
+        await service.scanAccount(userId: 'user_a', account: account());
+    final second =
+        await service.scanAccount(userId: 'user_a', account: account());
+
+    expect(first.foundPackages, 1);
+    expect(second.foundPackages, 0);
   });
 }

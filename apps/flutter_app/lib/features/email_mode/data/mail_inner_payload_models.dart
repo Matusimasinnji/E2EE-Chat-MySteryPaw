@@ -287,6 +287,126 @@ class MailRevokeInnerPayload extends MailTypedInnerPayload {
       };
 }
 
+class MailAttachmentManifestInnerPayload extends MailTypedInnerPayload {
+  const MailAttachmentManifestInnerPayload({
+    required this.conversationId,
+    required this.attachmentId,
+    required this.fileName,
+    required this.mimeType,
+    required this.fileSize,
+    required this.chunkSize,
+    required this.chunkCount,
+    required this.chunkHashList,
+    required this.fileHash,
+    required this.senderUserId,
+    required this.senderDeviceId,
+    required this.createdAt,
+  });
+
+  final String conversationId;
+  final String attachmentId;
+  final String fileName;
+  final String mimeType;
+  final int fileSize;
+  final int chunkSize;
+  final int chunkCount;
+  final List<String> chunkHashList;
+  final String fileHash;
+  final String senderUserId;
+  final String senderDeviceId;
+  final int createdAt;
+
+  @override
+  MailInnerPayloadType get type => MailInnerPayloadType.attachmentManifest;
+
+  factory MailAttachmentManifestInnerPayload.fromJson(
+    Map<String, dynamic> json,
+  ) {
+    return MailAttachmentManifestInnerPayload(
+      conversationId: _string(json, 'conversationId'),
+      attachmentId: _string(json, 'attachmentId'),
+      fileName: _string(json, 'fileName'),
+      mimeType: _string(json, 'mimeType'),
+      fileSize: _int(json, 'fileSize'),
+      chunkSize: _int(json, 'chunkSize'),
+      chunkCount: _int(json, 'chunkCount'),
+      chunkHashList: _stringList(json, 'chunkHashList'),
+      fileHash: _string(json, 'fileHash'),
+      senderUserId: _string(json, 'senderUserId'),
+      senderDeviceId: _string(json, 'senderDeviceId'),
+      createdAt: _int(json, 'createdAt'),
+    );
+  }
+
+  @override
+  Map<String, Object?> toJson() => {
+        'innerType': type.name,
+        'conversationId': conversationId,
+        'attachmentId': attachmentId,
+        'fileName': fileName,
+        'mimeType': mimeType,
+        'fileSize': fileSize,
+        'chunkSize': chunkSize,
+        'chunkCount': chunkCount,
+        'chunkHashList': chunkHashList,
+        'fileHash': fileHash,
+        'senderUserId': senderUserId,
+        'senderDeviceId': senderDeviceId,
+        'createdAt': createdAt,
+      };
+}
+
+class MailAttachmentChunkInnerPayload extends MailTypedInnerPayload {
+  const MailAttachmentChunkInnerPayload({
+    required this.conversationId,
+    required this.attachmentId,
+    required this.chunkIndex,
+    required this.chunkCount,
+    required this.chunkHash,
+    required this.chunkCiphertext,
+    required this.senderDeviceId,
+    required this.createdAt,
+  });
+
+  final String conversationId;
+  final String attachmentId;
+  final int chunkIndex;
+  final int chunkCount;
+  final String chunkHash;
+  final String chunkCiphertext;
+  final String senderDeviceId;
+  final int createdAt;
+
+  @override
+  MailInnerPayloadType get type => MailInnerPayloadType.attachmentChunk;
+
+  factory MailAttachmentChunkInnerPayload.fromJson(Map<String, dynamic> json) {
+    return MailAttachmentChunkInnerPayload(
+      conversationId: _string(json, 'conversationId'),
+      attachmentId: _string(json, 'attachmentId'),
+      chunkIndex: _int(json, 'chunkIndex'),
+      chunkCount: _int(json, 'chunkCount'),
+      chunkHash: _string(json, 'chunkHash'),
+      chunkCiphertext: _string(json, 'chunkCiphertext'),
+      senderDeviceId: _string(json, 'senderDeviceId'),
+      createdAt: _int(json, 'createdAt'),
+    );
+  }
+
+  @override
+  Map<String, Object?> toJson() => {
+        'innerType': type.name,
+        'conversationId': conversationId,
+        'attachmentId': attachmentId,
+        'chunkIndex': chunkIndex,
+        'chunkCount': chunkCount,
+        'chunkHash': chunkHash,
+        'chunkCiphertext': chunkCiphertext,
+        'senderDeviceId': senderDeviceId,
+        'createdAt': createdAt,
+      };
+}
+
 class MailInnerPayloadParser {
   const MailInnerPayloadParser();
 
@@ -306,6 +426,10 @@ class MailInnerPayloadParser {
       MailInnerPayloadType.resendRequest =>
         MailResendRequestInnerPayload.fromJson(json),
       MailInnerPayloadType.revoke => MailRevokeInnerPayload.fromJson(json),
+      MailInnerPayloadType.attachmentManifest =>
+        MailAttachmentManifestInnerPayload.fromJson(json),
+      MailInnerPayloadType.attachmentChunk =>
+        MailAttachmentChunkInnerPayload.fromJson(json),
     };
   }
 }

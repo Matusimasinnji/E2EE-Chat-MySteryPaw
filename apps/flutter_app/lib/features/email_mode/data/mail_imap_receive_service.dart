@@ -8,6 +8,7 @@ import 'email_account_models.dart';
 import 'email_mode_repository.dart';
 import 'mail_import_apply_service.dart';
 import 'mail_inner_payload_models.dart';
+import 'mail_mime_parser.dart';
 import 'mail_package_codec.dart';
 import 'mail_package_import_store.dart';
 import 'mail_package_models.dart';
@@ -15,12 +16,34 @@ import 'mail_package_security_service.dart';
 import 'mail_payload_crypto_service.dart';
 
 class MailImapException implements Exception {
-  const MailImapException(this.message);
+  const MailImapException(this.message,
+      {this.kind = MailImapErrorKind.unknown});
 
   final String message;
+  final MailImapErrorKind kind;
 
   @override
   String toString() => message;
+}
+
+enum MailImapErrorKind {
+  authenticationFailed,
+  serverUnreachable,
+  tlsFailed,
+  providerRejected,
+  unknown,
+}
+
+extension MailImapErrorKindX on MailImapErrorKind {
+  String get userMessage {
+    return switch (this) {
+      MailImapErrorKind.authenticationFailed => '认证失败，请检查邮箱账号和授权码。',
+      MailImapErrorKind.serverUnreachable => '服务器不可达，请检查主机、端口和网络。',
+      MailImapErrorKind.tlsFailed => 'TLS 连接失败，请检查 SSL 设置。',
+      MailImapErrorKind.providerRejected => '邮箱服务商拒绝 IMAP 访问。',
+      MailImapErrorKind.unknown => 'IMAP 操作失败。',
+    };
+  }
 }
 
 class MailImapConnectRequest {
@@ -101,6 +124,24 @@ class MailImapScanResult {
   final int decryptFailed;
   final int applicableMessages;
   final List<MailImapPackageResult> results;
+
+  int get attachmentPackages => results
+      .where((result) =>
+          result.payload is MailAttachmentManifestInnerPayload ||
+          result.payload is MailAttachmentChunkInnerPayload)
+      .length;
+
+  int get receiptPackages => results
+      .where((result) => result.payload is MailReceiptInnerPayload)
+      .length;
+
+  int get revokePackages => results
+      .where((result) => result.payload is MailRevokeInnerPayload)
+      .length;
+
+  int get resendRequestPackages => results
+      .where((result) => result.payload is MailResendRequestInnerPayload)
+      .length;
 }
 
 class MailImapReceiveService {
@@ -142,7 +183,7 @@ class MailImapReceiveService {
         lastImapError: message,
         lastError: message,
       );
-      throw MailImapException(message);
+      throw MailImapException(message, kind: _classify(message));
     }
   }
 
@@ -160,6 +201,7 @@ class MailImapReceiveService {
     final security = MailPackageSecurityService(codec: codec);
     final material = await _identityKeyManager.readMaterial();
     final imported = await _importStore.importedPackageIds(userId);
+    final scanned = await _importStore.scannedMessageIds(userId, account.id);
     final conversations = await _conversationCache.readConversations(userId);
     final conversationIds = conversations.map((item) => item.id).toSet();
     var found = 0;
@@ -168,77 +210,91 @@ class MailImapReceiveService {
     var decryptFailed = 0;
     var applicable = 0;
     final results = <MailImapPackageResult>[];
+    final scannedThisRun = <String>[];
+    const mimeParser = MailMimeParser();
 
     for (final message in messages) {
-      final text = '${message.subject}\n${message.body}';
-      if (!text.contains(MailPackageCodec.beginMarker) &&
-          !text.contains('E2EE-CHAT')) {
+      if (scanned.contains(message.id)) {
         continue;
       }
-      found += 1;
-      MailPackageEnvelope envelope;
-      try {
-        envelope = codec.parseMailBody(text);
-      } catch (error) {
-        decryptFailed += 1;
-        results.add(MailImapPackageResult(
-          packageId: message.id,
-          status: MailPackageImportStatus.invalidEnvelope,
-          error: _safeError(error),
-        ));
+      scannedThisRun.add(message.id);
+      final parsedMime =
+          mimeParser.parse('${message.subject}\n${message.body}');
+      final packages = parsedMime.packageTexts;
+      if (packages.isEmpty) {
         continue;
       }
-      if (imported.contains(envelope.packageId)) {
-        duplicate += 1;
-        results.add(MailImapPackageResult(
-          packageId: envelope.packageId,
-          status: MailPackageImportStatus.duplicatePackage,
-        ));
-        continue;
-      }
-      try {
-        codec.validateEnvelope(envelope);
-        if (material == null) {
-          throw const MailImapException('Local identity key is not ready.');
+      for (final packageText in packages) {
+        found += 1;
+        MailPackageEnvelope envelope;
+        try {
+          envelope = codec.parseMailBody(packageText);
+        } catch (error) {
+          decryptFailed += 1;
+          results.add(MailImapPackageResult(
+            packageId: message.id,
+            status: MailPackageImportStatus.invalidEnvelope,
+            error: _safeError(error),
+          ));
+          continue;
         }
-        final signatureOk = await security.verifyEnvelopeSignature(
-          envelope: envelope,
-          senderIdentityPublicKey: material.record.identityPublicKey,
-        );
-        if (!signatureOk) {
-          throw const MailImapException('Invalid mail package signature.');
+        if (imported.contains(envelope.packageId)) {
+          duplicate += 1;
+          results.add(MailImapPackageResult(
+            packageId: envelope.packageId,
+            status: MailPackageImportStatus.duplicatePackage,
+          ));
+          continue;
         }
-        final innerJson = await MailPayloadCryptoService().decryptLocalDev(
-          userId: userId,
-          payloadCiphertext: envelope.payloadCiphertext,
-          payloadNonce: envelope.payloadNonce,
-        );
-        final decoded = jsonDecode(innerJson);
-        if (decoded is! Map<String, dynamic>) {
-          throw const FormatException('Inner payload is not an object.');
+        try {
+          codec.validateEnvelope(envelope);
+          if (material == null) {
+            throw const MailImapException('Local identity key is not ready.');
+          }
+          final signatureOk = await security.verifyEnvelopeSignature(
+            envelope: envelope,
+            senderIdentityPublicKey: material.record.identityPublicKey,
+          );
+          if (!signatureOk) {
+            throw const MailImapException('Invalid mail package signature.');
+          }
+          final innerJson = await MailPayloadCryptoService().decryptLocalDev(
+            userId: userId,
+            payloadCiphertext: envelope.payloadCiphertext,
+            payloadNonce: envelope.payloadNonce,
+          );
+          final decoded = jsonDecode(innerJson);
+          if (decoded is! Map<String, dynamic>) {
+            throw const FormatException('Inner payload is not an object.');
+          }
+          final payload = MailInnerPayload.fromJson(decoded).toTyped();
+          final canApply = payload is MailMessageInnerPayload &&
+              conversationIds.contains(payload.conversationId);
+          decrypted += 1;
+          if (canApply) applicable += 1;
+          results.add(MailImapPackageResult(
+            packageId: envelope.packageId,
+            status: MailPackageImportStatus.decryptedPreview,
+            canonicalHash: envelope.integrity.canonicalHash,
+            payload: payload,
+            canApply: canApply,
+            mailBody: packageText,
+          ));
+        } catch (error) {
+          decryptFailed += 1;
+          results.add(MailImapPackageResult(
+            packageId: envelope.packageId,
+            status: MailPackageImportStatus.decryptFailed,
+            error: _safeError(error),
+          ));
         }
-        final payload = MailInnerPayload.fromJson(decoded).toTyped();
-        final canApply = payload is MailMessageInnerPayload &&
-            conversationIds.contains(payload.conversationId);
-        decrypted += 1;
-        if (canApply) applicable += 1;
-        results.add(MailImapPackageResult(
-          packageId: envelope.packageId,
-          status: MailPackageImportStatus.decryptedPreview,
-          canonicalHash: envelope.integrity.canonicalHash,
-          payload: payload,
-          canApply: canApply,
-          mailBody: message.body,
-        ));
-      } catch (error) {
-        decryptFailed += 1;
-        results.add(MailImapPackageResult(
-          packageId: envelope.packageId,
-          status: MailPackageImportStatus.decryptFailed,
-          error: _safeError(error),
-        ));
       }
     }
+    await _importStore.markScannedMessageIds(
+      userId,
+      account.id,
+      scannedThisRun,
+    );
 
     await _emailRepository.updateAccountHealth(
       account,
@@ -315,6 +371,27 @@ class MailImapReceiveService {
     final text = error.toString();
     if (text.length <= 240) return text;
     return '${text.substring(0, 240)}...';
+  }
+
+  MailImapErrorKind _classify(String error) {
+    final text = error.toLowerCase();
+    if (text.contains('auth') ||
+        text.contains('login') ||
+        text.contains('no ')) {
+      return MailImapErrorKind.authenticationFailed;
+    }
+    if (text.contains('tls') || text.contains('ssl')) {
+      return MailImapErrorKind.tlsFailed;
+    }
+    if (text.contains('socket') ||
+        text.contains('timed out') ||
+        text.contains('host')) {
+      return MailImapErrorKind.serverUnreachable;
+    }
+    if (text.contains('denied') || text.contains('rejected')) {
+      return MailImapErrorKind.providerRejected;
+    }
+    return MailImapErrorKind.unknown;
   }
 }
 

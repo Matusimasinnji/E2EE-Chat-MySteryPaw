@@ -8,12 +8,38 @@ import 'email_outbox_repository.dart';
 import 'mail_package_codec.dart';
 
 class MailSmtpException implements Exception {
-  const MailSmtpException(this.message);
+  const MailSmtpException(this.message,
+      {this.kind = MailSmtpErrorKind.unknown});
 
   final String message;
+  final MailSmtpErrorKind kind;
 
   @override
   String toString() => message;
+}
+
+enum MailSmtpErrorKind {
+  authenticationFailed,
+  serverUnreachable,
+  tlsFailed,
+  recipientRejected,
+  rateLimited,
+  providerRejected,
+  unknown,
+}
+
+extension MailSmtpErrorKindX on MailSmtpErrorKind {
+  String get userMessage {
+    return switch (this) {
+      MailSmtpErrorKind.authenticationFailed => '认证失败，请检查邮箱账号和授权码。',
+      MailSmtpErrorKind.serverUnreachable => '服务器不可达，请检查主机、端口和网络。',
+      MailSmtpErrorKind.tlsFailed => 'TLS 连接失败，请检查 SSL/STARTTLS 设置。',
+      MailSmtpErrorKind.recipientRejected => '收件人被服务器拒绝。',
+      MailSmtpErrorKind.rateLimited => '邮箱服务商频率限制，请稍后重试。',
+      MailSmtpErrorKind.providerRejected => '邮箱服务商拒绝发送。',
+      MailSmtpErrorKind.unknown => 'SMTP 操作失败。',
+    };
+  }
 }
 
 class MailSmtpSendRequest {
@@ -100,7 +126,7 @@ class MailSmtpSendService {
         lastSmtpError: message,
         lastError: message,
       );
-      throw MailSmtpException(message);
+      throw MailSmtpException(message, kind: _classify(message));
     }
   }
 
@@ -131,7 +157,7 @@ class MailSmtpSendService {
         lastSmtpError: message,
         lastError: message,
       );
-      throw MailSmtpException(message);
+      throw MailSmtpException(message, kind: _classify(message));
     }
   }
 
@@ -199,6 +225,39 @@ class MailSmtpSendService {
   bool _looksLikeEmail(String value) {
     final trimmed = value.trim();
     return trimmed.contains('@') && trimmed.contains('.');
+  }
+
+  MailSmtpErrorKind _classify(String error) {
+    final text = error.toLowerCase();
+    if (text.contains('auth') ||
+        text.contains('535') ||
+        text.contains('login')) {
+      return MailSmtpErrorKind.authenticationFailed;
+    }
+    if (text.contains('tls') ||
+        text.contains('ssl') ||
+        text.contains('starttls')) {
+      return MailSmtpErrorKind.tlsFailed;
+    }
+    if (text.contains('recipient') ||
+        text.contains('550') ||
+        text.contains('rcpt')) {
+      return MailSmtpErrorKind.recipientRejected;
+    }
+    if (text.contains('rate') ||
+        text.contains('limit') ||
+        text.contains('421')) {
+      return MailSmtpErrorKind.rateLimited;
+    }
+    if (text.contains('socket') ||
+        text.contains('timed out') ||
+        text.contains('host')) {
+      return MailSmtpErrorKind.serverUnreachable;
+    }
+    if (text.contains('554') || text.contains('rejected')) {
+      return MailSmtpErrorKind.providerRejected;
+    }
+    return MailSmtpErrorKind.unknown;
   }
 }
 

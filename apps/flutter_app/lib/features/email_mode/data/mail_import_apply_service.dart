@@ -4,6 +4,8 @@ import '../../conversations/data/conversation_cache_repository.dart';
 import '../../conversations/data/conversation_dtos.dart';
 import 'mail_inner_payload_models.dart';
 import 'mail_package_import_store.dart';
+import 'mail_receipt_flow_service.dart';
+import 'mail_revoke_flow_service.dart';
 
 class MailImportApplyResult {
   const MailImportApplyResult({
@@ -133,6 +135,8 @@ class MailImportApplyService {
       'conversationId': payload.conversationId,
       'senderUserId': payload.senderUserId,
       'senderDeviceId': payload.senderDeviceId,
+      'messageSeq': payload.messageSeq,
+      'previousEnvelopeHash': payload.previousEnvelopeHash,
     };
     final message = CiphertextMessage(
       id: messageId,
@@ -179,15 +183,39 @@ class MailImportApplyService {
     );
   }
 
-  Future<void> applyReceiptPayload(MailReceiptInnerPayload payload) async {
-    // TODO: Persist mailbox receipt state once receipt handling is wired.
-    throw UnimplementedError('Writing mailbox receipts is not wired yet.');
+  Future<bool> applyReceiptPayload({
+    required String userId,
+    required String packageId,
+    required String canonicalHash,
+    required MailReceiptInnerPayload payload,
+  }) {
+    return MailReceiptFlowService(
+      cache: _cache,
+      importStore: _importStore,
+    ).applyReceipt(
+      userId: userId,
+      packageId: packageId,
+      canonicalHash: canonicalHash,
+      payload: payload,
+    );
   }
 
-  Future<void> applyRevokePayload(MailRevokeInnerPayload payload) async {
-    // TODO: Apply mailbox revoke markers once revoke handling is wired.
-    throw UnimplementedError(
-      'Writing mailbox revoke payloads is not wired yet.',
+  Future<MailRevokeApplyResult> applyRevokePayload({
+    required String userId,
+    required String packageId,
+    required String canonicalHash,
+    required MailRevokeInnerPayload payload,
+    required String revokerUserId,
+  }) {
+    return MailRevokeFlowService(
+      cache: _cache,
+      importStore: _importStore,
+    ).applyRevoke(
+      userId: userId,
+      packageId: packageId,
+      canonicalHash: canonicalHash,
+      payload: payload,
+      revokerUserId: revokerUserId,
     );
   }
 

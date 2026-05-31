@@ -39,6 +39,9 @@ class EmailOutboxTask {
     this.innerPayloadType,
     this.conversationId,
     this.plaintextPreviewLocalOnly,
+    this.retryCount = 0,
+    this.maxRetryCount = 3,
+    this.nextRetryAt,
   });
 
   final String id;
@@ -57,6 +60,9 @@ class EmailOutboxTask {
   final String? innerPayloadType;
   final String? conversationId;
   final String? plaintextPreviewLocalOnly;
+  final int retryCount;
+  final int maxRetryCount;
+  final int? nextRetryAt;
 
   bool get localDevOnly => error?.contains('local-dev-only') == true;
 
@@ -90,6 +96,9 @@ class EmailOutboxTask {
       innerPayloadType: json['innerPayloadType']?.toString(),
       conversationId: json['conversationId']?.toString(),
       plaintextPreviewLocalOnly: json['plaintextPreviewLocalOnly']?.toString(),
+      retryCount: int.tryParse(json['retryCount']?.toString() ?? '') ?? 0,
+      maxRetryCount: int.tryParse(json['maxRetryCount']?.toString() ?? '') ?? 3,
+      nextRetryAt: int.tryParse(json['nextRetryAt']?.toString() ?? ''),
     );
   }
 
@@ -108,6 +117,9 @@ class EmailOutboxTask {
         if (conversationId != null) 'conversationId': conversationId,
         if (plaintextPreviewLocalOnly != null)
           'plaintextPreviewLocalOnly': plaintextPreviewLocalOnly,
+        'retryCount': retryCount,
+        'maxRetryCount': maxRetryCount,
+        if (nextRetryAt != null) 'nextRetryAt': nextRetryAt,
         if (error != null && error!.isNotEmpty) 'error': error,
         'createdAt': createdAt,
         'updatedAt': updatedAt,
@@ -117,6 +129,9 @@ class EmailOutboxTask {
     EmailOutboxTaskStatus? status,
     String? error,
     int? updatedAt,
+    int? retryCount,
+    int? maxRetryCount,
+    int? nextRetryAt,
   }) {
     return EmailOutboxTask(
       id: id,
@@ -135,6 +150,9 @@ class EmailOutboxTask {
       innerPayloadType: innerPayloadType,
       conversationId: conversationId,
       plaintextPreviewLocalOnly: plaintextPreviewLocalOnly,
+      retryCount: retryCount ?? this.retryCount,
+      maxRetryCount: maxRetryCount ?? this.maxRetryCount,
+      nextRetryAt: nextRetryAt ?? this.nextRetryAt,
     );
   }
 }
@@ -257,12 +275,17 @@ class EmailOutboxRepository {
   }
 
   Future<void> markFailed(String userId, String taskId, String error) {
-    return updateTaskStatus(
-      userId,
-      taskId,
-      EmailOutboxTaskStatus.failed,
-      error: error,
-    );
+    return _updateTask(userId, taskId, (task) {
+      final retryCount = task.retryCount + 1;
+      final delay = Duration(minutes: retryCount.clamp(1, 30));
+      return task.copyWith(
+        status: EmailOutboxTaskStatus.failed,
+        error: error,
+        retryCount: retryCount,
+        nextRetryAt: DateTime.now().add(delay).millisecondsSinceEpoch,
+        updatedAt: DateTime.now().millisecondsSinceEpoch,
+      );
+    });
   }
 
   Future<void> cancelTask(String userId, String taskId) {
@@ -270,7 +293,28 @@ class EmailOutboxRepository {
   }
 
   Future<void> restoreReady(String userId, String taskId) {
-    return updateTaskStatus(userId, taskId, EmailOutboxTaskStatus.ready);
+    return _updateTask(
+      userId,
+      taskId,
+      (task) => task.copyWith(
+        status: EmailOutboxTaskStatus.ready,
+        retryCount: 0,
+        nextRetryAt: 0,
+        updatedAt: DateTime.now().millisecondsSinceEpoch,
+      ),
+    );
+  }
+
+  Future<void> _updateTask(
+    String userId,
+    String taskId,
+    EmailOutboxTask Function(EmailOutboxTask task) update,
+  ) async {
+    final tasks = [...await listTasks(userId)];
+    final index = tasks.indexWhere((task) => task.id == taskId);
+    if (index < 0) return;
+    tasks[index] = update(tasks[index]);
+    await _writeTasks(userId, tasks);
   }
 
   Future<void> _writeTasks(

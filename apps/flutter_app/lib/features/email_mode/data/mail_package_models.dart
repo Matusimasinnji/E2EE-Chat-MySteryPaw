@@ -120,6 +120,8 @@ enum MailInnerPayloadType {
   keyPackage,
   resendRequest,
   revoke,
+  attachmentManifest,
+  attachmentChunk,
 }
 
 class MailInnerPayload {
