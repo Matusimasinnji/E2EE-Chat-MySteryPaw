@@ -100,7 +100,9 @@ class MailTransportService {
       smtpConfigured: smtpConfigured,
       imapConfigured: imapConfigured,
       credentialConfigured: hasCredential,
-      message: missing.isEmpty ? '本地配置完整，等待 SMTP/IMAP 接入。' : missing.join('；'),
+      message: missing.isEmpty
+          ? '本地配置完整；未连接 SMTP/IMAP，未发送或接收真实邮件。'
+          : missing.join('；'),
     );
   }
 
@@ -137,7 +139,7 @@ class MailTransportService {
     return const MailConnectivityTestResult(
       success: true,
       message: '本地配置检查通过',
-      error: '已检查发件账号、SMTP 配置、凭据引用和测试收件人。当前版本尚未接入真实 SMTP 发件库，因此不会发送实际邮件。',
+      error: '已检查发件账号、SMTP 配置、凭据引用和测试收件人。当前版本尚未接入真实 SMTP 发件库，不会发送实际邮件。',
     );
   }
 }

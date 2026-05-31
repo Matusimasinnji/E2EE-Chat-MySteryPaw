@@ -145,6 +145,7 @@ class _EmailAccountEditPageState extends ConsumerState<EmailAccountEditPage> {
       updatedAt: now,
       lastSendSuccessAt: previous?.lastSendSuccessAt,
       lastReceiveSuccessAt: previous?.lastReceiveSuccessAt,
+      localCheckAt: previous?.localCheckAt,
       lastError: previous?.lastError,
     );
     await ref.read(emailModeRepositoryProvider).saveAccount(

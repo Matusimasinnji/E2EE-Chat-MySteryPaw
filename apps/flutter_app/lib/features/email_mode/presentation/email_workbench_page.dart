@@ -9,6 +9,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/auth/session_controller.dart';
 import '../../contacts/data/contact_repository.dart';
+import '../../conversations/data/conversation_local_settings.dart';
 import '../../settings/presentation/widgets/settings_group.dart';
 import '../data/email_account_models.dart';
 import '../data/email_mode_repository.dart';
@@ -34,6 +35,27 @@ class _EmailWorkbenchPageState extends ConsumerState<EmailWorkbenchPage> {
 
   @override
   Widget build(BuildContext context) {
+    final userId = ref.watch(sessionControllerProvider).user?.id;
+    if (userId == null) return const SizedBox.shrink();
+
+    final emailModeEnabled = ref.watch(emailModeEnabledProvider(userId));
+    return emailModeEnabled.when(
+      data: (enabled) {
+        if (!enabled) {
+          return const _EmailModeDisabledView();
+        }
+        return _buildWorkbench(context);
+      },
+      loading: () => const Scaffold(
+        body: Center(child: CircularProgressIndicator()),
+      ),
+      error: (error, _) => Scaffold(
+        body: Center(child: Text('邮箱模式状态读取失败：$error')),
+      ),
+    );
+  }
+
+  Widget _buildWorkbench(BuildContext context) {
     final accounts = ref.watch(emailAccountsProvider);
     final recipients = ref.watch(emailRecipientsProvider);
     final contacts = ref.watch(contactsProvider);
@@ -82,6 +104,7 @@ class _EmailWorkbenchPageState extends ConsumerState<EmailWorkbenchPage> {
               controller: _commandController,
               onSubmit: _sendToSelectedTarget,
               onCopyLatestTask: _copyLatestTask,
+              onDeleteTask: _deleteTask,
             ),
     );
   }
@@ -117,9 +140,9 @@ class _EmailWorkbenchPageState extends ConsumerState<EmailWorkbenchPage> {
       routingHint: _opaqueHint('route', target.targetId),
       keyHint: _opaqueHint('key', target.targetId),
       createdAtBucket: now - (now % const Duration(hours: 6).inMilliseconds),
-      payloadCiphertext: _opaqueHint('payload', packageId),
-      payloadNonce: _opaqueHint('nonce', packageId),
-      senderSignature: _opaqueHint('signature', packageId),
+      payloadCiphertext: _opaqueHint('placeholder_payload', packageId),
+      payloadNonce: _opaqueHint('placeholder_nonce', packageId),
+      senderSignature: _opaqueHint('placeholder_signature', packageId),
     );
     final task = EmailOutboxTask(
       id: _newId('mail_task'),
@@ -133,9 +156,10 @@ class _EmailWorkbenchPageState extends ConsumerState<EmailWorkbenchPage> {
       packageId: packageId,
       mailBody: codec.buildMailBody(envelope),
       status: EmailOutboxTaskStatus.ready,
-      error: '已生成邮件包，等待真实 SMTP 接入',
+      error: '占位/演示包：当前仅生成占位邮件包任务，真实加密 payload 待接入。',
       createdAt: now,
       updatedAt: now,
+      isPlaceholderPackage: true,
     );
     await ref.read(emailOutboxRepositoryProvider).saveTask(task);
     ref.invalidate(emailOutboxTasksProvider);
@@ -144,7 +168,7 @@ class _EmailWorkbenchPageState extends ConsumerState<EmailWorkbenchPage> {
     setState(() {
       _selectedTarget = target.copyWith(emailAddress: toEmail);
     });
-    _showSnack('已写入 Outbox：等待真实 SMTP 接入。');
+    _showSnack('已写入 Outbox：这是占位邮件包任务，未执行真实加密或 SMTP 发送。');
   }
 
   Future<void> _copyLatestTask(_EmailTarget target) async {
@@ -156,6 +180,16 @@ class _EmailWorkbenchPageState extends ConsumerState<EmailWorkbenchPage> {
     }
     await Clipboard.setData(ClipboardData(text: tasks.first.mailBody));
     _showSnack('已复制最近邮件包。');
+  }
+
+  Future<void> _deleteTask(EmailOutboxTask task) async {
+    await ref.read(emailOutboxRepositoryProvider).deleteTask(
+          task.userId,
+          task.id,
+        );
+    ref.invalidate(emailOutboxTasksProvider);
+    ref.invalidate(emailOutboxTasksForTargetProvider(task.targetId));
+    _showSnack('已删除邮件任务。');
   }
 
   Future<String?> _resolveTargetEmail(_EmailTarget target) async {
@@ -286,6 +320,37 @@ class _EmailWorkbenchPageState extends ConsumerState<EmailWorkbenchPage> {
     if (!mounted) return;
     ScaffoldMessenger.of(context)
         .showSnackBar(SnackBar(content: Text(message)));
+  }
+}
+
+class _EmailModeDisabledView extends StatelessWidget {
+  const _EmailModeDisabledView();
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('邮箱')),
+      body: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.alternate_email_outlined, size: 48),
+              const SizedBox(height: 16),
+              Text('邮箱模式未启用', style: Theme.of(context).textTheme.titleLarge),
+              const SizedBox(height: 8),
+              const Text('请先在邮箱模式设置中开启后再使用邮箱工作台。'),
+              const SizedBox(height: 16),
+              FilledButton(
+                onPressed: () => context.go('/chats'),
+                child: const Text('返回聊天'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }
 
@@ -546,7 +611,7 @@ class _RecentOutboxGroup extends ConsumerWidget {
             return const [
               SettingsRow(
                 title: '暂无任务',
-                subtitle: '在对象页输入邮件指令后会生成 Outbox 任务。',
+                subtitle: '在对象页输入内容后会生成 Outbox 占位任务。',
                 leading: Icon(Icons.outbox_outlined),
               ),
             ];
@@ -557,8 +622,12 @@ class _RecentOutboxGroup extends ConsumerWidget {
                 leading: const Icon(Icons.outbox_outlined),
                 title: Text(task.toEmail),
                 subtitle: Text(
-                  '${task.status.label} / ${task.error ?? '无错误'}',
-                  maxLines: 1,
+                  [
+                    task.isPlaceholderPackage ? '占位包/演示包' : '邮件包',
+                    task.status.label,
+                    task.error ?? '',
+                  ].where((line) => line.isNotEmpty).join(' / '),
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
@@ -577,12 +646,14 @@ class _EmailThreadView extends ConsumerWidget {
     required this.controller,
     required this.onSubmit,
     required this.onCopyLatestTask,
+    required this.onDeleteTask,
   });
 
   final _EmailTarget target;
   final TextEditingController controller;
   final VoidCallback onSubmit;
   final ValueChanged<_EmailTarget> onCopyLatestTask;
+  final ValueChanged<EmailOutboxTask> onDeleteTask;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -606,6 +677,15 @@ class _EmailThreadView extends ConsumerWidget {
                 ),
               ),
               const SizedBox(height: 12),
+              const Card(
+                elevation: 0,
+                child: ListTile(
+                  leading: Icon(Icons.info_outline),
+                  title: Text('当前仅生成占位邮件包任务'),
+                  subtitle: Text('真实加密 payload、真实签名和 SMTP 发送仍待接入。'),
+                ),
+              ),
+              const SizedBox(height: 12),
               ...tasks.when(
                 data: (items) {
                   if (items.isEmpty) {
@@ -615,7 +695,7 @@ class _EmailThreadView extends ConsumerWidget {
                         child: ListTile(
                           leading: Icon(Icons.outbox_outlined),
                           title: Text('暂无邮件任务'),
-                          subtitle: Text('在底部输入内容后，会生成待发送邮件包。'),
+                          subtitle: Text('在底部输入内容后，会生成待发送占位邮件包任务。'),
                         ),
                       ),
                     ];
@@ -626,7 +706,11 @@ class _EmailThreadView extends ConsumerWidget {
                         elevation: 0,
                         child: ListTile(
                           leading: const Icon(Icons.outbox_outlined),
-                          title: Text(task.status.label),
+                          title: Text(
+                            task.isPlaceholderPackage
+                                ? '占位包/演示包：${task.status.label}'
+                                : task.status.label,
+                          ),
                           subtitle: Text(
                             [
                               '收件：${task.toEmail}',
@@ -635,6 +719,13 @@ class _EmailThreadView extends ConsumerWidget {
                             ].where((line) => line.isNotEmpty).join('\n'),
                           ),
                           isThreeLine: true,
+                          trailing: task.status == EmailOutboxTaskStatus.ready
+                              ? IconButton(
+                                  tooltip: '删除任务',
+                                  icon: const Icon(Icons.delete_outline),
+                                  onPressed: () => onDeleteTask(task),
+                                )
+                              : null,
                         ),
                       ),
                   ];
@@ -694,7 +785,8 @@ class _EmailCommandInput extends StatelessWidget {
                 minLines: 1,
                 maxLines: 4,
                 decoration: const InputDecoration(
-                  hintText: '输入要封装为邮箱加密包的内容',
+                  hintText: '输入内容后生成占位邮件包任务',
+                  helperText: '当前未接入真实加密 payload',
                   border: OutlineInputBorder(),
                   isDense: true,
                 ),
@@ -702,7 +794,7 @@ class _EmailCommandInput extends StatelessWidget {
             ),
             const SizedBox(width: 8),
             IconButton.filled(
-              tooltip: '生成邮件包',
+              tooltip: '生成占位邮件包任务',
               icon: const Icon(Icons.send_outlined),
               onPressed: onSubmit,
             ),

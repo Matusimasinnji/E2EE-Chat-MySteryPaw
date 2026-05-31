@@ -32,6 +32,7 @@ class EmailOutboxTask {
     required this.createdAt,
     required this.updatedAt,
     this.error,
+    this.isPlaceholderPackage = false,
   });
 
   final String id;
@@ -46,6 +47,7 @@ class EmailOutboxTask {
   final String? error;
   final int createdAt;
   final int updatedAt;
+  final bool isPlaceholderPackage;
 
   factory EmailOutboxTask.fromJson(Map<String, dynamic> json) {
     return EmailOutboxTask(
@@ -67,6 +69,7 @@ class EmailOutboxTask {
       error: json['error']?.toString(),
       createdAt: int.tryParse(json['createdAt']?.toString() ?? '') ?? 0,
       updatedAt: int.tryParse(json['updatedAt']?.toString() ?? '') ?? 0,
+      isPlaceholderPackage: json['isPlaceholderPackage'] == true,
     );
   }
 
@@ -80,10 +83,33 @@ class EmailOutboxTask {
         'packageId': packageId,
         'mailBody': mailBody,
         'status': status.name,
+        'isPlaceholderPackage': isPlaceholderPackage,
         if (error != null && error!.isNotEmpty) 'error': error,
         'createdAt': createdAt,
         'updatedAt': updatedAt,
       };
+
+  EmailOutboxTask copyWith({
+    EmailOutboxTaskStatus? status,
+    String? error,
+    int? updatedAt,
+  }) {
+    return EmailOutboxTask(
+      id: id,
+      userId: userId,
+      targetType: targetType,
+      targetId: targetId,
+      toEmail: toEmail,
+      fromAccountId: fromAccountId,
+      packageId: packageId,
+      mailBody: mailBody,
+      status: status ?? this.status,
+      error: error ?? this.error,
+      createdAt: createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      isPlaceholderPackage: isPlaceholderPackage,
+    );
+  }
 }
 
 extension EmailOutboxTaskStatusX on EmailOutboxTaskStatus {
@@ -152,9 +178,43 @@ class EmailOutboxRepository {
     } else {
       tasks.add(task);
     }
+    await _writeTasks(task.userId, tasks);
+  }
+
+  Future<void> deleteTask(String userId, String taskId) async {
+    final tasks = [...await listTasks(userId)];
+    tasks.removeWhere((task) => task.id == taskId);
+    await _writeTasks(userId, tasks);
+  }
+
+  Future<void> clearTasks(String userId) {
+    return _storage.delete(key: _key(userId));
+  }
+
+  Future<void> updateTaskStatus(
+    String userId,
+    String taskId,
+    EmailOutboxTaskStatus status, {
+    String? error,
+  }) async {
+    final tasks = [...await listTasks(userId)];
+    final index = tasks.indexWhere((task) => task.id == taskId);
+    if (index < 0) return;
+    tasks[index] = tasks[index].copyWith(
+      status: status,
+      error: error,
+      updatedAt: DateTime.now().millisecondsSinceEpoch,
+    );
+    await _writeTasks(userId, tasks);
+  }
+
+  Future<void> _writeTasks(
+    String userId,
+    List<EmailOutboxTask> tasks,
+  ) async {
     tasks.sort((left, right) => right.createdAt.compareTo(left.createdAt));
     await _storage.write(
-      key: _key(task.userId),
+      key: _key(userId),
       value: jsonEncode(tasks.map((task) => task.toJson()).toList()),
     );
   }

@@ -12,6 +12,7 @@ enum EmailAuthType {
 
 enum EmailAccountHealthStatus {
   notTested,
+  localChecked,
   ok,
   sendFailed,
   receiveFailed,
@@ -39,7 +40,8 @@ extension EmailAccountHealthStatusX on EmailAccountHealthStatus {
   String get label {
     return switch (this) {
       EmailAccountHealthStatus.notTested => '未检查',
-      EmailAccountHealthStatus.ok => '配置正常',
+      EmailAccountHealthStatus.localChecked => '本地配置已检查',
+      EmailAccountHealthStatus.ok => '真实连接正常',
       EmailAccountHealthStatus.sendFailed => '发件配置异常',
       EmailAccountHealthStatus.receiveFailed => '收件配置异常',
     };
@@ -68,6 +70,7 @@ class EmailAccount {
     required this.updatedAt,
     this.lastSendSuccessAt,
     this.lastReceiveSuccessAt,
+    this.localCheckAt,
     this.lastError,
   });
 
@@ -91,6 +94,7 @@ class EmailAccount {
   final int updatedAt;
   final int? lastSendSuccessAt;
   final int? lastReceiveSuccessAt;
+  final int? localCheckAt;
   final String? lastError;
 
   EmailAccountHealthStatus get healthStatus {
@@ -100,6 +104,9 @@ class EmailAccount {
     }
     if (error.contains('imap') || error.contains('receive')) {
       return EmailAccountHealthStatus.receiveFailed;
+    }
+    if (localCheckAt != null) {
+      return EmailAccountHealthStatus.localChecked;
     }
     if (lastSendSuccessAt != null || lastReceiveSuccessAt != null) {
       return EmailAccountHealthStatus.ok;
@@ -137,6 +144,7 @@ class EmailAccount {
           int.tryParse(json['lastSendSuccessAt']?.toString() ?? ''),
       lastReceiveSuccessAt:
           int.tryParse(json['lastReceiveSuccessAt']?.toString() ?? ''),
+      localCheckAt: int.tryParse(json['localCheckAt']?.toString() ?? ''),
       lastError: json['lastError']?.toString(),
     );
   }
@@ -163,6 +171,7 @@ class EmailAccount {
         if (lastSendSuccessAt != null) 'lastSendSuccessAt': lastSendSuccessAt,
         if (lastReceiveSuccessAt != null)
           'lastReceiveSuccessAt': lastReceiveSuccessAt,
+        if (localCheckAt != null) 'localCheckAt': localCheckAt,
         if (lastError != null && lastError!.isNotEmpty) 'lastError': lastError,
       };
 
@@ -184,6 +193,7 @@ class EmailAccount {
     int? updatedAt,
     int? lastSendSuccessAt,
     int? lastReceiveSuccessAt,
+    int? localCheckAt,
     String? lastError,
   }) {
     return EmailAccount(
@@ -207,6 +217,7 @@ class EmailAccount {
       updatedAt: updatedAt ?? this.updatedAt,
       lastSendSuccessAt: lastSendSuccessAt ?? this.lastSendSuccessAt,
       lastReceiveSuccessAt: lastReceiveSuccessAt ?? this.lastReceiveSuccessAt,
+      localCheckAt: localCheckAt ?? this.localCheckAt,
       lastError: lastError ?? this.lastError,
     );
   }

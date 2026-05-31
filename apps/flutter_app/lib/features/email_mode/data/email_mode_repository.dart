@@ -141,6 +141,7 @@ class EmailModeRepository {
     EmailAccount account, {
     int? lastSendSuccessAt,
     int? lastReceiveSuccessAt,
+    int? localCheckAt,
     String? lastError,
   }) {
     return saveAccount(
@@ -148,6 +149,7 @@ class EmailModeRepository {
         updatedAt: DateTime.now().millisecondsSinceEpoch,
         lastSendSuccessAt: lastSendSuccessAt,
         lastReceiveSuccessAt: lastReceiveSuccessAt,
+        localCheckAt: localCheckAt,
         lastError: lastError,
       ),
     );

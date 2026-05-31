@@ -10,7 +10,6 @@ import '../features/contacts/presentation/contacts_page.dart';
 import '../features/conversations/presentation/conversation_detail_page.dart';
 import '../features/conversations/presentation/conversation_list_page.dart';
 import '../features/email_mode/presentation/email_account_edit_page.dart';
-import '../features/email_mode/presentation/email_mode_chat_cards_page.dart';
 import '../features/email_mode/presentation/email_mode_page.dart';
 import '../features/email_mode/presentation/email_workbench_page.dart';
 import '../features/email_mode/presentation/mail_package_import_page.dart';
@@ -156,10 +155,6 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => EmailAccountEditPage(
           accountId: state.pathParameters['accountId'],
         ),
-      ),
-      GoRoute(
-        path: '/email-mode/chat-cards',
-        builder: (context, state) => const EmailModeChatCardsPage(),
       ),
       GoRoute(
         path: '/email-mode/import',

@@ -109,13 +109,8 @@ class _EmailModePageState extends ConsumerState<EmailModePage> {
     );
     await repository.updateAccountHealth(
       account,
-      lastSendSuccessAt: result.isUsable && result.canSend
-          ? DateTime.now().millisecondsSinceEpoch
-          : null,
-      lastReceiveSuccessAt: result.isUsable && result.canReceive
-          ? DateTime.now().millisecondsSinceEpoch
-          : null,
-      lastError: result.isUsable ? '' : result.message,
+      localCheckAt: DateTime.now().millisecondsSinceEpoch,
+      lastError: result.message,
     );
     ref.invalidate(emailAccountsProvider);
     _showSnack(result.message);
