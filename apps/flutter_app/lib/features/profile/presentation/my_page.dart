@@ -1,4 +1,4 @@
-﻿import 'dart:async';
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -1357,24 +1357,83 @@ class _HtmlAssetPlaceholderPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return _SectionScaffold(
-      title: title,
-      child: SettingsGroup(
-        title: '',
-        children: [
-          SettingsRow(
-            title: 'HTML 文件位置',
-            subtitle: assetPath,
-            leading: const Icon(Icons.html_outlined),
-          ),
-          const SettingsRow(
-            title: '状态',
-            subtitle: '已作为 Flutter asset 接入，后续可替换文件内容或接入 HTML 渲染页。',
-            leading: Icon(Icons.inventory_2_outlined),
-          ),
-        ],
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Scaffold(
+      backgroundColor: isDark ? Colors.black : const Color(0xFFF2F2F7),
+      appBar: AppBar(title: Text(title)),
+      body: FutureBuilder<String>(
+        future: rootBundle.loadString(assetPath),
+        builder: (context, snapshot) {
+          if (snapshot.connectionState != ConnectionState.done) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          if (snapshot.hasError) {
+            return Center(child: Text('无法读取 HTML 文件：$assetPath'));
+          }
+          final content = _htmlToReadableText(snapshot.data ?? '');
+          return SingleChildScrollView(
+            padding: const EdgeInsets.all(16),
+            child: SelectableText(
+              content.isEmpty ? 'HTML 文件为空' : content,
+              style: TextStyle(
+                color: isDark ? Colors.white : Colors.black,
+                height: 1.65,
+                fontSize: 15,
+              ),
+            ),
+          );
+        },
       ),
     );
+  }
+
+  String _htmlToReadableText(String html) {
+    var text = html;
+    final body = RegExp(
+      r'<body[^>]*>([\s\S]*?)<\/body>',
+      caseSensitive: false,
+    ).firstMatch(text);
+    if (body != null) text = body.group(1) ?? text;
+    text = text
+        .replaceAll(RegExp(r'<!--[\s\S]*?-->'), '')
+        .replaceAll(
+            RegExp(r'<script[^>]*>[\s\S]*?<\/script>', caseSensitive: false),
+            '')
+        .replaceAll(
+            RegExp(r'<style[^>]*>[\s\S]*?<\/style>', caseSensitive: false), '')
+        .replaceAll(
+            RegExp(r'<svg[^>]*>[\s\S]*?<\/svg>', caseSensitive: false), '')
+        .replaceAll(RegExp(r'<br\s*\/?>', caseSensitive: false), '\n')
+        .replaceAll(
+            RegExp(
+                r'<\/(p|div|section|article|header|footer|nav|h[1-6]|li|ul|ol)>',
+                caseSensitive: false),
+            '\n')
+        .replaceAll(RegExp(r'<[^>]+>'), ' ');
+    text = _decodeHtmlEntities(text);
+    return text
+        .split('\n')
+        .map((line) => line.replaceAll(RegExp(r'\s+'), ' ').trim())
+        .where((line) => line.isNotEmpty)
+        .join('\n\n');
+  }
+
+  String _decodeHtmlEntities(String value) {
+    return value
+        .replaceAll('&nbsp;', ' ')
+        .replaceAll('&amp;', '&')
+        .replaceAll('&lt;', '<')
+        .replaceAll('&gt;', '>')
+        .replaceAll('&quot;', '"')
+        .replaceAll('&#39;', "'")
+        .replaceAllMapped(
+          RegExp(r'&#(\d+);'),
+          (match) => String.fromCharCode(int.parse(match.group(1)!)),
+        )
+        .replaceAllMapped(
+          RegExp(r'&#x([0-9a-fA-F]+);'),
+          (match) => String.fromCharCode(int.parse(match.group(1)!, radix: 16)),
+        );
   }
 }
 
