@@ -1,10 +1,20 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/auth/session_controller.dart';
 import '../data/mailbox_settings.dart';
+import '../data/mailbox_transport.dart';
+
+final mailboxInboxProvider =
+    FutureProvider.family<List<MailboxMessage>, String>((ref, userId) async {
+  final account =
+      await ref.watch(mailboxSettingsProvider).defaultAccount(userId);
+  if (account == null) return const [];
+  return const MailboxTransport().fetchRecent(account);
+});
 
 class MailboxPage extends ConsumerStatefulWidget {
   const MailboxPage({super.key});
@@ -15,22 +25,21 @@ class MailboxPage extends ConsumerStatefulWidget {
 
 class _MailboxPageState extends ConsumerState<MailboxPage> {
   bool _sheetScheduled = false;
+  MailboxMessage? _selectedMessage;
 
   @override
   Widget build(BuildContext context) {
     final userId = ref.watch(sessionControllerProvider).user?.id;
-    final configured = userId == null
-        ? const AsyncValue<bool>.data(false)
-        : ref.watch(mailboxConfiguredProvider(userId));
-    final accountLabel = userId == null
-        ? const AsyncValue<String?>.data(null)
-        : ref.watch(mailboxAccountLabelProvider(userId));
+    final accounts = userId == null
+        ? const AsyncValue<List<MailboxAccount>>.data([])
+        : ref.watch(mailboxAccountsProvider(userId));
+    final hasAccount = accounts.valueOrNull?.isNotEmpty == true;
 
-    configured.whenData((ready) {
-      if (!ready && !_sheetScheduled && userId != null) {
+    accounts.whenData((items) {
+      if (items.isEmpty && !_sheetScheduled && userId != null) {
         _sheetScheduled = true;
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) _showConfigureSheet(userId);
+          if (mounted) _addAccount(userId, firstRun: true);
         });
       }
     });
@@ -42,85 +51,609 @@ class _MailboxPageState extends ConsumerState<MailboxPage> {
         backgroundColor: Colors.black,
         foregroundColor: Colors.white,
         surfaceTintColor: Colors.transparent,
-        title: const Text(
-          '邮箱',
-          style: TextStyle(fontSize: 28, fontWeight: FontWeight.w700),
+        title: Text(
+          _selectedMessage == null ? '邮箱' : _selectedMessage!.subject,
+          style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w700),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
         ),
+        leading: _selectedMessage == null
+            ? null
+            : IconButton(
+                tooltip: '返回邮箱列表',
+                onPressed: () => setState(() => _selectedMessage = null),
+                icon: const Icon(Icons.arrow_back),
+              ),
         actions: [
           IconButton(
-            tooltip: '配置邮箱',
-            onPressed:
-                userId == null ? null : () => _showConfigureSheet(userId),
-            icon: const Icon(Icons.tune),
+            tooltip: '向指定邮箱发送',
+            onPressed: userId == null || !hasAccount
+                ? null
+                : () => _sendToAddress(userId),
+            icon: const Icon(Icons.outgoing_mail),
+          ),
+          IconButton(
+            tooltip: '设置',
+            onPressed: userId == null ? null : () => _openSettings(userId),
+            icon: const Icon(Icons.settings_outlined),
           ),
         ],
       ),
-      body: configured.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (error, _) => Center(
-          child: Text(
-            '邮箱配置读取失败：$error',
-            style: const TextStyle(color: Colors.white70),
-          ),
-        ),
-        data: (ready) {
-          if (!ready) return const _MailboxEmptyView();
-          return _MailboxConversationList(
-            accountLabel: accountLabel.valueOrNull ?? '已配置邮箱',
-          );
-        },
-      ),
+      body: userId == null
+          ? const _MailboxEmptyView(text: '请先登录')
+          : accounts.when(
+              loading: () => const Center(child: CircularProgressIndicator()),
+              error: (error, _) => _MailboxEmptyView(text: '邮箱配置读取失败：$error'),
+              data: (items) {
+                if (items.isEmpty) {
+                  return const _MailboxEmptyView(text: '完成邮箱配置后，这里会显示邮箱会话。');
+                }
+                if (_selectedMessage != null) {
+                  return _MailboxThreadView(
+                    account: items.first,
+                    message: _selectedMessage!,
+                    onSent: () => ref.invalidate(mailboxInboxProvider(userId)),
+                  );
+                }
+                return _MailboxListView(
+                  userId: userId,
+                  accounts: items,
+                  onSelect: (message) => setState(() {
+                    _selectedMessage = message;
+                  }),
+                  onRefresh: () =>
+                      ref.refresh(mailboxInboxProvider(userId).future),
+                );
+              },
+            ),
     );
   }
 
-  Future<void> _showConfigureSheet(String userId) async {
-    final result = await showModalBottomSheet<_MailboxDraft>(
-      context: context,
+  Future<void> _addAccount(
+    String userId, {
+    bool firstRun = false,
+    BuildContext? sheetContext,
+  }) async {
+    final hostContext = sheetContext ?? context;
+    final result = await showModalBottomSheet<MailboxAccount>(
+      context: hostContext,
       isScrollControlled: true,
       showDragHandle: true,
       backgroundColor: const Color(0xFF1C1C1E),
       builder: (context) => const _MailboxConfigureSheet(),
     );
-    if (result == null || !mounted) {
+    if (result == null || !mounted || !hostContext.mounted) {
       _sheetScheduled = false;
       return;
     }
 
+    final ok = await showModalBottomSheet<bool>(
+          context: hostContext,
+          isScrollControlled: true,
+          enableDrag: false,
+          isDismissible: false,
+          showDragHandle: false,
+          backgroundColor: const Color(0xFF1C1C1E),
+          builder: (context) => _MailboxConnectivitySheet(account: result),
+        ) ??
+        false;
+    if (ok) {
+      await ref.read(mailboxSettingsProvider).upsertAccount(userId, result);
+      ref.invalidate(mailboxAccountsProvider(userId));
+      ref.invalidate(mailboxConfiguredProvider(userId));
+      ref.invalidate(mailboxAccountLabelProvider(userId));
+    } else if (firstRun && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('邮箱连通性测试未通过，未保存账号')),
+      );
+    }
+    _sheetScheduled = false;
+  }
+
+  Future<void> _openSettings(String userId) {
+    return Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => MailboxSettingsPage(
+          userId: userId,
+          onAddAccount: (context) => _addAccount(
+            userId,
+            sheetContext: context,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _sendToAddress(String userId) async {
+    final account =
+        await ref.read(mailboxSettingsProvider).defaultAccount(userId);
+    if (account == null || !mounted) return;
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      enableDrag: false,
-      isDismissible: false,
-      showDragHandle: false,
+      showDragHandle: true,
       backgroundColor: const Color(0xFF1C1C1E),
-      builder: (context) => _MailboxConnectivitySheet(
-        draft: result,
-        onDone: () async {
-          await ref.read(mailboxSettingsProvider).markConfigured(
-                userId: userId,
-                accountLabel: result.emailAddress,
-              );
-          ref.invalidate(mailboxConfiguredProvider(userId));
-          ref.invalidate(mailboxAccountLabelProvider(userId));
-        },
+      builder: (context) => _SendToAddressSheet(
+        account: account,
+        onSent: () => ref.invalidate(mailboxInboxProvider(userId)),
       ),
     );
-    _sheetScheduled = false;
   }
 }
 
-class _MailboxDraft {
-  const _MailboxDraft({
-    required this.provider,
-    required this.emailAddress,
-    required this.smtpHost,
-    required this.imapHost,
+class MailboxSettingsPage extends ConsumerWidget {
+  const MailboxSettingsPage({
+    required this.userId,
+    required this.onAddAccount,
+    super.key,
   });
 
-  final String provider;
-  final String emailAddress;
-  final String smtpHost;
-  final String imapHost;
+  final String userId;
+  final Future<void> Function(BuildContext context) onAddAccount;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final accounts = ref.watch(mailboxAccountsProvider(userId));
+    return Scaffold(
+      backgroundColor: Colors.black,
+      appBar: AppBar(
+        backgroundColor: Colors.black,
+        foregroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        title: const Text('设置'),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+        children: [
+          _DarkGroup(
+            title: '邮箱账号',
+            children: [
+              ListTile(
+                leading: const Icon(Icons.add, color: Colors.white),
+                title: const Text('添加邮箱账号'),
+                subtitle: const Text('添加后会立即测试 SMTP 和 IMAP 登录'),
+                onTap: () => onAddAccount(context),
+              ),
+              ListTile(
+                leading:
+                    const Icon(Icons.inventory_2_outlined, color: Colors.white),
+                title: const Text('现有邮箱账号'),
+                subtitle: Text(
+                  accounts.valueOrNull?.isEmpty == false
+                      ? '${accounts.valueOrNull!.length} 个账号'
+                      : '暂无账号',
+                ),
+                onTap: () => Navigator.of(context).push<void>(
+                  MaterialPageRoute(
+                    builder: (_) => _MailboxAccountListPage(userId: userId),
+                  ),
+                ),
+              ),
+              ListTile(
+                leading: const Icon(Icons.network_check, color: Colors.white),
+                title: const Text('测试连接状态'),
+                subtitle: const Text('测试当前默认账号的 SMTP / IMAP 登录'),
+                onTap: accounts.valueOrNull?.isNotEmpty == true
+                    ? () => _testDefault(context, accounts.valueOrNull!.first)
+                    : null,
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _testDefault(BuildContext context, MailboxAccount account) {
+    return showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: false,
+      backgroundColor: const Color(0xFF1C1C1E),
+      builder: (context) => _MailboxConnectivitySheet(account: account),
+    );
+  }
+}
+
+class _MailboxAccountListPage extends ConsumerWidget {
+  const _MailboxAccountListPage({required this.userId});
+
+  final String userId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final accounts = ref.watch(mailboxAccountsProvider(userId));
+    return Scaffold(
+      backgroundColor: Colors.black,
+      appBar: AppBar(
+        backgroundColor: Colors.black,
+        foregroundColor: Colors.white,
+        title: const Text('现有邮箱账号'),
+      ),
+      body: accounts.when(
+        loading: () => const Center(child: CircularProgressIndicator()),
+        error: (error, _) => _MailboxEmptyView(text: error.toString()),
+        data: (items) {
+          if (items.isEmpty) return const _MailboxEmptyView(text: '暂无邮箱账号');
+          return ListView.separated(
+            padding: const EdgeInsets.all(16),
+            itemCount: items.length,
+            separatorBuilder: (_, __) => const SizedBox(height: 10),
+            itemBuilder: (context, index) {
+              final account = items[index];
+              return _DarkCard(
+                child: ListTile(
+                  leading:
+                      const Icon(Icons.alternate_email, color: Colors.white),
+                  title: Text(account.emailAddress),
+                  subtitle: Text(
+                    '${account.provider}\nSMTP ${account.smtpHost}:${account.smtpPort} · IMAP ${account.imapHost}:${account.imapPort}',
+                  ),
+                  isThreeLine: true,
+                ),
+              );
+            },
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _MailboxListView extends ConsumerWidget {
+  const _MailboxListView({
+    required this.userId,
+    required this.accounts,
+    required this.onSelect,
+    required this.onRefresh,
+  });
+
+  final String userId;
+  final List<MailboxAccount> accounts;
+  final ValueChanged<MailboxMessage> onSelect;
+  final Future<void> Function() onRefresh;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final inbox = ref.watch(mailboxInboxProvider(userId));
+    return RefreshIndicator(
+      onRefresh: onRefresh,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+        children: [
+          Text(
+            accounts.first.emailAddress,
+            style: const TextStyle(color: Colors.white54),
+          ),
+          const SizedBox(height: 12),
+          _DarkCard(
+            child: ListTile(
+              leading: const CircleAvatar(
+                backgroundColor: Color(0xFF2C2C2E),
+                child: Icon(Icons.chat_bubble_outline, color: Colors.white),
+              ),
+              title: const Text('聊天卡片'),
+              subtitle: const Text('点开邮件后可用聊天详情页样式回复'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: inbox.valueOrNull?.isNotEmpty == true
+                  ? () => onSelect(inbox.valueOrNull!.first)
+                  : null,
+            ),
+          ),
+          const SizedBox(height: 12),
+          inbox.when(
+            loading: () => const Padding(
+              padding: EdgeInsets.all(32),
+              child: Center(child: CircularProgressIndicator()),
+            ),
+            error: (error, _) => _DarkCard(
+              child: ListTile(
+                leading: const Icon(Icons.error_outline, color: Colors.white),
+                title: const Text('接收邮件失败'),
+                subtitle: Text(error.toString()),
+              ),
+            ),
+            data: (messages) {
+              if (messages.isEmpty) {
+                return const _DarkCard(
+                  child: ListTile(
+                    leading: Icon(Icons.inbox_outlined, color: Colors.white),
+                    title: Text('收件箱为空'),
+                    subtitle: Text('下拉刷新可重新通过 IMAP 接收邮件'),
+                  ),
+                );
+              }
+              return Column(
+                children: [
+                  for (final message in messages)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: _MailListTile(
+                        message: message,
+                        onTap: () => onSelect(message),
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MailboxThreadView extends StatefulWidget {
+  const _MailboxThreadView({
+    required this.account,
+    required this.message,
+    required this.onSent,
+  });
+
+  final MailboxAccount account;
+  final MailboxMessage message;
+  final VoidCallback onSent;
+
+  @override
+  State<_MailboxThreadView> createState() => _MailboxThreadViewState();
+}
+
+class _MailboxThreadViewState extends State<_MailboxThreadView> {
+  final _controller = TextEditingController();
+  final _scrollController = ScrollController();
+  final List<MailboxMessage> _localMessages = [];
+  bool _sending = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _localMessages.add(widget.message);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _send() async {
+    final text = _controller.text.trim();
+    if (text.isEmpty) return;
+    final recipient = _replyRecipient(widget.message, widget.account);
+    setState(() => _sending = true);
+    try {
+      await const MailboxTransport().send(
+        account: widget.account,
+        to: recipient,
+        subject: widget.message.subject.startsWith('Re:')
+            ? widget.message.subject
+            : 'Re: ${widget.message.subject}',
+        body: text,
+      );
+      _controller.clear();
+      setState(() {
+        _localMessages.add(
+          MailboxMessage(
+            id: 'local_${DateTime.now().microsecondsSinceEpoch}',
+            from: widget.account.emailAddress,
+            to: recipient,
+            subject: widget.message.subject,
+            body: text,
+            date: DateTime.now(),
+            isMine: true,
+          ),
+        );
+      });
+      widget.onSent();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (_scrollController.hasClients) {
+          _scrollController.animateTo(
+            _scrollController.position.maxScrollExtent,
+            duration: const Duration(milliseconds: 180),
+            curve: Curves.easeOut,
+          );
+        }
+      });
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('发送失败：$error')),
+      );
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+    return Column(
+      children: [
+        Expanded(
+          child: ListView.builder(
+            controller: _scrollController,
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
+            itemCount: _localMessages.length,
+            itemBuilder: (context, index) {
+              final message = _localMessages[index];
+              return _MailBubble(message: message);
+            },
+          ),
+        ),
+        SafeArea(
+          top: false,
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(8, 8, 8, max(8, bottomInset)),
+            child: Row(
+              children: [
+                IconButton(
+                  tooltip: '附件',
+                  onPressed: null,
+                  icon: const Icon(Icons.add_circle_outline),
+                ),
+                Expanded(
+                  child: TextField(
+                    controller: _controller,
+                    minLines: 1,
+                    maxLines: 4,
+                    textInputAction: TextInputAction.newline,
+                    decoration: const InputDecoration(
+                      hintText: '输入邮件内容',
+                      filled: true,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.all(Radius.circular(22)),
+                        borderSide: BorderSide.none,
+                      ),
+                      contentPadding:
+                          EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                    ),
+                  ),
+                ),
+                IconButton.filled(
+                  tooltip: '发送',
+                  onPressed: _sending ? null : _send,
+                  icon: _sending
+                      ? const SizedBox.square(
+                          dimension: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.send),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  String _replyRecipient(MailboxMessage message, MailboxAccount account) {
+    final from = _extractEmail(message.from);
+    if (from.toLowerCase() == account.emailAddress.toLowerCase()) {
+      return _extractEmail(message.to);
+    }
+    return from;
+  }
+}
+
+class _SendToAddressSheet extends StatefulWidget {
+  const _SendToAddressSheet({
+    required this.account,
+    required this.onSent,
+  });
+
+  final MailboxAccount account;
+  final VoidCallback onSent;
+
+  @override
+  State<_SendToAddressSheet> createState() => _SendToAddressSheetState();
+}
+
+class _SendToAddressSheetState extends State<_SendToAddressSheet> {
+  final _toController = TextEditingController();
+  final _subjectController = TextEditingController();
+  final _bodyController = TextEditingController();
+  bool _sending = false;
+
+  @override
+  void dispose() {
+    _toController.dispose();
+    _subjectController.dispose();
+    _bodyController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _send() async {
+    final to = _toController.text.trim();
+    final subject = _subjectController.text.trim();
+    final body = _bodyController.text.trim();
+    if (!to.contains('@') || subject.isEmpty || body.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('请填写收件邮箱、主题和正文')),
+      );
+      return;
+    }
+    setState(() => _sending = true);
+    try {
+      await const MailboxTransport().send(
+        account: widget.account,
+        to: to,
+        subject: subject,
+        body: body,
+      );
+      widget.onSent();
+      if (!mounted) return;
+      Navigator.of(context).pop();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('邮件已发送')),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('发送失败：$error')),
+      );
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      top: false,
+      child: SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(
+          16,
+          8,
+          16,
+          MediaQuery.viewInsetsOf(context).bottom + 16,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              '向指定邮箱发送',
+              style: Theme.of(context)
+                  .textTheme
+                  .titleLarge
+                  ?.copyWith(color: Colors.white),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _toController,
+              keyboardType: TextInputType.emailAddress,
+              decoration: const InputDecoration(labelText: '收件邮箱'),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _subjectController,
+              decoration: const InputDecoration(labelText: '主题'),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _bodyController,
+              minLines: 5,
+              maxLines: 8,
+              decoration: const InputDecoration(labelText: '正文'),
+            ),
+            const SizedBox(height: 16),
+            FilledButton.icon(
+              onPressed: _sending ? null : _send,
+              icon: _sending
+                  ? const SizedBox.square(
+                      dimension: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.send),
+              label: const Text('发送'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 class _MailboxConfigureSheet extends StatefulWidget {
@@ -131,42 +664,47 @@ class _MailboxConfigureSheet extends StatefulWidget {
 }
 
 class _MailboxConfigureSheetState extends State<_MailboxConfigureSheet> {
-  static const _providers = <String, ({String smtp, String imap})>{
-    'QQ邮箱': (smtp: 'smtp.qq.com', imap: 'imap.qq.com'),
-    '163邮箱': (smtp: 'smtp.163.com', imap: 'imap.163.com'),
-    'Gmail': (smtp: 'smtp.gmail.com', imap: 'imap.gmail.com'),
-    'Outlook': (smtp: 'smtp.office365.com', imap: 'outlook.office365.com'),
-    '自定义': (smtp: '', imap: ''),
-  };
-
-  String _provider = 'QQ邮箱';
+  MailboxProviderPreset? _preset = mailboxProviderPresets.first;
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
-  final _smtpController = TextEditingController(text: 'smtp.qq.com');
-  final _imapController = TextEditingController(text: 'imap.qq.com');
+  late final _smtpController = TextEditingController(text: _preset!.smtpHost);
+  late final _smtpPortController =
+      TextEditingController(text: _preset!.smtpPort.toString());
+  late final _imapController = TextEditingController(text: _preset!.imapHost);
+  late final _imapPortController =
+      TextEditingController(text: _preset!.imapPort.toString());
+  MailSocketMode _smtpMode = MailSocketMode.ssl;
+  MailSocketMode _imapMode = MailSocketMode.ssl;
 
   @override
   void dispose() {
     _emailController.dispose();
     _passwordController.dispose();
     _smtpController.dispose();
+    _smtpPortController.dispose();
     _imapController.dispose();
+    _imapPortController.dispose();
     super.dispose();
   }
 
-  void _selectProvider(String provider) {
-    final preset = _providers[provider]!;
+  void _selectPreset(MailboxProviderPreset? preset) {
     setState(() {
-      _provider = provider;
-      if (provider != '自定义') {
-        _smtpController.text = preset.smtp;
-        _imapController.text = preset.imap;
+      _preset = preset;
+      if (preset != null) {
+        _smtpController.text = preset.smtpHost;
+        _smtpPortController.text = preset.smtpPort.toString();
+        _smtpMode = preset.smtpSocketMode;
+        _imapController.text = preset.imapHost;
+        _imapPortController.text = preset.imapPort.toString();
+        _imapMode = preset.imapSocketMode;
       }
     });
   }
 
   void _submit() {
     final email = _emailController.text.trim();
+    final smtpHost = _smtpController.text.trim();
+    final imapHost = _imapController.text.trim();
     if (!email.contains('@') || !email.contains('.')) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('请输入有效邮箱地址')),
@@ -179,23 +717,42 @@ class _MailboxConfigureSheetState extends State<_MailboxConfigureSheet> {
       );
       return;
     }
+    if (smtpHost.isEmpty || imapHost.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('请填写 SMTP 和 IMAP 服务器')),
+      );
+      return;
+    }
+    final now = DateTime.now().millisecondsSinceEpoch;
     Navigator.of(context).pop(
-      _MailboxDraft(
-        provider: _provider,
+      MailboxAccount(
+        id: 'mailbox_$now',
+        provider: _preset?.name ?? '自定义',
         emailAddress: email,
-        smtpHost: _smtpController.text.trim(),
-        imapHost: _imapController.text.trim(),
+        password: _passwordController.text,
+        smtpHost: smtpHost,
+        smtpPort: int.tryParse(_smtpPortController.text.trim()) ?? 465,
+        smtpSocketMode: _smtpMode,
+        imapHost: imapHost,
+        imapPort: int.tryParse(_imapPortController.text.trim()) ?? 993,
+        imapSocketMode: _imapMode,
+        createdAt: now,
+        updatedAt: now,
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
     return SafeArea(
       top: false,
       child: SingleChildScrollView(
-        padding: EdgeInsets.fromLTRB(16, 8, 16, bottomInset + 16),
+        padding: EdgeInsets.fromLTRB(
+          16,
+          8,
+          16,
+          MediaQuery.viewInsetsOf(context).bottom + 16,
+        ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -212,47 +769,82 @@ class _MailboxConfigureSheetState extends State<_MailboxConfigureSheet> {
               spacing: 8,
               runSpacing: 8,
               children: [
-                for (final provider in _providers.keys)
+                for (final preset in mailboxProviderPresets)
                   ChoiceChip(
-                    label: Text(provider),
-                    selected: _provider == provider,
-                    onSelected: (_) => _selectProvider(provider),
+                    label: Text(preset.name),
+                    selected: _preset?.name == preset.name,
+                    onSelected: (_) => _selectPreset(preset),
                   ),
+                ChoiceChip(
+                  label: const Text('自定义'),
+                  selected: _preset == null,
+                  onSelected: (_) => _selectPreset(null),
+                ),
               ],
             ),
             const SizedBox(height: 16),
             TextField(
               controller: _emailController,
               keyboardType: TextInputType.emailAddress,
-              decoration: const InputDecoration(
-                labelText: '邮箱地址',
-                prefixIcon: Icon(Icons.alternate_email),
-              ),
+              decoration: const InputDecoration(labelText: '邮箱地址'),
             ),
             const SizedBox(height: 12),
             TextField(
               controller: _passwordController,
               obscureText: true,
-              decoration: const InputDecoration(
-                labelText: '密码或授权码',
-                prefixIcon: Icon(Icons.password),
-              ),
+              decoration: const InputDecoration(labelText: '密码或授权码'),
             ),
             const SizedBox(height: 12),
-            TextField(
-              controller: _smtpController,
-              decoration: const InputDecoration(
-                labelText: 'SMTP 服务器',
-                prefixIcon: Icon(Icons.outbox_outlined),
-              ),
+            Row(
+              children: [
+                Expanded(
+                  flex: 2,
+                  child: TextField(
+                    controller: _smtpController,
+                    decoration: const InputDecoration(labelText: 'SMTP 服务器'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: TextField(
+                    controller: _smtpPortController,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(labelText: '端口'),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            _SocketModeSelector(
+              label: 'SMTP 加密',
+              value: _smtpMode,
+              onChanged: (value) => setState(() => _smtpMode = value),
             ),
             const SizedBox(height: 12),
-            TextField(
-              controller: _imapController,
-              decoration: const InputDecoration(
-                labelText: 'IMAP 服务器',
-                prefixIcon: Icon(Icons.move_to_inbox_outlined),
-              ),
+            Row(
+              children: [
+                Expanded(
+                  flex: 2,
+                  child: TextField(
+                    controller: _imapController,
+                    decoration: const InputDecoration(labelText: 'IMAP 服务器'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: TextField(
+                    controller: _imapPortController,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(labelText: '端口'),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            _SocketModeSelector(
+              label: 'IMAP 加密',
+              value: _imapMode,
+              onChanged: (value) => setState(() => _imapMode = value),
             ),
             const SizedBox(height: 16),
             FilledButton.icon(
@@ -267,25 +859,53 @@ class _MailboxConfigureSheetState extends State<_MailboxConfigureSheet> {
   }
 }
 
-class _MailboxConnectivitySheet extends StatefulWidget {
-  const _MailboxConnectivitySheet({
-    required this.draft,
-    required this.onDone,
+class _SocketModeSelector extends StatelessWidget {
+  const _SocketModeSelector({
+    required this.label,
+    required this.value,
+    required this.onChanged,
   });
 
-  final _MailboxDraft draft;
-  final Future<void> Function() onDone;
+  final String label;
+  final MailSocketMode value;
+  final ValueChanged<MailSocketMode> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        SizedBox(
+          width: 88,
+          child: Text(label, style: const TextStyle(color: Colors.white70)),
+        ),
+        Expanded(
+          child: SegmentedButton<MailSocketMode>(
+            segments: [
+              for (final mode in MailSocketMode.values)
+                ButtonSegment(value: mode, label: Text(mode.label)),
+            ],
+            selected: {value},
+            onSelectionChanged: (next) => onChanged(next.first),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _MailboxConnectivitySheet extends StatefulWidget {
+  const _MailboxConnectivitySheet({required this.account});
+
+  final MailboxAccount account;
 
   @override
   State<_MailboxConnectivitySheet> createState() =>
       _MailboxConnectivitySheetState();
 }
 
-class _MailboxConnectivitySheetState extends State<_MailboxConnectivitySheet>
-    with SingleTickerProviderStateMixin {
-  bool _smtpDone = false;
-  bool _imapDone = false;
-  bool _saved = false;
+class _MailboxConnectivitySheetState extends State<_MailboxConnectivitySheet> {
+  MailboxConnectionResult? _result;
+  String? _checkingLabel = '正在检查SMTP登录';
 
   @override
   void initState() {
@@ -294,22 +914,32 @@ class _MailboxConnectivitySheetState extends State<_MailboxConnectivitySheet>
   }
 
   Future<void> _runChecks() async {
-    await Future<void>.delayed(const Duration(milliseconds: 850));
-    if (!mounted) return;
-    setState(() => _smtpDone = true);
-    await Future<void>.delayed(const Duration(milliseconds: 850));
-    if (!mounted) return;
-    setState(() => _imapDone = true);
-    await Future<void>.delayed(const Duration(milliseconds: 350));
-    if (!_saved) {
-      _saved = true;
-      await widget.onDone();
+    try {
+      final smtpFuture =
+          const MailboxTransport().testConnection(widget.account);
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      if (mounted) setState(() => _checkingLabel = '正在测试IMAP登录');
+      final result = await smtpFuture;
+      if (mounted) setState(() => _result = result);
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _result = MailboxConnectionResult(
+            smtpOk: false,
+            imapOk: false,
+            smtpMessage: error.toString(),
+            imapMessage: error.toString(),
+          );
+        });
+      }
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final done = _smtpDone && _imapDone;
+    final result = _result;
+    final ok = result?.ok == true;
+    final done = result != null;
     return SafeArea(
       top: false,
       child: Padding(
@@ -322,39 +952,49 @@ class _MailboxConnectivitySheetState extends State<_MailboxConnectivitySheet>
               transitionBuilder: (child, animation) {
                 return ScaleTransition(scale: animation, child: child);
               },
-              child: done
-                  ? const Icon(
-                      Icons.check_circle,
-                      key: ValueKey('done'),
-                      size: 64,
-                      color: Color(0xFF34C759),
-                    )
-                  : const SizedBox.square(
+              child: !done
+                  ? const SizedBox.square(
                       key: ValueKey('loading'),
                       dimension: 56,
                       child: CircularProgressIndicator(strokeWidth: 3),
+                    )
+                  : Icon(
+                      ok ? Icons.check_circle : Icons.error_outline,
+                      key: ValueKey(ok ? 'done' : 'failed'),
+                      size: 64,
+                      color: ok
+                          ? const Color(0xFF34C759)
+                          : Theme.of(context).colorScheme.error,
                     ),
             ),
             const SizedBox(height: 18),
             Text(
-              done ? '邮箱连通性测试通过' : '正在检查SMTP登录',
+              !done
+                  ? _checkingLabel!
+                  : ok
+                      ? '邮箱连通性测试通过'
+                      : '邮箱连通性测试失败',
               style: Theme.of(context)
                   .textTheme
                   .titleMedium
                   ?.copyWith(color: Colors.white),
             ),
             const SizedBox(height: 8),
-            Text(
-              done ? widget.draft.emailAddress : '正在测试IMAP登录',
-              style: Theme.of(context)
-                  .textTheme
-                  .bodyMedium
-                  ?.copyWith(color: Colors.white70),
-            ),
+            if (!done)
+              const Text('正在测试IMAP登录', style: TextStyle(color: Colors.white70))
+            else
+              Text(
+                [
+                  'SMTP：${result.smtpOk ? '通过' : result.smtpMessage ?? '失败'}',
+                  'IMAP：${result.imapOk ? '通过' : result.imapMessage ?? '失败'}',
+                ].join('\n'),
+                style: const TextStyle(color: Colors.white70),
+                textAlign: TextAlign.center,
+              ),
             const SizedBox(height: 22),
             FilledButton(
-              onPressed: done ? () => Navigator.of(context).pop() : null,
-              child: const Text('完成'),
+              onPressed: done ? () => Navigator.of(context).pop(ok) : null,
+              child: Text(ok ? '完成' : '关闭'),
             ),
           ],
         ),
@@ -363,106 +1003,163 @@ class _MailboxConnectivitySheetState extends State<_MailboxConnectivitySheet>
   }
 }
 
-class _MailboxEmptyView extends StatelessWidget {
-  const _MailboxEmptyView();
+class _MailListTile extends StatelessWidget {
+  const _MailListTile({required this.message, required this.onTap});
+
+  final MailboxMessage message;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return const Center(
-      child: Padding(
-        padding: EdgeInsets.all(24),
-        child: Text(
-          '完成邮箱配置后，这里会显示邮箱会话。',
-          textAlign: TextAlign.center,
-          style: TextStyle(color: Colors.white70),
+    return _DarkCard(
+      child: ListTile(
+        leading: CircleAvatar(
+          backgroundColor: const Color(0xFF2C2C2E),
+          child: Text(
+            _senderInitial(message.from),
+            style: const TextStyle(color: Colors.white),
+          ),
+        ),
+        title: Text(message.subject),
+        subtitle: Text(
+          '${message.from}\n${message.body}',
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+        ),
+        isThreeLine: true,
+        trailing: const Icon(Icons.chevron_right),
+        onTap: onTap,
+      ),
+    );
+  }
+}
+
+class _MailBubble extends StatelessWidget {
+  const _MailBubble({required this.message});
+
+  final MailboxMessage message;
+
+  @override
+  Widget build(BuildContext context) {
+    final isMine = message.isMine;
+    final color = isMine
+        ? Theme.of(context).colorScheme.primaryContainer
+        : const Color(0xFF1C1C1E);
+    final textColor = isMine
+        ? Theme.of(context).colorScheme.onPrimaryContainer
+        : Colors.white;
+    return Align(
+      alignment: isMine ? Alignment.centerRight : Alignment.centerLeft,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 320),
+        child: Container(
+          margin: const EdgeInsets.symmetric(vertical: 4),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: BoxDecoration(
+            color: color,
+            borderRadius: BorderRadius.only(
+              topLeft: const Radius.circular(18),
+              topRight: const Radius.circular(18),
+              bottomLeft: Radius.circular(isMine ? 18 : 4),
+              bottomRight: Radius.circular(isMine ? 4 : 18),
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                isMine ? '我' : message.from,
+                style: TextStyle(
+                  color: textColor.withValues(alpha: 0.72),
+                  fontSize: 12,
+                ),
+              ),
+              const SizedBox(height: 4),
+              SelectableText(
+                message.body.isEmpty ? message.subject : message.body,
+                style: TextStyle(color: textColor),
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
 }
 
-class _MailboxConversationList extends StatelessWidget {
-  const _MailboxConversationList({required this.accountLabel});
+class _DarkGroup extends StatelessWidget {
+  const _DarkGroup({required this.title, required this.children});
 
-  final String accountLabel;
+  final String title;
+  final List<Widget> children;
 
   @override
   Widget build(BuildContext context) {
-    final items = [
-      (
-        name: '系统连接测试',
-        preview: 'SMTP 与 IMAP 已通过基础连通性检查',
-        time: '刚刚',
-        unread: 1,
-      ),
-      (
-        name: '收件箱',
-        preview: '等待新邮箱同步实现接入',
-        time: '',
-        unread: 0,
-      ),
-    ];
-
-    return ListView.separated(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-      itemCount: items.length + 1,
-      separatorBuilder: (_, __) => const Divider(
-        height: 1,
-        color: Color(0xFF242426),
-      ),
-      itemBuilder: (context, index) {
-        if (index == 0) {
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: Text(
-              accountLabel,
-              style: const TextStyle(color: Colors.white54),
-            ),
-          );
-        }
-        final item = items[index - 1];
-        return ListTile(
-          contentPadding: const EdgeInsets.symmetric(vertical: 6),
-          leading: CircleAvatar(
-            backgroundColor: const Color(0xFF2C2C2E),
-            child: Text(
-              item.name.characters.first,
-              style: const TextStyle(color: Colors.white),
-            ),
-          ),
-          title: Text(
-            item.name,
-            style: const TextStyle(
-              color: Colors.white,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          subtitle: Text(
-            item.preview,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: Colors.white60),
-          ),
-          trailing: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Text(item.time, style: const TextStyle(color: Colors.white38)),
-              if (item.unread > 0) ...[
-                const SizedBox(height: 6),
-                CircleAvatar(
-                  radius: 10,
-                  backgroundColor: Theme.of(context).colorScheme.primary,
-                  child: Text(
-                    item.unread.toString(),
-                    style: const TextStyle(fontSize: 12, color: Colors.white),
-                  ),
-                ),
-              ],
-            ],
-          ),
-        );
-      },
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+          child: Text(title, style: const TextStyle(color: Colors.white70)),
+        ),
+        _DarkCard(child: Column(children: children)),
+      ],
     );
   }
+}
+
+class _DarkCard extends StatelessWidget {
+  const _DarkCard({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return DefaultTextStyle.merge(
+      style: const TextStyle(color: Colors.white),
+      child: IconTheme.merge(
+        data: const IconThemeData(color: Colors.white70),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: const Color(0xFF1C1C1E),
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: child,
+        ),
+      ),
+    );
+  }
+}
+
+class _MailboxEmptyView extends StatelessWidget {
+  const _MailboxEmptyView({required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Text(
+          text,
+          textAlign: TextAlign.center,
+          style: const TextStyle(color: Colors.white70),
+        ),
+      ),
+    );
+  }
+}
+
+String _extractEmail(String value) {
+  final match =
+      RegExp(r'[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}', caseSensitive: false)
+          .firstMatch(value);
+  return match?.group(0) ?? value.trim();
+}
+
+String _senderInitial(String value) {
+  final trimmed = value.trim();
+  if (trimmed.isEmpty) return '?';
+  return trimmed.characters.first.toUpperCase();
 }
