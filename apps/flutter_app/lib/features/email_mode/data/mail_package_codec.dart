@@ -21,6 +21,8 @@ class MailPackageCodec {
   static const debugSubject = '[E2EE-CHAT] DEBUG PACKAGE';
   static const beginMarker = '-----BEGIN E2EE CHAT MAIL PACKAGE-----';
   static const endMarker = '-----END E2EE CHAT MAIL PACKAGE-----';
+  static const legacyBeginMarker = '-----BEGIN E2EE-CHAT MAIL PACKAGE-----';
+  static const legacyEndMarker = '-----END E2EE-CHAT MAIL PACKAGE-----';
 
   static const allowedEnvelopeFields = <String>{
     'type',
@@ -97,18 +99,35 @@ class MailPackageCodec {
     return decodeEnvelope(extractEncodedPackage(text));
   }
 
-  String extractEncodedPackage(String text) {
-    final begin = text.indexOf(beginMarker);
-    final end = text.indexOf(endMarker);
-    if (begin < 0 || end < 0 || end <= begin) {
+  List<String> extractEncodedPackages(String text) {
+    final result = <String>[];
+    for (final markers in const [
+      [beginMarker, endMarker],
+      [legacyBeginMarker, legacyEndMarker],
+    ]) {
+      var offset = 0;
+      while (offset < text.length) {
+        final begin = text.indexOf(markers[0], offset);
+        if (begin < 0) break;
+        final end = text.indexOf(markers[1], begin + markers[0].length);
+        if (end < 0 || end <= begin) break;
+        final bodyStart = begin + markers[0].length;
+        final encoded = text
+            .substring(bodyStart, end)
+            .trim()
+            .replaceAll(RegExp(r'\s+'), '');
+        if (encoded.isNotEmpty) result.add(encoded);
+        offset = end + markers[1].length;
+      }
+    }
+    if (result.isEmpty) {
       throw const FormatException('Unable to recognize mail package.');
     }
-    final bodyStart = begin + beginMarker.length;
-    final encoded = text.substring(bodyStart, end).trim().replaceAll('\n', '');
-    if (encoded.isEmpty) {
-      throw const FormatException('Invalid mail package body.');
-    }
-    return encoded;
+    return result;
+  }
+
+  String extractEncodedPackage(String text) {
+    return extractEncodedPackages(text).first;
   }
 
   MailPackageValidationResult validateEnvelope(

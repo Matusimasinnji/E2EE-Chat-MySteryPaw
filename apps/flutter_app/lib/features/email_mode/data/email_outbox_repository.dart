@@ -39,6 +39,8 @@ class EmailOutboxTask {
     this.innerPayloadType,
     this.conversationId,
     this.plaintextPreviewLocalOnly,
+    this.keyVersion,
+    this.cryptoModeOverride,
     this.retryCount = 0,
     this.maxRetryCount = 3,
     this.nextRetryAt,
@@ -60,6 +62,8 @@ class EmailOutboxTask {
   final String? innerPayloadType;
   final String? conversationId;
   final String? plaintextPreviewLocalOnly;
+  final int? keyVersion;
+  final String? cryptoModeOverride;
   final int retryCount;
   final int maxRetryCount;
   final int? nextRetryAt;
@@ -67,6 +71,9 @@ class EmailOutboxTask {
   bool get localDevOnly => error?.contains('local-dev-only') == true;
 
   String get cryptoMode {
+    if (cryptoModeOverride != null && cryptoModeOverride!.isNotEmpty) {
+      return cryptoModeOverride!;
+    }
     if (isPlaceholderPackage) return 'placeholder';
     if (localDevOnly) return 'local-dev-only';
     return 'mail-package';
@@ -96,6 +103,8 @@ class EmailOutboxTask {
       innerPayloadType: json['innerPayloadType']?.toString(),
       conversationId: json['conversationId']?.toString(),
       plaintextPreviewLocalOnly: json['plaintextPreviewLocalOnly']?.toString(),
+      keyVersion: int.tryParse(json['keyVersion']?.toString() ?? ''),
+      cryptoModeOverride: json['cryptoModeOverride']?.toString(),
       retryCount: int.tryParse(json['retryCount']?.toString() ?? '') ?? 0,
       maxRetryCount: int.tryParse(json['maxRetryCount']?.toString() ?? '') ?? 3,
       nextRetryAt: int.tryParse(json['nextRetryAt']?.toString() ?? ''),
@@ -117,6 +126,9 @@ class EmailOutboxTask {
         if (conversationId != null) 'conversationId': conversationId,
         if (plaintextPreviewLocalOnly != null)
           'plaintextPreviewLocalOnly': plaintextPreviewLocalOnly,
+        if (keyVersion != null) 'keyVersion': keyVersion,
+        if (cryptoModeOverride != null && cryptoModeOverride!.isNotEmpty)
+          'cryptoModeOverride': cryptoModeOverride,
         'retryCount': retryCount,
         'maxRetryCount': maxRetryCount,
         if (nextRetryAt != null) 'nextRetryAt': nextRetryAt,
@@ -150,6 +162,8 @@ class EmailOutboxTask {
       innerPayloadType: innerPayloadType,
       conversationId: conversationId,
       plaintextPreviewLocalOnly: plaintextPreviewLocalOnly,
+      keyVersion: keyVersion,
+      cryptoModeOverride: cryptoModeOverride,
       retryCount: retryCount ?? this.retryCount,
       maxRetryCount: maxRetryCount ?? this.maxRetryCount,
       nextRetryAt: nextRetryAt ?? this.nextRetryAt,

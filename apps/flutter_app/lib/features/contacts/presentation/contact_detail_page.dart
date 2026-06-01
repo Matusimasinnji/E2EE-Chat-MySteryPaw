@@ -19,6 +19,7 @@ import '../../conversations/data/conversation_local_settings.dart';
 import '../../conversations/data/conversation_repository.dart';
 import '../../email_mode/data/email_account_models.dart';
 import '../../email_mode/data/contact_email_profile_sync.dart';
+import '../../email_mode/data/contact_device_key_store.dart';
 import '../../email_mode/data/email_mode_repository.dart';
 import '../../keys/data/device_key_repository.dart';
 import '../data/contact_repository.dart';
@@ -503,6 +504,17 @@ class _ContactSafetyCodePageState
         peerFingerprint: widget.info.peerDevice.publicFingerprint,
         safetyCodeHash: widget.info.safetyCode.rawHashHex,
         verifiedAt: DateTime.now(),
+      ),
+    );
+    await ContactDeviceKeyStore().upsert(
+      ContactDeviceKeyRecord(
+        userId: widget.info.myUserId,
+        contactId: widget.contact.id,
+        peerUserId: widget.contact.id,
+        device: widget.info.peerDevice,
+        importedAt: DateTime.now().millisecondsSinceEpoch,
+        source: 'safetyCode',
+        verifiedAt: DateTime.now().millisecondsSinceEpoch,
       ),
     );
   }

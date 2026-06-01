@@ -12,6 +12,7 @@ import '../../contacts/data/contact_repository.dart';
 import '../../conversations/data/conversation_dtos.dart';
 import '../../conversations/data/conversation_repository.dart';
 import '../../email_mode/data/email_account_models.dart';
+import '../../email_mode/data/contact_device_key_store.dart';
 import '../../email_mode/data/email_mode_repository.dart';
 import '../../keys/data/device_key_repository.dart';
 
@@ -106,6 +107,17 @@ class _SafetyCodeScanPageState extends ConsumerState<SafetyCodeScanPage> {
         peerFingerprint: peerDevice.publicFingerprint,
         safetyCodeHash: safetyCode.rawHashHex,
         verifiedAt: DateTime.now(),
+      ),
+    );
+    await ContactDeviceKeyStore().upsert(
+      ContactDeviceKeyRecord(
+        userId: myUserId,
+        contactId: verifiedContact.id,
+        peerUserId: verifiedContact.id,
+        device: peerDevice,
+        importedAt: DateTime.now().millisecondsSinceEpoch,
+        source: 'safetyCode',
+        verifiedAt: DateTime.now().millisecondsSinceEpoch,
       ),
     );
 

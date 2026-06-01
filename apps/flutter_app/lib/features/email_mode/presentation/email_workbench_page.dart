@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:crypto/crypto.dart' as crypto;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,14 +12,18 @@ import 'package:go_router/go_router.dart';
 import '../../../core/auth/session_controller.dart';
 import '../../contacts/data/contact_repository.dart';
 import '../../conversations/data/conversation_cache_repository.dart';
+import '../../conversations/data/conversation_dtos.dart';
 import '../../conversations/data/conversation_local_settings.dart';
+import '../../../security/message_crypto.dart';
 import '../../keys/data/device_key_repository.dart';
 import '../../settings/presentation/widgets/settings_group.dart';
+import '../data/contact_device_key_store.dart';
 import '../data/email_account_models.dart';
 import '../data/email_mode_repository.dart';
 import '../data/email_outbox_queue_service.dart';
 import '../data/email_outbox_repository.dart';
 import '../data/mail_auto_scan_service.dart';
+import '../data/mail_conversation_key_store.dart';
 import '../data/mail_attachment_import_store.dart';
 import '../data/mail_attachment_package_service.dart';
 import '../data/mail_imap_receive_service.dart';
@@ -227,11 +232,47 @@ class _EmailWorkbenchPageState extends ConsumerState<EmailWorkbenchPage> {
     final codec = MailPackageCodec();
     final payloadJson = codec.canonicalJson(innerPayload.toJson());
     final crypto = MailPayloadCryptoService();
-    final encryptedPayload = await crypto.encryptLocalDev(
-      userId: userId,
-      cleartext: payloadJson,
-    );
     final security = MailPackageSecurityService(codec: codec);
+    final recipientDevice = await _recipientDeviceForTarget(userId, target);
+    MailConversationKeyRecord? conversationKey;
+    late MailPayloadCipherResult encryptedPayload;
+    late String cipherSuite;
+    late String keyHint;
+    if (target.kind == _EmailTargetKind.contact) {
+      if (recipientDevice == null) {
+        _showSnack('该联系人还没有可用的设备公钥，无法生成正式邮箱包。请先扫码或导入对方设备公钥。');
+        return;
+      }
+      conversationKey = await _ensureConversationKeyForTarget(
+        userId: userId,
+        target: target,
+        fromAccount: fromAccount,
+        toEmail: toEmail,
+        material: material,
+        recipientDevice: recipientDevice,
+      );
+      if (conversationKey == null) return;
+      encryptedPayload = await crypto.encryptWithConversationKey(
+        cleartext: payloadJson,
+        conversationId: conversationId,
+        keyVersion: conversationKey.keyVersion,
+        keyBytes: conversationKey.keyBytes,
+      );
+      cipherSuite = MailPayloadCryptoService.conversationKeyCipherSuite;
+      keyHint = conversationKey.keyHint;
+    } else {
+      final ok = await _confirmLocalDevOnlySend();
+      if (!ok) return;
+      encryptedPayload = await crypto.encryptLocalDev(
+        userId: userId,
+        cleartext: payloadJson,
+      );
+      cipherSuite = MailPayloadCryptoService.localDevCipherSuite;
+      keyHint = security.keyHint(
+        conversationSecret: 'local-dev-only:$userId:$conversationId',
+        keyVersion: 0,
+      );
+    }
     final packageId = security.newPackageId();
     final createdAtBucket = security.createdAtBucket(now);
     final envelope = await security.signEnvelope(
@@ -242,14 +283,11 @@ class _EmailWorkbenchPageState extends ConsumerState<EmailWorkbenchPage> {
         conversationId: conversationId,
         epochBucket: createdAtBucket,
       ),
-      keyHint: security.keyHint(
-        conversationSecret: 'local-dev-only:$userId:$conversationId',
-        keyVersion: 0,
-      ),
+      keyHint: keyHint,
       createdAtBucket: createdAtBucket,
       payloadCiphertext: encryptedPayload.payloadCiphertext,
       payloadNonce: encryptedPayload.payloadNonce,
-      cipherSuite: MailPayloadCryptoService.localDevCipherSuite,
+      cipherSuite: cipherSuite,
     );
     final task = EmailOutboxTask(
       id: _newId('mail_task'),
@@ -263,13 +301,18 @@ class _EmailWorkbenchPageState extends ConsumerState<EmailWorkbenchPage> {
       packageId: packageId,
       mailBody: codec.buildMailBody(envelope),
       status: EmailOutboxTaskStatus.ready,
-      error: '已生成本地加密包，等待 SMTP 接入。${MailPayloadCryptoService.localDevWarning}',
+      error: conversationKey == null
+          ? 'local-dev-only / 等待 SMTP 发送。${MailPayloadCryptoService.localDevWarning}'
+          : '设备密钥保护 / 已生成会话密钥包和消息包，等待 SMTP 发送。',
       createdAt: now,
       updatedAt: now,
       isPlaceholderPackage: false,
       innerPayloadType: innerPayload.type.name,
+      keyVersion: conversationKey?.keyVersion ?? 0,
       conversationId: conversationId,
       plaintextPreviewLocalOnly: _preview(text),
+      cryptoModeOverride:
+          conversationKey == null ? 'localDevOnly' : 'deviceKey',
     );
     await ref.read(emailOutboxRepositoryProvider).saveTask(task);
     ref.invalidate(emailOutboxTasksProvider);
@@ -310,6 +353,26 @@ class _EmailWorkbenchPageState extends ConsumerState<EmailWorkbenchPage> {
       (account) => account.isDefaultSender,
       orElse: () => sendAccounts.first,
     );
+    final recipientDevice = await _recipientDeviceForTarget(userId, target);
+    MailConversationKeyRecord? conversationKey;
+    if (target.kind == _EmailTargetKind.contact) {
+      if (recipientDevice == null) {
+        _showSnack('该联系人还没有可用的设备公钥，无法生成正式邮箱附件包。请先扫码或导入对方设备公钥。');
+        return;
+      }
+      conversationKey = await _ensureConversationKeyForTarget(
+        userId: userId,
+        target: target,
+        fromAccount: fromAccount,
+        toEmail: toEmail,
+        material: material,
+        recipientDevice: recipientDevice,
+      );
+      if (conversationKey == null) return;
+    } else {
+      final ok = await _confirmLocalDevOnlySend();
+      if (!ok) return;
+    }
     final now = DateTime.now().millisecondsSinceEpoch;
     final senderDeviceId = material.record.serverDeviceId?.isNotEmpty == true
         ? material.record.serverDeviceId!
@@ -340,6 +403,7 @@ class _EmailWorkbenchPageState extends ConsumerState<EmailWorkbenchPage> {
         payload: payload,
         preview:
             '${file.name} 分片 $index/${payloads.length} (${bytes.length} bytes)',
+        conversationKey: conversationKey,
       );
     }
     _invalidateTasks(target.targetId);
@@ -355,18 +419,61 @@ class _EmailWorkbenchPageState extends ConsumerState<EmailWorkbenchPage> {
     required dynamic material,
     required MailTypedInnerPayload payload,
     required String preview,
+    ContactDeviceKeyRecord? recipientDevice,
+    MailConversationKeyRecord? conversationKey,
   }) async {
     final now = DateTime.now().millisecondsSinceEpoch;
     final codec = MailPackageCodec();
     final payloadJson = codec.canonicalJson(payload.toJson());
-    final encryptedPayload = await MailPayloadCryptoService().encryptLocalDev(
-      userId: userId,
-      cleartext: payloadJson,
-    );
+    final crypto = MailPayloadCryptoService();
     final security = MailPackageSecurityService(codec: codec);
     final packageId = security.newPackageId();
     final createdAtBucket = security.createdAtBucket(now);
     final conversationId = _conversationIdForPayload(payload, target.targetId);
+    late MailPayloadCipherResult encryptedPayload;
+    late String cipherSuite;
+    late String keyHint;
+    String? taskError;
+    String cryptoMode = 'localDevOnly';
+    if (recipientDevice != null) {
+      encryptedPayload = await crypto.encryptForDevice(
+        cleartext: payloadJson,
+        senderUserId: userId,
+        recipientUserId: recipientDevice.peerUserId,
+        material: material,
+        recipientDevice: recipientDevice.device,
+      );
+      cipherSuite = MailPayloadCryptoService.deviceCipherSuite;
+      keyHint = security.keyHint(
+        conversationSecret:
+            'mail-device:${recipientDevice.device.keyId}:${recipientDevice.device.deviceId}',
+        keyVersion: 0,
+      );
+      taskError = '设备公钥加密包 / ${payload.type.name} / 等待 SMTP 发送';
+      cryptoMode = 'deviceKey';
+    } else if (conversationKey != null) {
+      encryptedPayload = await crypto.encryptWithConversationKey(
+        cleartext: payloadJson,
+        conversationId: conversationId,
+        keyVersion: conversationKey.keyVersion,
+        keyBytes: conversationKey.keyBytes,
+      );
+      cipherSuite = MailPayloadCryptoService.conversationKeyCipherSuite;
+      keyHint = conversationKey.keyHint;
+      taskError = '会话密钥加密包 / ${payload.type.name} / 等待 SMTP 发送';
+      cryptoMode = 'deviceKey';
+    } else {
+      encryptedPayload = await crypto.encryptLocalDev(
+        userId: userId,
+        cleartext: payloadJson,
+      );
+      cipherSuite = MailPayloadCryptoService.localDevCipherSuite;
+      keyHint = security.keyHint(
+        conversationSecret: 'local-dev-only:$userId:$conversationId',
+        keyVersion: 0,
+      );
+      taskError = 'local-dev-only / ${payload.type.name} / 等待 SMTP 发送';
+    }
     final envelope = await security.signEnvelope(
       material: material,
       packageId: packageId,
@@ -375,14 +482,11 @@ class _EmailWorkbenchPageState extends ConsumerState<EmailWorkbenchPage> {
         conversationId: conversationId,
         epochBucket: createdAtBucket,
       ),
-      keyHint: security.keyHint(
-        conversationSecret: 'local-dev-only:$userId:$conversationId',
-        keyVersion: 0,
-      ),
+      keyHint: keyHint,
       createdAtBucket: createdAtBucket,
       payloadCiphertext: encryptedPayload.payloadCiphertext,
       payloadNonce: encryptedPayload.payloadNonce,
-      cipherSuite: MailPayloadCryptoService.localDevCipherSuite,
+      cipherSuite: cipherSuite,
     );
     await ref.read(emailOutboxRepositoryProvider).saveTask(
           EmailOutboxTask(
@@ -397,12 +501,14 @@ class _EmailWorkbenchPageState extends ConsumerState<EmailWorkbenchPage> {
             packageId: packageId,
             mailBody: codec.buildMailBody(envelope),
             status: EmailOutboxTaskStatus.ready,
-            error: 'local-dev-only / ${payload.type.name} / 等待 SMTP 发送',
+            error: taskError,
             createdAt: now,
             updatedAt: now,
             innerPayloadType: payload.type.name,
+            keyVersion: conversationKey?.keyVersion,
             conversationId: conversationId,
             plaintextPreviewLocalOnly: preview,
+            cryptoModeOverride: cryptoMode,
           ),
         );
   }
@@ -1083,6 +1189,144 @@ class _EmailWorkbenchPageState extends ConsumerState<EmailWorkbenchPage> {
     if (!mounted) return;
     ref.invalidate(emailOutboxTasksProvider);
     _showSnack(count > 0 ? '已生成 $count 个重传任务。' : '没有找到可重传的本地邮件包。');
+  }
+
+  Future<bool> _confirmLocalDevOnlySend() async {
+    if (!mounted) return false;
+    return await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('仅生成本地开发密钥包？'),
+            content: const Text(
+              '自定义邮箱对象没有联系人设备公钥。继续后只会生成 local-dev-only 测试包，不能用于真实安全通信。',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(false),
+                child: const Text('取消'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.of(context).pop(true),
+                child: const Text('继续生成测试包'),
+              ),
+            ],
+          ),
+        ) ??
+        false;
+  }
+
+  Future<ContactDeviceKeyRecord?> _recipientDeviceForTarget(
+    String userId,
+    _EmailTarget target,
+  ) {
+    if (target.kind != _EmailTargetKind.contact) {
+      return Future.value(null);
+    }
+    return ContactDeviceKeyStore().firstUsable(userId, target.targetId);
+  }
+
+  Future<MailConversationKeyRecord?> _ensureConversationKeyForTarget({
+    required String userId,
+    required _EmailTarget target,
+    required EmailAccount fromAccount,
+    required String toEmail,
+    required dynamic material,
+    required ContactDeviceKeyRecord recipientDevice,
+  }) async {
+    final store = MailConversationKeyStore();
+    final existing = await store.readLatest(userId, target.targetId);
+    if (existing != null) return existing;
+
+    const keyVersion = 1;
+    final messageCrypto = MessageCryptoService(
+      identityKeyManager: ref.read(identityKeyManagerProvider),
+      groupKeyStore: ref.read(groupKeyStoreProvider),
+    );
+    final envelopes = await messageCrypto.createGroupKeyEnvelopes(
+      conversationId: target.targetId,
+      keyVersion: keyVersion,
+      senderUserId: userId,
+      members: [
+        ConversationMemberKeys(
+          userId: recipientDevice.peerUserId,
+          displayName: target.title,
+          devices: [recipientDevice.device],
+        ),
+      ],
+    );
+    if (envelopes.isEmpty) {
+      _showSnack('无法为该联系人设备生成邮箱密钥包。');
+      return null;
+    }
+    final groupKey = await ref.read(groupKeyStoreProvider).read(
+          conversationId: target.targetId,
+          keyVersion: keyVersion,
+        );
+    if (groupKey == null) {
+      _showSnack('邮箱会话密钥生成失败。');
+      return null;
+    }
+    final security = MailPackageSecurityService();
+    final keyHint = security.keyHint(
+      conversationSecret: 'mail-group:${groupKey.keyBytes}',
+      keyVersion: keyVersion,
+    );
+    final senderDeviceId = material.record.serverDeviceId?.isNotEmpty == true
+        ? material.record.serverDeviceId
+        : material.record.keyId;
+    final record = MailConversationKeyRecord(
+      userId: userId,
+      conversationId: target.targetId,
+      keyVersion: keyVersion,
+      keyHint: keyHint,
+      keyBytes: groupKey.keyBytes,
+      createdAt: DateTime.now().millisecondsSinceEpoch,
+      source: 'deviceKeyPackage',
+      senderDeviceId: senderDeviceId,
+      recipientDeviceId: recipientDevice.device.deviceId,
+    );
+    await store.write(record);
+
+    final envelope = envelopes.first;
+    final keyPackageId = _newId('mail_keypkg');
+    await _savePayloadTask(
+      userId: userId,
+      target: target,
+      toEmail: toEmail,
+      fromAccount: fromAccount,
+      material: material,
+      payload: MailKeyPackageInnerPayload(
+        conversationId: target.targetId,
+        conversationEpoch: keyVersion,
+        keyPackageId: keyPackageId,
+        encryptedKeyEnvelope: envelope.encryptedGroupKey,
+        recipientDeviceId: envelope.recipientDeviceId,
+        senderDeviceId: senderDeviceId,
+        createdAt: DateTime.now().millisecondsSinceEpoch,
+      ),
+      preview: 'keyPackage v$keyVersion -> ${recipientDevice.device.deviceId}',
+      recipientDevice: recipientDevice,
+    );
+    await _savePayloadTask(
+      userId: userId,
+      target: target,
+      toEmail: toEmail,
+      fromAccount: fromAccount,
+      material: material,
+      payload: MailKeyCrossCheckInnerPayload(
+        conversationId: target.targetId,
+        keyPackageId: keyPackageId,
+        keyPackageHash: 'sha256:${crypto.sha256.convert(
+          utf8.encode(envelope.encryptedGroupKey),
+        )}',
+        crossCheckChannel: fromAccount.emailAddress,
+        senderDeviceId: senderDeviceId,
+        createdAt: DateTime.now().millisecondsSinceEpoch,
+      ),
+      preview: 'keyCrossCheck $keyPackageId',
+      recipientDevice: recipientDevice,
+    );
+    return record;
   }
 
   int? _messageSeq(String headerJson) {

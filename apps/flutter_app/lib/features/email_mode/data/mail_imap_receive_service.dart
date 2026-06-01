@@ -3,10 +3,14 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../../../security/identity_key_manager.dart';
+import '../../../security/group_key_store.dart';
+import '../../../security/message_crypto.dart';
 import '../../conversations/data/conversation_cache_repository.dart';
+import '../../conversations/data/conversation_dtos.dart';
 import 'email_account_models.dart';
 import 'email_mode_repository.dart';
 import 'mail_import_apply_service.dart';
+import 'mail_conversation_key_store.dart';
 import 'mail_inner_payload_models.dart';
 import 'mail_mime_parser.dart';
 import 'mail_package_codec.dart';
@@ -150,17 +154,21 @@ class MailImapReceiveService {
     required MailPackageImportStore importStore,
     required ConversationCacheRepository conversationCache,
     IdentityKeyManager? identityKeyManager,
+    MailConversationKeyStore? conversationKeyStore,
     MailImapTransport? transport,
   })  : _emailRepository = emailRepository,
         _importStore = importStore,
         _conversationCache = conversationCache,
         _identityKeyManager = identityKeyManager ?? IdentityKeyManager(),
+        _conversationKeyStore =
+            conversationKeyStore ?? MailConversationKeyStore(),
         _transport = transport ?? SocketMailImapTransport();
 
   final EmailModeRepository _emailRepository;
   final MailPackageImportStore _importStore;
   final ConversationCacheRepository _conversationCache;
   final IdentityKeyManager _identityKeyManager;
+  final MailConversationKeyStore _conversationKeyStore;
   final MailImapTransport _transport;
 
   Future<void> testLogin({required EmailAccount account}) async {
@@ -251,23 +259,74 @@ class MailImapReceiveService {
           if (material == null) {
             throw const MailImapException('Local identity key is not ready.');
           }
-          final signatureOk = await security.verifyEnvelopeSignature(
-            envelope: envelope,
-            senderIdentityPublicKey: material.record.identityPublicKey,
-          );
-          if (!signatureOk) {
-            throw const MailImapException('Invalid mail package signature.');
+          final payloadCrypto = MailPayloadCryptoService();
+          String innerJson;
+          if (envelope.cipherSuite ==
+              MailPayloadCryptoService.deviceCipherSuite) {
+            final header = payloadCrypto.tryReadDevicePayloadHeader(
+              envelope.payloadCiphertext,
+            );
+            final senderIdentityPublicKey =
+                header?['senderIdentityPublicKey']?.toString();
+            if (senderIdentityPublicKey == null ||
+                senderIdentityPublicKey.isEmpty) {
+              throw const MailImapException('Missing sender public key.');
+            }
+            final signatureOk = await security.verifyEnvelopeSignature(
+              envelope: envelope,
+              senderIdentityPublicKey: senderIdentityPublicKey,
+            );
+            if (!signatureOk) {
+              throw const MailImapException('Invalid mail package signature.');
+            }
+            innerJson = await payloadCrypto.decryptForDevice(
+              material: material,
+              payloadCiphertext: envelope.payloadCiphertext,
+              payloadNonce: envelope.payloadNonce,
+            );
+          } else if (envelope.cipherSuite ==
+              MailPayloadCryptoService.conversationKeyCipherSuite) {
+            final keyRecord = await _conversationKeyStore.readByHint(
+              userId,
+              envelope.keyHint,
+            );
+            if (keyRecord == null) {
+              throw const MailImapException(
+                'Missing imported mail conversation key.',
+              );
+            }
+            innerJson = await payloadCrypto.decryptWithConversationKey(
+              keyBytes: keyRecord.keyBytes,
+              conversationId: keyRecord.conversationId,
+              keyVersion: keyRecord.keyVersion,
+              payloadCiphertext: envelope.payloadCiphertext,
+              payloadNonce: envelope.payloadNonce,
+            );
+          } else {
+            final signatureOk = await security.verifyEnvelopeSignature(
+              envelope: envelope,
+              senderIdentityPublicKey: material.record.identityPublicKey,
+            );
+            if (!signatureOk) {
+              throw const MailImapException('Invalid mail package signature.');
+            }
+            innerJson = await payloadCrypto.decryptLocalDev(
+              userId: userId,
+              payloadCiphertext: envelope.payloadCiphertext,
+              payloadNonce: envelope.payloadNonce,
+            );
           }
-          final innerJson = await MailPayloadCryptoService().decryptLocalDev(
-            userId: userId,
-            payloadCiphertext: envelope.payloadCiphertext,
-            payloadNonce: envelope.payloadNonce,
-          );
           final decoded = jsonDecode(innerJson);
           if (decoded is! Map<String, dynamic>) {
             throw const FormatException('Inner payload is not an object.');
           }
           final payload = MailInnerPayload.fromJson(decoded).toTyped();
+          if (payload is MailKeyPackageInnerPayload) {
+            await _importKeyPackage(
+              userId: userId,
+              payload: payload,
+            );
+          }
           final canApply = payload is MailMessageInnerPayload &&
               conversationIds.contains(payload.conversationId);
           decrypted += 1;
@@ -336,6 +395,72 @@ class MailImapReceiveService {
       payload: payload,
       localDevOnly: localDevOnly,
     );
+  }
+
+  Future<void> _importKeyPackage({
+    required String userId,
+    required MailKeyPackageInnerPayload payload,
+  }) async {
+    final groupStore = SecureGroupKeyStore(userId: userId);
+    final senderUserId = _senderUserIdFromEncryptedKeyEnvelope(
+      payload.encryptedKeyEnvelope,
+    );
+    await MessageCryptoService(
+      identityKeyManager: _identityKeyManager,
+      groupKeyStore: groupStore,
+    ).importGroupKeyEnvelopes(
+      envelopes: [
+        GroupKeyEnvelope(
+          id: payload.keyPackageId,
+          conversationId: payload.conversationId,
+          keyVersion: payload.conversationEpoch,
+          recipientUserId: userId,
+          recipientDeviceId: payload.recipientDeviceId,
+          senderUserId: senderUserId,
+          senderDeviceId: payload.senderDeviceId,
+          encryptedGroupKey: payload.encryptedKeyEnvelope,
+          algorithm: MessageCryptoService.groupEnvelopeAlgorithm,
+          createdAt: DateTime.fromMillisecondsSinceEpoch(payload.createdAt),
+        ),
+      ],
+    );
+    final groupKey = await groupStore.read(
+      conversationId: payload.conversationId,
+      keyVersion: payload.conversationEpoch,
+    );
+    if (groupKey == null) return;
+    final keyHint = MailPackageSecurityService().keyHint(
+      conversationSecret: 'mail-group:${groupKey.keyBytes}',
+      keyVersion: payload.conversationEpoch,
+    );
+    await _conversationKeyStore.write(
+      MailConversationKeyRecord(
+        userId: userId,
+        conversationId: payload.conversationId,
+        keyVersion: payload.conversationEpoch,
+        keyHint: keyHint,
+        keyBytes: groupKey.keyBytes,
+        createdAt: payload.createdAt,
+        source: 'importedKeyPackage',
+        senderDeviceId: payload.senderDeviceId,
+        recipientDeviceId: payload.recipientDeviceId,
+      ),
+    );
+  }
+
+  String _senderUserIdFromEncryptedKeyEnvelope(String encryptedKeyEnvelope) {
+    try {
+      final decoded = jsonDecode(encryptedKeyEnvelope);
+      if (decoded is Map<String, dynamic>) {
+        final header = decoded['header'];
+        if (header is Map<String, dynamic>) {
+          return header['senderUserId']?.toString() ?? 'unknown';
+        }
+      }
+    } catch (_) {
+      // Keep import best-effort; trust resolution is handled separately.
+    }
+    return 'unknown';
   }
 
   MailImapConnectRequest _buildRequest(
