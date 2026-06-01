@@ -46,6 +46,8 @@ class MailAttachmentImportStore {
       'emailMode.$userId.attachmentManifest.$attachmentId';
   String _chunkKey(String userId, String attachmentId, int index) =>
       'emailMode.$userId.attachmentChunk.$attachmentId.$index';
+  String _failedChunkKey(String userId, String attachmentId, int index) =>
+      'emailMode.$userId.attachmentChunkFailed.$attachmentId.$index';
 
   Future<MailAttachmentImportProgress> saveManifest({
     required String userId,
@@ -62,6 +64,39 @@ class MailAttachmentImportStore {
     required String userId,
     required MailAttachmentChunkInnerPayload chunk,
   }) async {
+    final existing = await _storage.read(
+      key: _chunkKey(userId, chunk.attachmentId, chunk.chunkIndex),
+    );
+    if (existing != null && existing.isNotEmpty) {
+      return progress(userId: userId, attachmentId: chunk.attachmentId);
+    }
+    final manifest = await _readManifest(userId, chunk.attachmentId);
+    if (manifest != null) {
+      final expected = manifest.chunkHashList.length > chunk.chunkIndex &&
+              chunk.chunkIndex >= 0
+          ? manifest.chunkHashList[chunk.chunkIndex]
+          : '';
+      if (expected.isEmpty || expected != chunk.chunkHash) {
+        await _storage.write(
+          key: _failedChunkKey(userId, chunk.attachmentId, chunk.chunkIndex),
+          value: jsonEncode({
+            'chunkIndex': chunk.chunkIndex,
+            'chunkHash': chunk.chunkHash,
+            'expectedHash': expected,
+            'failedAt': DateTime.now().millisecondsSinceEpoch,
+          }),
+        );
+        return MailAttachmentImportProgress(
+          attachmentId: chunk.attachmentId,
+          chunkCount: manifest.chunkCount,
+          receivedCount: (await _readChunks(userId, manifest)).length,
+          missingIndexes: const [],
+          complete: false,
+          conversationId: manifest.conversationId,
+          error: 'Attachment chunk hash mismatch.',
+        );
+      }
+    }
     await _storage.write(
       key: _chunkKey(userId, chunk.attachmentId, chunk.chunkIndex),
       value: jsonEncode(chunk.toJson()),
@@ -221,5 +256,54 @@ class MailAttachmentImportStore {
 
   String _sanitizeId(String value) {
     return value.replaceAll(RegExp(r'[^A-Za-z0-9_.-]'), '_');
+  }
+
+  Future<int> clearCompletedAttachmentCache(String userId) async {
+    final all = await _storage.readAll();
+    final manifestPrefix = 'emailMode.$userId.attachmentManifest.';
+    var removed = 0;
+    for (final entry in all.entries) {
+      if (!entry.key.startsWith(manifestPrefix)) continue;
+      final decoded = jsonDecode(entry.value);
+      if (decoded is! Map<String, dynamic>) continue;
+      final manifest = MailAttachmentManifestInnerPayload.fromJson(decoded);
+      final progress = await this
+          .progress(userId: userId, attachmentId: manifest.attachmentId);
+      if (!progress.complete) continue;
+      await _deleteAttachmentCache(userId, manifest.attachmentId);
+      removed += 1;
+    }
+    return removed;
+  }
+
+  Future<int> clearExpiredFailedChunks(
+    String userId, {
+    Duration olderThan = const Duration(days: 7),
+  }) async {
+    final all = await _storage.readAll();
+    final prefix = 'emailMode.$userId.attachmentChunkFailed.';
+    final now = DateTime.now().millisecondsSinceEpoch;
+    var removed = 0;
+    for (final entry in all.entries) {
+      if (!entry.key.startsWith(prefix)) continue;
+      final decoded = jsonDecode(entry.value);
+      final failedAt = decoded is Map<String, dynamic>
+          ? int.tryParse(decoded['failedAt']?.toString() ?? '') ?? 0
+          : 0;
+      if (failedAt > 0 && now - failedAt < olderThan.inMilliseconds) continue;
+      await _storage.delete(key: entry.key);
+      removed += 1;
+    }
+    return removed;
+  }
+
+  Future<void> _deleteAttachmentCache(
+      String userId, String attachmentId) async {
+    await _storage.delete(key: _manifestKey(userId, attachmentId));
+    final all = await _storage.readAll();
+    final chunkPrefix = 'emailMode.$userId.attachmentChunk.$attachmentId.';
+    for (final key in all.keys.where((key) => key.startsWith(chunkPrefix))) {
+      await _storage.delete(key: key);
+    }
   }
 }

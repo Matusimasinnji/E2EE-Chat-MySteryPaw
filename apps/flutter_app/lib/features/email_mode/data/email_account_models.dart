@@ -66,6 +66,11 @@ class EmailAccount {
     required this.credentialRef,
     required this.enabled,
     this.isDefaultSender = false,
+    this.autoScanEnabled = false,
+    this.autoScanIntervalMinutes = 0,
+    this.autoScanLimit = 20,
+    this.autoScanFailureCount = 0,
+    this.autoScanPausedAt,
     required this.createdAt,
     required this.updatedAt,
     this.lastSendSuccessAt,
@@ -94,6 +99,11 @@ class EmailAccount {
   final String credentialRef;
   final bool enabled;
   final bool isDefaultSender;
+  final bool autoScanEnabled;
+  final int autoScanIntervalMinutes;
+  final int autoScanLimit;
+  final int autoScanFailureCount;
+  final int? autoScanPausedAt;
   final int createdAt;
   final int updatedAt;
   final int? lastSendSuccessAt;
@@ -155,6 +165,15 @@ class EmailAccount {
       credentialRef: json['credentialRef']?.toString() ?? '',
       enabled: json['enabled'] != false,
       isDefaultSender: json['isDefaultSender'] == true,
+      autoScanEnabled: json['autoScanEnabled'] == true,
+      autoScanIntervalMinutes:
+          int.tryParse(json['autoScanIntervalMinutes']?.toString() ?? '') ?? 0,
+      autoScanLimit:
+          int.tryParse(json['autoScanLimit']?.toString() ?? '') ?? 20,
+      autoScanFailureCount:
+          int.tryParse(json['autoScanFailureCount']?.toString() ?? '') ?? 0,
+      autoScanPausedAt:
+          int.tryParse(json['autoScanPausedAt']?.toString() ?? ''),
       createdAt: int.tryParse(json['createdAt']?.toString() ?? '') ?? 0,
       updatedAt: int.tryParse(json['updatedAt']?.toString() ?? '') ?? 0,
       lastSendSuccessAt:
@@ -187,6 +206,11 @@ class EmailAccount {
         'credentialRef': credentialRef,
         'enabled': enabled,
         'isDefaultSender': isDefaultSender,
+        'autoScanEnabled': autoScanEnabled,
+        'autoScanIntervalMinutes': autoScanIntervalMinutes,
+        'autoScanLimit': autoScanLimit,
+        'autoScanFailureCount': autoScanFailureCount,
+        if (autoScanPausedAt != null) 'autoScanPausedAt': autoScanPausedAt,
         'createdAt': createdAt,
         'updatedAt': updatedAt,
         if (lastSendSuccessAt != null) 'lastSendSuccessAt': lastSendSuccessAt,
@@ -217,6 +241,11 @@ class EmailAccount {
     String? credentialRef,
     bool? enabled,
     bool? isDefaultSender,
+    bool? autoScanEnabled,
+    int? autoScanIntervalMinutes,
+    int? autoScanLimit,
+    int? autoScanFailureCount,
+    int? autoScanPausedAt,
     int? updatedAt,
     int? lastSendSuccessAt,
     int? lastReceiveSuccessAt,
@@ -244,6 +273,12 @@ class EmailAccount {
       credentialRef: credentialRef ?? this.credentialRef,
       enabled: enabled ?? this.enabled,
       isDefaultSender: isDefaultSender ?? this.isDefaultSender,
+      autoScanEnabled: autoScanEnabled ?? this.autoScanEnabled,
+      autoScanIntervalMinutes:
+          autoScanIntervalMinutes ?? this.autoScanIntervalMinutes,
+      autoScanLimit: autoScanLimit ?? this.autoScanLimit,
+      autoScanFailureCount: autoScanFailureCount ?? this.autoScanFailureCount,
+      autoScanPausedAt: autoScanPausedAt ?? this.autoScanPausedAt,
       createdAt: createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       lastSendSuccessAt: lastSendSuccessAt ?? this.lastSendSuccessAt,
@@ -304,18 +339,22 @@ class EmailRecipient {
 
 enum ContactEmailVerificationSource {
   manual,
+  safetyCode,
   qrcode,
   signedMessage,
   mailDiscovery,
+  imported,
 }
 
 extension ContactEmailVerificationSourceX on ContactEmailVerificationSource {
   String get label {
     return switch (this) {
       ContactEmailVerificationSource.manual => '手动添加',
+      ContactEmailVerificationSource.safetyCode => '安全码验证',
       ContactEmailVerificationSource.qrcode => '扫码添加',
       ContactEmailVerificationSource.signedMessage => '对方同步',
       ContactEmailVerificationSource.mailDiscovery => '来信自动发现',
+      ContactEmailVerificationSource.imported => '导入',
     };
   }
 }
@@ -335,6 +374,8 @@ class ContactEmailAddress {
     required this.createdAt,
     required this.updatedAt,
     this.disabled = false,
+    this.identityPublicKeyFingerprint,
+    this.verifiedAt,
   });
 
   final String id;
@@ -350,6 +391,8 @@ class ContactEmailAddress {
   final DateTime createdAt;
   final DateTime updatedAt;
   final bool disabled;
+  final String? identityPublicKeyFingerprint;
+  final DateTime? verifiedAt;
 
   String get title => remark.trim().isEmpty ? email : remark.trim();
 
@@ -378,6 +421,9 @@ class ContactEmailAddress {
         int.tryParse(json['updatedAt']?.toString() ?? '') ?? 0,
       ),
       disabled: json['disabled'] == true,
+      identityPublicKeyFingerprint:
+          json['identityPublicKeyFingerprint']?.toString(),
+      verifiedAt: _optionalDate(json['verifiedAt']),
     );
   }
 
@@ -395,6 +441,11 @@ class ContactEmailAddress {
         'createdAt': createdAt.millisecondsSinceEpoch,
         'updatedAt': updatedAt.millisecondsSinceEpoch,
         'disabled': disabled,
+        if (identityPublicKeyFingerprint != null &&
+            identityPublicKeyFingerprint!.isNotEmpty)
+          'identityPublicKeyFingerprint': identityPublicKeyFingerprint,
+        if (verifiedAt != null)
+          'verifiedAt': verifiedAt!.millisecondsSinceEpoch,
       };
 
   ContactEmailAddress copyWith({
@@ -408,6 +459,8 @@ class ContactEmailAddress {
     ContactEmailVerificationSource? verificationSource,
     DateTime? updatedAt,
     bool? disabled,
+    String? identityPublicKeyFingerprint,
+    DateTime? verifiedAt,
   }) {
     return ContactEmailAddress(
       id: id,
@@ -425,6 +478,15 @@ class ContactEmailAddress {
       createdAt: createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       disabled: disabled ?? this.disabled,
+      identityPublicKeyFingerprint:
+          identityPublicKeyFingerprint ?? this.identityPublicKeyFingerprint,
+      verifiedAt: verifiedAt ?? this.verifiedAt,
     );
   }
+}
+
+DateTime? _optionalDate(Object? value) {
+  final millis = int.tryParse(value?.toString() ?? '');
+  if (millis == null || millis <= 0) return null;
+  return DateTime.fromMillisecondsSinceEpoch(millis);
 }

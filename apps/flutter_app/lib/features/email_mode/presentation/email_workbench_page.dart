@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:async';
 import 'dart:math';
 
 import 'package:file_picker/file_picker.dart';
@@ -17,6 +18,7 @@ import '../data/email_account_models.dart';
 import '../data/email_mode_repository.dart';
 import '../data/email_outbox_queue_service.dart';
 import '../data/email_outbox_repository.dart';
+import '../data/mail_auto_scan_service.dart';
 import '../data/mail_attachment_import_store.dart';
 import '../data/mail_attachment_package_service.dart';
 import '../data/mail_imap_receive_service.dart';
@@ -40,9 +42,21 @@ class EmailWorkbenchPage extends ConsumerStatefulWidget {
 class _EmailWorkbenchPageState extends ConsumerState<EmailWorkbenchPage> {
   final _commandController = TextEditingController();
   _EmailTarget? _selectedTarget;
+  Timer? _autoScanTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _autoScanTimer = Timer.periodic(
+      const Duration(minutes: 1),
+      (_) => _runAutoScanTick(),
+    );
+    unawaited(_runAutoScanTick());
+  }
 
   @override
   void dispose() {
+    _autoScanTimer?.cancel();
     _commandController.dispose();
     super.dispose();
   }
@@ -633,6 +647,37 @@ class _EmailWorkbenchPageState extends ConsumerState<EmailWorkbenchPage> {
       return;
     }
     await _showScanResults(userId, results);
+  }
+
+  Future<void> _runAutoScanTick() async {
+    final userId = ref.read(sessionControllerProvider).user?.id;
+    if (userId == null || !mounted) return;
+    final enabled = await ref
+        .read(conversationLocalSettingsProvider)
+        .emailModeEnabled(userId);
+    if (!enabled) return;
+    final results = await MailAutoScanService(
+      emailRepository: ref.read(emailModeRepositoryProvider),
+      importStore: MailPackageImportStore(),
+      conversationCache: ref.read(conversationCacheRepositoryProvider),
+      identityKeyManager: ref.read(identityKeyManagerProvider),
+    ).scanDueAccounts(userId);
+    if (!mounted || results.isEmpty) return;
+    ref.invalidate(emailAccountsProvider);
+    final found = results.fold<int>(
+      0,
+      (value, result) => value + (result.scanResult?.foundPackages ?? 0),
+    );
+    final applicable = results.fold<int>(
+      0,
+      (value, result) => value + (result.scanResult?.applicableMessages ?? 0),
+    );
+    final paused = results.where((result) => result.paused).length;
+    if (found > 0 || paused > 0) {
+      _showSnack(
+        '邮箱自动扫描：发现 $found 个包，可写入 $applicable 个；暂停账号 $paused 个。',
+      );
+    }
   }
 
   Future<void> _showScanResults(

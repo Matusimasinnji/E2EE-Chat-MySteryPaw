@@ -39,6 +39,9 @@ class _EmailAccountEditPageState extends ConsumerState<EmailAccountEditPage> {
   bool _imapSecure = emailProviderPresets.first.imapSecure;
   bool _enabled = true;
   bool _isDefaultSender = false;
+  bool _autoScanEnabled = false;
+  final _autoScanInterval = TextEditingController(text: '0');
+  final _autoScanLimit = TextEditingController(text: '20');
   bool _saving = false;
   bool _loaded = false;
   EmailAccount? _editing;
@@ -52,6 +55,8 @@ class _EmailAccountEditPageState extends ConsumerState<EmailAccountEditPage> {
     _imapHost.dispose();
     _imapPort.dispose();
     _credential.dispose();
+    _autoScanInterval.dispose();
+    _autoScanLimit.dispose();
     super.dispose();
   }
 
@@ -85,6 +90,9 @@ class _EmailAccountEditPageState extends ConsumerState<EmailAccountEditPage> {
       _imapSecure = account.imapSecure;
       _enabled = account.enabled;
       _isDefaultSender = account.isDefaultSender;
+      _autoScanEnabled = account.autoScanEnabled;
+      _autoScanInterval.text = account.autoScanIntervalMinutes.toString();
+      _autoScanLimit.text = account.autoScanLimit.toString();
     });
   }
 
@@ -141,6 +149,14 @@ class _EmailAccountEditPageState extends ConsumerState<EmailAccountEditPage> {
       credentialRef: previous?.credentialRef ?? _newId('mail_cred'),
       enabled: _enabled,
       isDefaultSender: _isDefaultSender && _role.canSend,
+      autoScanEnabled: _autoScanEnabled && _role.canReceive,
+      autoScanIntervalMinutes:
+          int.tryParse(_autoScanInterval.text.trim())?.clamp(0, 1440) ?? 0,
+      autoScanLimit: int.tryParse(_autoScanLimit.text.trim())?.clamp(1, 200) ??
+          previous?.autoScanLimit ??
+          20,
+      autoScanFailureCount: previous?.autoScanFailureCount ?? 0,
+      autoScanPausedAt: previous?.autoScanPausedAt,
       createdAt: previous?.createdAt ?? now,
       updatedAt: now,
       lastSendSuccessAt: previous?.lastSendSuccessAt,
@@ -267,6 +283,27 @@ class _EmailAccountEditPageState extends ConsumerState<EmailAccountEditPage> {
                       : '新密码 / 授权码 / token（留空则不更换）',
                   helperText: '只保存到系统安全存储，账号列表只保存引用。',
                 ),
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('自动扫描此收件箱'),
+                subtitle: const Text('默认关闭；当前版本以前台轮询为主，后台扫描待接入。'),
+                value: _autoScanEnabled,
+                onChanged: _role.canReceive
+                    ? (value) => setState(() => _autoScanEnabled = value)
+                    : null,
+              ),
+              TextField(
+                controller: _autoScanInterval,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: '自动扫描间隔（分钟，0 为关闭）',
+                ),
+              ),
+              TextField(
+                controller: _autoScanLimit,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: '每次扫描最近邮件数'),
               ),
               const SizedBox(height: 20),
               Text('SMTP', style: Theme.of(context).textTheme.titleMedium),

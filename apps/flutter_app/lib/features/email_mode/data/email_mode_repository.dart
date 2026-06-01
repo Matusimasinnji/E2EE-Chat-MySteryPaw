@@ -226,6 +226,23 @@ class EmailModeRepository {
     return emails;
   }
 
+  Future<List<ContactEmailAddress>> listAllContactEmails(String userId) async {
+    final all = await _storage.readAll();
+    final prefix = 'emailMode.$userId.contactEmails.';
+    final result = <ContactEmailAddress>[];
+    for (final entry in all.entries) {
+      if (!entry.key.startsWith(prefix) || entry.value.isEmpty) continue;
+      final decoded = jsonDecode(entry.value);
+      if (decoded is! List) continue;
+      result.addAll(
+        decoded
+            .whereType<Map<String, dynamic>>()
+            .map(ContactEmailAddress.fromJson),
+      );
+    }
+    return result;
+  }
+
   Future<void> saveContactEmails(
     String userId,
     String contactId,

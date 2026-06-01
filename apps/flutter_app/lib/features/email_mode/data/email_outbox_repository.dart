@@ -277,7 +277,8 @@ class EmailOutboxRepository {
   Future<void> markFailed(String userId, String taskId, String error) {
     return _updateTask(userId, taskId, (task) {
       final retryCount = task.retryCount + 1;
-      final delay = Duration(minutes: retryCount.clamp(1, 30));
+      final backoffMinutes = (1 << (retryCount - 1).clamp(0, 5)).clamp(1, 30);
+      final delay = Duration(minutes: backoffMinutes);
       return task.copyWith(
         status: EmailOutboxTaskStatus.failed,
         error: error,
@@ -303,6 +304,28 @@ class EmailOutboxRepository {
         updatedAt: DateTime.now().millisecondsSinceEpoch,
       ),
     );
+  }
+
+  Future<int> repairStaleSending(
+    String userId, {
+    Duration staleAfter = const Duration(minutes: 10),
+  }) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    var repaired = 0;
+    final tasks = [...await listTasks(userId)];
+    for (var i = 0; i < tasks.length; i += 1) {
+      final task = tasks[i];
+      if (task.status != EmailOutboxTaskStatus.sending) continue;
+      if (now - task.updatedAt < staleAfter.inMilliseconds) continue;
+      tasks[i] = task.copyWith(
+        status: EmailOutboxTaskStatus.failed,
+        error: 'Sending state timed out and was repaired on app start.',
+        updatedAt: now,
+      );
+      repaired += 1;
+    }
+    if (repaired > 0) await _writeTasks(userId, tasks);
+    return repaired;
   }
 
   Future<void> _updateTask(

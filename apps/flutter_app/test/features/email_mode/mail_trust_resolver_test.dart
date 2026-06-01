@@ -19,6 +19,6 @@ void main() {
 
     expect(key.state, MailTrustState.localDevOnly);
     expect(sender.state, MailTrustState.untrusted);
-    expect(rotated.state, MailTrustState.rotated);
+    expect(rotated.state, MailTrustState.keyChanged);
   });
 }

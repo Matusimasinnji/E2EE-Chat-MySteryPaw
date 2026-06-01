@@ -11,6 +11,8 @@ import '../data/email_mode_repository.dart';
 import '../data/email_mode_settings.dart';
 import '../data/email_outbox_repository.dart';
 import '../data/email_provider_presets.dart';
+import '../data/mail_auto_apply_settings.dart';
+import '../data/mail_diagnostics_service.dart';
 import '../data/mail_imap_receive_service.dart';
 import '../data/mail_package_import_store.dart';
 import '../data/mail_smtp_send_service.dart';
@@ -43,6 +45,7 @@ class _EmailModePageState extends ConsumerState<EmailModePage> {
       strictVerification: await settings.mailStrictVerificationEnabled(userId),
       privacySubject: await settings.mailPrivacySubjectEnabled(userId),
       paddingMode: await settings.mailPackagePaddingMode(userId),
+      autoApplySettings: await MailAutoApplySettingsRepository().read(userId),
     );
   }
 
@@ -103,6 +106,53 @@ class _EmailModePageState extends ConsumerState<EmailModePage> {
         .read(conversationLocalSettingsProvider)
         .setMailPackagePaddingMode(userId, mode);
     _reloadSettings();
+  }
+
+  Future<void> _setAutoApplySettings(MailAutoApplySettings settings) async {
+    final userId = ref.read(sessionControllerProvider).user?.id;
+    if (userId == null) return;
+    await MailAutoApplySettingsRepository().write(userId, settings);
+    _reloadSettings();
+  }
+
+  Future<void> _runDiagnostics(EmailAccount account) async {
+    final results = await MailDiagnosticsService(
+      emailRepository: ref.read(emailModeRepositoryProvider),
+      conversationCache: ref.read(conversationCacheRepositoryProvider),
+    ).diagnose(account: account, scanLimit: account.autoScanLimit);
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('邮箱诊断'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final result in results)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(
+                    result.ok
+                        ? Icons.check_circle_outline
+                        : Icons.error_outline,
+                  ),
+                  title: Text(result.step),
+                  subtitle: Text(result.message),
+                ),
+              const Text('不会显示或记录邮箱密码、授权码或 token。'),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('关闭'),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _checkAccount(EmailAccount account) async {
@@ -224,6 +274,8 @@ class _EmailModePageState extends ConsumerState<EmailModePage> {
               onStrictVerificationChanged: _setStrictVerification,
               onPrivacySubjectChanged: _setPrivacySubject,
               onPaddingModeChanged: _setPaddingMode,
+              onAutoApplySettingsChanged: _setAutoApplySettings,
+              onRunDiagnostics: _runDiagnostics,
               onOpenImport: () => context.push('/email-mode/import'),
             ),
             loading: () => const Center(child: CircularProgressIndicator()),
@@ -252,6 +304,8 @@ class _EmailModeContent extends StatelessWidget {
     required this.onStrictVerificationChanged,
     required this.onPrivacySubjectChanged,
     required this.onPaddingModeChanged,
+    required this.onAutoApplySettingsChanged,
+    required this.onRunDiagnostics,
     required this.onOpenImport,
   });
 
@@ -270,6 +324,8 @@ class _EmailModeContent extends StatelessWidget {
   final ValueChanged<bool> onStrictVerificationChanged;
   final ValueChanged<bool> onPrivacySubjectChanged;
   final ValueChanged<MailPackagePaddingMode> onPaddingModeChanged;
+  final ValueChanged<MailAutoApplySettings> onAutoApplySettingsChanged;
+  final ValueChanged<EmailAccount> onRunDiagnostics;
   final VoidCallback onOpenImport;
 
   @override
@@ -331,10 +387,12 @@ class _EmailModeContent extends StatelessWidget {
                       if (value == 'check') onCheckAccount(account);
                       if (value == 'smtp') onTestSmtpLogin(account);
                       if (value == 'imap') onTestImapLogin(account);
+                      if (value == 'diagnose') onRunDiagnostics(account);
                       if (value == 'default') onSetDefaultSender(account);
                       if (value == 'delete') onDeleteAccount(account);
                     },
                     itemBuilder: (context) => const [
+                      PopupMenuItem(value: 'diagnose', child: Text('邮箱诊断')),
                       PopupMenuItem(value: 'smtp', child: Text('测试 SMTP 登录')),
                       PopupMenuItem(value: 'imap', child: Text('测试 IMAP 登录')),
                       PopupMenuItem(value: 'edit', child: Text('编辑账号')),
@@ -423,6 +481,74 @@ class _EmailModeContent extends StatelessWidget {
           ],
         ),
         SettingsGroup(
+          title: '自动导入策略',
+          children: [
+            ListTile(
+              leading: const Icon(Icons.mark_email_unread_outlined),
+              title: const Text('消息包'),
+              subtitle: Text(
+                _messageAutoApplyLabel(
+                    settings.autoApplySettings.messagePolicy),
+              ),
+              onTap: () => onAutoApplySettingsChanged(
+                settings.autoApplySettings.copyWith(
+                  messagePolicy: _nextEnum(
+                    MailMessageAutoApplyPolicy.values,
+                    settings.autoApplySettings.messagePolicy,
+                  ),
+                ),
+              ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.rule_folder_outlined),
+              title: const Text('回执/撤回/重传'),
+              subtitle: Text(
+                '回执：${_simpleAutoApplyLabel(settings.autoApplySettings.receiptPolicy)} / '
+                '撤回：${_simpleAutoApplyLabel(settings.autoApplySettings.revokePolicy)} / '
+                '重传：${_simpleAutoApplyLabel(settings.autoApplySettings.resendRequestPolicy)}',
+              ),
+              onTap: () => onAutoApplySettingsChanged(
+                settings.autoApplySettings.copyWith(
+                  receiptPolicy: _nextEnum(
+                    MailSimpleAutoApplyPolicy.values,
+                    settings.autoApplySettings.receiptPolicy,
+                  ),
+                  revokePolicy: _nextEnum(
+                    MailSimpleAutoApplyPolicy.values,
+                    settings.autoApplySettings.revokePolicy,
+                  ),
+                  resendRequestPolicy: _nextEnum(
+                    MailSimpleAutoApplyPolicy.values,
+                    settings.autoApplySettings.resendRequestPolicy,
+                  ),
+                ),
+              ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.attach_file),
+              title: const Text('附件包'),
+              subtitle: Text(
+                _attachmentAutoApplyLabel(
+                  settings.autoApplySettings.attachmentPolicy,
+                ),
+              ),
+              onTap: () => onAutoApplySettingsChanged(
+                settings.autoApplySettings.copyWith(
+                  attachmentPolicy: _nextEnum(
+                    MailAttachmentAutoApplyPolicy.values,
+                    settings.autoApplySettings.attachmentPolicy,
+                  ),
+                ),
+              ),
+            ),
+            const ListTile(
+              leading: Icon(Icons.security_outlined),
+              title: Text('自动处理安全边界'),
+              subtitle: Text('local-dev-only、未验证、密钥变化和已撤销发送方默认不会自动写入。'),
+            ),
+          ],
+        ),
+        SettingsGroup(
           title: '高级/调试',
           children: [
             for (final mode in MailPackagePaddingMode.values)
@@ -471,6 +597,35 @@ class _EmailModeContent extends StatelessWidget {
       MailPackagePaddingMode.pad256kb => '包大小填充：256KB',
     };
   }
+
+  String _messageAutoApplyLabel(MailMessageAutoApplyPolicy policy) {
+    return switch (policy) {
+      MailMessageAutoApplyPolicy.previewOnly => '仅预览',
+      MailMessageAutoApplyPolicy.manualConfirm => '手动确认写入',
+      MailMessageAutoApplyPolicy.trustedSenderAutoWrite => '可信发送方自动写入',
+    };
+  }
+
+  String _simpleAutoApplyLabel(MailSimpleAutoApplyPolicy policy) {
+    return switch (policy) {
+      MailSimpleAutoApplyPolicy.manual => '手动',
+      MailSimpleAutoApplyPolicy.trustedSenderAutoApply => '可信发送方自动应用',
+    };
+  }
+
+  String _attachmentAutoApplyLabel(MailAttachmentAutoApplyPolicy policy) {
+    return switch (policy) {
+      MailAttachmentAutoApplyPolicy.cacheOnly => '仅缓存分片',
+      MailAttachmentAutoApplyPolicy.manualWriteWhenComplete => '齐全后手动写入',
+      MailAttachmentAutoApplyPolicy.trustedSenderAutoWrite => '可信发送方自动写入',
+    };
+  }
+
+  T _nextEnum<T>(List<T> values, T current) {
+    final index = values.indexOf(current);
+    if (index < 0 || index == values.length - 1) return values.first;
+    return values[index + 1];
+  }
 }
 
 class _EmailModeSettingsSnapshot {
@@ -481,6 +636,7 @@ class _EmailModeSettingsSnapshot {
     this.strictVerification = false,
     this.privacySubject = true,
     this.paddingMode = MailPackagePaddingMode.off,
+    this.autoApplySettings = const MailAutoApplySettings(),
   });
 
   final bool enabled;
@@ -489,4 +645,5 @@ class _EmailModeSettingsSnapshot {
   final bool strictVerification;
   final bool privacySubject;
   final MailPackagePaddingMode paddingMode;
+  final MailAutoApplySettings autoApplySettings;
 }

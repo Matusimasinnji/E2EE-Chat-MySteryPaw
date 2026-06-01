@@ -49,6 +49,7 @@ class EmailOutboxQueueService {
     String? fromAccountId,
     String? targetId,
     int perAccountConcurrency = 1,
+    bool allowLocalDevOnly = false,
   }) async {
     if (await isPaused(userId)) {
       return const EmailOutboxQueueResult(
@@ -58,6 +59,7 @@ class EmailOutboxQueueService {
         skipped: 0,
       );
     }
+    await _outboxRepository.repairStaleSending(userId);
     final now = DateTime.now().millisecondsSinceEpoch;
     final tasks = (await _outboxRepository.listTasks(userId))
         .where((task) =>
@@ -66,6 +68,7 @@ class EmailOutboxQueueService {
                 task.status == EmailOutboxTaskStatus.failed) &&
             (fromAccountId == null || task.fromAccountId == fromAccountId) &&
             (targetId == null || task.targetId == targetId) &&
+            (allowLocalDevOnly || !task.localDevOnly) &&
             task.retryCount < task.maxRetryCount &&
             (task.nextRetryAt == null || task.nextRetryAt! <= now))
         .toList();
