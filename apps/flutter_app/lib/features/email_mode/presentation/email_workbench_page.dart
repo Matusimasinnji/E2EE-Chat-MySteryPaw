@@ -599,8 +599,8 @@ class _EmailWorkbenchPageState extends ConsumerState<EmailWorkbenchPage> {
         outboxRepository: ref.read(emailOutboxRepositoryProvider),
       ).sendTask(userId: task.userId, taskId: task.id);
       _showSnack('SMTP 发送成功。');
-    } catch (error) {
-      _showSnack('SMTP 发送失败：$error');
+    } catch (_) {
+      _showSnack(_friendlyTaskError(task));
     } finally {
       _invalidateTasks(task.targetId);
       ref.invalidate(emailAccountsProvider);
@@ -848,7 +848,7 @@ class _EmailWorkbenchPageState extends ConsumerState<EmailWorkbenchPage> {
             const ListTile(
               leading: Icon(Icons.mark_email_read_outlined),
               title: Text('收件箱扫描结果'),
-              subtitle: Text('本轮只做手动扫描和解密预览，不会自动写入聊天。'),
+              subtitle: Text('可解密的消息可以写入邮箱聊天。底层密钥包会自动处理。'),
             ),
             for (final scan in results) ...[
               ListTile(
@@ -868,44 +868,41 @@ class _EmailWorkbenchPageState extends ConsumerState<EmailWorkbenchPage> {
                 ),
               ),
               for (final result in scan.results)
-                ListTile(
-                  leading: Icon(
-                    result.canApply
-                        ? Icons.download_done_outlined
-                        : Icons.info_outline,
+                if (!_hideScanResult(result))
+                  ListTile(
+                    leading: Icon(
+                      result.canApply
+                          ? Icons.download_done_outlined
+                          : Icons.info_outline,
+                    ),
+                    title: Text(_scanResultTitle(result)),
+                    subtitle: Text(
+                      _scanResultSubtitle(result),
+                    ),
+                    trailing: _scanResultAction(
+                          context: context,
+                          userId: userId,
+                          scan: scan,
+                          result: result,
+                          service: service,
+                        ) ??
+                        (result.canApply
+                            ? FilledButton(
+                                onPressed: () async {
+                                  final applied = await service.applyScanResult(
+                                    userId: userId,
+                                    result: result,
+                                    localDevOnly: true,
+                                  );
+                                  if (!context.mounted) return;
+                                  Navigator.of(context).pop();
+                                  if (!mounted) return;
+                                  _showSnack(applied.message ?? '已写入聊天。');
+                                },
+                                child: const Text('写入聊天'),
+                              )
+                            : null),
                   ),
-                  title: Text(result.packageId),
-                  subtitle: Text(
-                    [
-                      result.status.name,
-                      result.payload?.type.name ?? '',
-                      result.error ?? '',
-                    ].where((item) => item.isNotEmpty).join(' / '),
-                  ),
-                  trailing: _scanResultAction(
-                        context: context,
-                        userId: userId,
-                        scan: scan,
-                        result: result,
-                        service: service,
-                      ) ??
-                      (result.canApply
-                          ? FilledButton(
-                              onPressed: () async {
-                                final applied = await service.applyScanResult(
-                                  userId: userId,
-                                  result: result,
-                                  localDevOnly: true,
-                                );
-                                if (!context.mounted) return;
-                                Navigator.of(context).pop();
-                                if (!mounted) return;
-                                _showSnack(applied.message ?? '已写入聊天。');
-                              },
-                              child: const Text('写入聊天'),
-                            )
-                          : null),
-                ),
             ],
           ],
         ),
@@ -979,6 +976,50 @@ class _EmailWorkbenchPageState extends ConsumerState<EmailWorkbenchPage> {
       );
     }
     return null;
+  }
+
+  bool _hideScanResult(MailImapPackageResult result) {
+    final payload = result.payload;
+    return payload is MailKeyPackageInnerPayload ||
+        payload is MailKeyCrossCheckInnerPayload ||
+        payload is MailAttachmentChunkInnerPayload ||
+        result.status == MailPackageImportStatus.duplicatePackage;
+  }
+
+  String _scanResultTitle(MailImapPackageResult result) {
+    final payload = result.payload;
+    if (payload is MailMessageInnerPayload) return '收到一条邮箱消息';
+    if (payload is MailAttachmentManifestInnerPayload) return '收到一个附件';
+    if (payload is MailReceiptInnerPayload) return '收到发送回执';
+    if (payload is MailRevokeInnerPayload) return '收到撤回请求';
+    if (payload is MailResendRequestInnerPayload) return '收到重传请求';
+    if (result.status == MailPackageImportStatus.decryptFailed) {
+      return '无法解密';
+    }
+    if (result.status == MailPackageImportStatus.invalidEnvelope) {
+      return '无法识别邮件包';
+    }
+    return '邮箱包';
+  }
+
+  String _scanResultSubtitle(MailImapPackageResult result) {
+    final payload = result.payload;
+    if (payload is MailMessageInnerPayload) {
+      return result.canApply ? '可写入聊天' : '无法匹配本地会话';
+    }
+    if (payload is MailAttachmentManifestInnerPayload) {
+      return '附件信息已收到，可继续等待分片';
+    }
+    if (payload is MailReceiptInnerPayload) return '可更新发送状态';
+    if (payload is MailRevokeInnerPayload) return '可标记消息已撤回';
+    if (payload is MailResendRequestInnerPayload) return '可生成重传任务';
+    if (result.status == MailPackageImportStatus.decryptFailed) {
+      return '无法解密，请确认对方密钥是否正确';
+    }
+    if (result.status == MailPackageImportStatus.invalidEnvelope) {
+      return '加密包格式错误';
+    }
+    return '已处理';
   }
 
   Future<void> _applyMessageScanResult({
@@ -1740,7 +1781,6 @@ class _EmailTargetList extends ConsumerWidget {
             ),
           ],
         ),
-        const _RecentOutboxGroup(),
       ],
     );
   }
@@ -1819,22 +1859,31 @@ class _ContactEmailTargetTile extends ConsumerWidget {
           }
         }
         defaultEmail ??= sendable.isNotEmpty ? sendable.first : null;
-        final latest = tasks.valueOrNull?.isEmpty == false
-            ? tasks.valueOrNull!.first
-            : null;
+        final latest = _latestVisibleTask(tasks.valueOrNull);
         return ListTile(
           leading: CircleAvatar(child: Text(_avatarText(contact.title))),
           title: Text(contact.title),
           subtitle: Text(
             [
-              '${active.length} 个绑定邮箱',
-              defaultEmail?.email ?? '未设置默认邮箱',
-              latest == null ? '暂无邮件任务' : '最近任务：${latest.status.label}',
+              latest?.plaintextPreviewLocalOnly ??
+                  defaultEmail?.email ??
+                  '${active.length} 个绑定邮箱',
+              if (latest != null) _friendlyTaskStatus(latest),
             ].join(' / '),
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
           ),
-          trailing: const Icon(Icons.chevron_right),
+          trailing: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Text(
+                latest == null ? '' : _shortTime(latest.updatedAt),
+                style: Theme.of(context).textTheme.labelSmall,
+              ),
+              const Icon(Icons.chevron_right),
+            ],
+          ),
           onTap: () => onTap(
             _EmailTarget.contact(
               targetId: contact.id,
@@ -1870,71 +1919,35 @@ class _CustomEmailTargetTile extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final tasks = ref.watch(emailOutboxTasksForTargetProvider(recipient.id));
-    final latest =
-        tasks.valueOrNull?.isEmpty == false ? tasks.valueOrNull!.first : null;
+    final latest = _latestVisibleTask(tasks.valueOrNull);
     return ListTile(
       leading: const CircleAvatar(child: Icon(Icons.alternate_email_outlined)),
       title: Text(recipient.title),
       subtitle: Text(
         [
           recipient.emailAddress,
-          latest == null ? '暂无邮件任务' : '最近任务：${latest.status.label}',
+          if (latest != null) _friendlyTaskStatus(latest),
         ].join(' / '),
         maxLines: 2,
         overflow: TextOverflow.ellipsis,
       ),
-      trailing: const Icon(Icons.chevron_right),
+      trailing: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Text(
+            latest == null ? '' : _shortTime(latest.updatedAt),
+            style: Theme.of(context).textTheme.labelSmall,
+          ),
+          const Icon(Icons.chevron_right),
+        ],
+      ),
       onTap: () => onTap(
         _EmailTarget.customRecipient(
           targetId: recipient.id,
           title: recipient.title,
           emailAddress: recipient.emailAddress,
         ),
-      ),
-    );
-  }
-}
-
-class _RecentOutboxGroup extends ConsumerWidget {
-  const _RecentOutboxGroup();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final tasks = ref.watch(emailOutboxTasksProvider);
-    return SettingsGroup(
-      title: '最近邮件任务',
-      children: tasks.when(
-        data: (items) {
-          final visibleItems =
-              items.where((task) => !_isDebugOnlyTask(task)).toList();
-          if (visibleItems.isEmpty) {
-            return const [
-              SettingsRow(
-                title: '暂无任务',
-                subtitle: '在对象页输入内容后会生成本地加密包任务。',
-                leading: Icon(Icons.outbox_outlined),
-              ),
-            ];
-          }
-          return [
-            for (final task in visibleItems.take(5))
-              ListTile(
-                leading: const Icon(Icons.outbox_outlined),
-                title: Text(task.toEmail),
-                subtitle: Text(
-                  [
-                    task.isPlaceholderPackage ? '占位包/演示包' : '本地加密包',
-                    task.status.label,
-                    task.error ?? '',
-                  ].where((line) => line.isNotEmpty).join(' / '),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-          ];
-        },
-        loading: () => const [ListTile(title: Text('正在加载邮件任务...'))],
-        error: (error, _) => [ListTile(title: Text('邮件任务加载失败：$error'))],
       ),
     );
   }
@@ -1991,75 +2004,45 @@ class _EmailThreadView extends ConsumerWidget {
                 ),
               ),
               const SizedBox(height: 12),
-              const Card(
-                elevation: 0,
-                child: ListTile(
-                  leading: Icon(Icons.info_outline),
-                  title: Text('当前生成本地可解密邮件包'),
-                  subtitle: Text(MailPayloadCryptoService.localDevWarning),
-                ),
-              ),
-              const SizedBox(height: 12),
               ...tasks.when(
                 data: (items) {
                   final visibleItems = items
                       .where((task) => !_isDebugOnlyTask(task))
                       .toList(growable: false);
-                  if (visibleItems.isEmpty) {
-                    return const [
-                      Card(
-                        elevation: 0,
-                        child: ListTile(
-                          leading: Icon(Icons.outbox_outlined),
-                          title: Text('暂无邮件任务'),
-                          subtitle: Text('在底部输入内容后，会生成待发送本地加密包。'),
-                        ),
-                      ),
-                    ];
-                  }
                   return [
-                    for (final task in visibleItems)
-                      _EmailTaskCard(
-                        task: task,
-                        allTasks: items,
-                        onCopy: onCopyTask,
-                        onManualSent: onManualSent,
-                        onCancel: onCancelTask,
-                        onRestoreReady: onRestoreReady,
-                        onSend: onSendTask,
-                        onShowDetails: onShowDetails,
-                        onDelete: onDeleteTask,
-                      ),
-                    if (DateTime.now().millisecondsSinceEpoch < 0)
-                      for (final task in items)
-                        Card(
-                          elevation: 0,
-                          child: ListTile(
-                            leading: const Icon(Icons.outbox_outlined),
-                            title: Text(
-                              task.isPlaceholderPackage
-                                  ? '占位包/演示包：${task.status.label}'
-                                  : '本地加密包：${task.status.label}',
+                    FutureBuilder<List<_EmailImportedBubble>>(
+                      future: _loadImportedBubbles(ref),
+                      builder: (context, snapshot) {
+                        final imported = snapshot.data ?? const [];
+                        final children = <Widget>[
+                          for (final bubble in imported)
+                            _ImportedEmailBubble(bubble: bubble),
+                          for (final task in visibleItems)
+                            _EmailTaskCard(
+                              task: task,
+                              allTasks: items,
+                              onCopy: onCopyTask,
+                              onManualSent: onManualSent,
+                              onCancel: onCancelTask,
+                              onRestoreReady: onRestoreReady,
+                              onSend: onSendTask,
+                              onShowDetails: onShowDetails,
+                              onDelete: onDeleteTask,
                             ),
-                            subtitle: Text(
-                              [
-                                '收件：${task.toEmail}',
-                                'packageId: ${task.packageId}',
-                                if (task.plaintextPreviewLocalOnly != null)
-                                  '本地预览：${task.plaintextPreviewLocalOnly}',
-                                task.error ?? '',
-                              ].where((line) => line.isNotEmpty).join('\n'),
+                        ];
+                        if (children.isEmpty) {
+                          return const Card(
+                            elevation: 0,
+                            child: ListTile(
+                              leading: Icon(Icons.chat_bubble_outline),
+                              title: Text('暂无邮件消息'),
+                              subtitle: Text('从底部输入内容后会显示为邮件聊天气泡。'),
                             ),
-                            isThreeLine: true,
-                            trailing: task.status == EmailOutboxTaskStatus.ready
-                                ? IconButton(
-                                    tooltip: '删除任务',
-                                    icon: const Icon(Icons.delete_outline),
-                                    onPressed: () => onDeleteTask(task),
-                                  )
-                                : null,
-                          ),
-                        ),
+                          );
+                        }
+                        return Column(children: children);
+                      },
+                    ),
                   ];
                 },
                 loading: () => const [
@@ -2082,6 +2065,90 @@ class _EmailThreadView extends ConsumerWidget {
           onAttachFile: onAttachFile,
         ),
       ],
+    );
+  }
+
+  Future<List<_EmailImportedBubble>> _loadImportedBubbles(WidgetRef ref) async {
+    final userId = ref.read(sessionControllerProvider).user?.id;
+    if (userId == null) return const [];
+    final cache = ref.read(conversationCacheRepositoryProvider);
+    final messages = await cache.readMessages(userId, target.targetId);
+    final plaintext = await cache.readPlaintextIndex(userId, target.targetId);
+    final bubbles = <_EmailImportedBubble>[];
+    for (final message in messages) {
+      Map<String, dynamic> header = const {};
+      try {
+        final decoded = jsonDecode(message.headerJson);
+        if (decoded is Map<String, dynamic>) header = decoded;
+      } catch (_) {}
+      if (header['source'] != 'email_import' &&
+          header['kind'] != 'email-import') {
+        continue;
+      }
+      bubbles.add(
+        _EmailImportedBubble(
+          text: plaintext[message.id] ?? '无法显示内容',
+          createdAt: message.createdAt.millisecondsSinceEpoch,
+          isMine: message.senderUserId == userId,
+          isRecalled: message.isRecalled,
+        ),
+      );
+    }
+    bubbles.sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    return bubbles;
+  }
+}
+
+class _EmailImportedBubble {
+  const _EmailImportedBubble({
+    required this.text,
+    required this.createdAt,
+    required this.isMine,
+    required this.isRecalled,
+  });
+
+  final String text;
+  final int createdAt;
+  final bool isMine;
+  final bool isRecalled;
+}
+
+class _ImportedEmailBubble extends StatelessWidget {
+  const _ImportedEmailBubble({required this.bubble});
+
+  final _EmailImportedBubble bubble;
+
+  @override
+  Widget build(BuildContext context) {
+    return Align(
+      alignment: bubble.isMine ? Alignment.centerRight : Alignment.centerLeft,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: MediaQuery.sizeOf(context).width * 0.72,
+        ),
+        child: Card(
+          elevation: 0,
+          color: bubble.isMine
+              ? Theme.of(context).colorScheme.primaryContainer
+              : Theme.of(context).colorScheme.surfaceContainerHighest,
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: bubble.isMine
+                  ? CrossAxisAlignment.end
+                  : CrossAxisAlignment.start,
+              children: [
+                Text(bubble.isRecalled ? '消息已撤回' : bubble.text),
+                const SizedBox(height: 4),
+                Text(
+                  _shortTime(bubble.createdAt),
+                  style: Theme.of(context).textTheme.labelSmall,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -2112,35 +2179,69 @@ class _EmailTaskCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final actions = _actions();
-    return Card(
-      elevation: 0,
-      child: Padding(
-        padding: const EdgeInsets.only(bottom: 8),
-        child: Column(
-          children: [
-            ListTile(
-              leading: const Icon(Icons.outbox_outlined),
-              title: Text(_bubbleTitle),
-              subtitle: Text(
-                [
-                  '收件：${task.toEmail}',
-                  '状态：$_bubbleStatus',
-                  if (task.plaintextPreviewLocalOnly != null)
-                    '本地预览：${task.plaintextPreviewLocalOnly}',
-                  task.error ?? '',
-                ].where((line) => line.isNotEmpty).join('\n'),
-              ),
-              isThreeLine: true,
-            ),
-            if (actions.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Wrap(spacing: 8, runSpacing: 4, children: actions),
+    return Align(
+      alignment: Alignment.centerRight,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: MediaQuery.sizeOf(context).width * 0.76,
+        ),
+        child: Card(
+          elevation: 0,
+          color: Theme.of(context).colorScheme.primaryContainer,
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      task.packageRole ==
+                              EmailOutboxPackageRole.attachmentManifest
+                          ? Icons.attach_file
+                          : Icons.mail_outline,
+                      size: 18,
+                    ),
+                    const SizedBox(width: 6),
+                    Flexible(child: Text(_bubbleTitle)),
+                  ],
                 ),
-              ),
-          ],
+                const SizedBox(height: 8),
+                Text(
+                  task.plaintextPreviewLocalOnly ??
+                      (task.packageRole ==
+                              EmailOutboxPackageRole.attachmentManifest
+                          ? '附件'
+                          : '邮件消息'),
+                  textAlign: TextAlign.right,
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  _bubbleStatus,
+                  style: Theme.of(context).textTheme.labelSmall,
+                ),
+                if (task.status == EmailOutboxTaskStatus.failed) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    _friendlyTaskError(task),
+                    style:
+                        TextStyle(color: Theme.of(context).colorScheme.error),
+                    textAlign: TextAlign.right,
+                  ),
+                ],
+                if (actions.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    alignment: WrapAlignment.end,
+                    children: actions,
+                  ),
+                ],
+              ],
+            ),
+          ),
         ),
       ),
     );
@@ -2209,11 +2310,9 @@ class _EmailTaskCard extends StatelessWidget {
 
   String get _bubbleTitle {
     if (task.packageRole == EmailOutboxPackageRole.attachmentManifest) {
-      return '附件邮件：${task.status.label}';
+      return '附件';
     }
-    return task.isPlaceholderPackage
-        ? '测试邮件：${task.status.label}'
-        : '邮箱消息：${task.status.label}';
+    return task.isPlaceholderPackage ? '测试邮件' : '邮箱消息';
   }
 
   String get _bubbleStatus {
@@ -2235,6 +2334,59 @@ bool _isDebugOnlyTask(EmailOutboxTask task) {
   return task.packageRole == EmailOutboxPackageRole.keyPackage ||
       task.packageRole == EmailOutboxPackageRole.keyCrossCheck ||
       task.packageRole == EmailOutboxPackageRole.attachmentChunk;
+}
+
+EmailOutboxTask? _latestVisibleTask(List<EmailOutboxTask>? tasks) {
+  final visible = (tasks ?? const <EmailOutboxTask>[])
+      .where((task) => !_isDebugOnlyTask(task))
+      .toList()
+    ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+  return visible.isEmpty ? null : visible.first;
+}
+
+String _friendlyTaskStatus(EmailOutboxTask task) {
+  if (task.dependencyTaskIds.isNotEmpty &&
+      task.status != EmailOutboxTaskStatus.sent &&
+      task.status != EmailOutboxTaskStatus.failed) {
+    return '等待密钥包';
+  }
+  return switch (task.status) {
+    EmailOutboxTaskStatus.ready => '待发送',
+    EmailOutboxTaskStatus.copied => '已复制',
+    EmailOutboxTaskStatus.manualSent => '已手动发送',
+    EmailOutboxTaskStatus.sending => '发送中',
+    EmailOutboxTaskStatus.sent => '已发送',
+    EmailOutboxTaskStatus.failed => '发送失败',
+    EmailOutboxTaskStatus.cancelled => '已取消',
+    EmailOutboxTaskStatus.draft => '草稿',
+  };
+}
+
+String _friendlyTaskError(EmailOutboxTask task) {
+  final raw = task.error?.toLowerCase() ?? '';
+  if (raw.contains('credential') ||
+      raw.contains('auth') ||
+      raw.contains('login')) {
+    return '邮箱登录失败，请检查 Gmail 授权码';
+  }
+  if (raw.contains('keypackage') || raw.contains('设备公钥')) {
+    return '缺少联系人设备密钥，请先扫码验证联系人';
+  }
+  if (raw.contains('decrypt')) return '无法解密，请确认对方密钥是否正确';
+  if (raw.contains('attachment')) return '附件还没接收完整';
+  return '发送失败，请重试';
+}
+
+String _shortTime(int millis) {
+  if (millis <= 0) return '';
+  final time = DateTime.fromMillisecondsSinceEpoch(millis);
+  final now = DateTime.now();
+  final hh = time.hour.toString().padLeft(2, '0');
+  final mm = time.minute.toString().padLeft(2, '0');
+  if (time.year == now.year && time.month == now.month && time.day == now.day) {
+    return '$hh:$mm';
+  }
+  return '${time.month}/${time.day} $hh:$mm';
 }
 
 class _EmailCommandInput extends StatelessWidget {
