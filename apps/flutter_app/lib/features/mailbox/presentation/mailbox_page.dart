@@ -27,6 +27,8 @@ class MailboxPage extends ConsumerStatefulWidget {
 }
 
 class _MailboxPageState extends ConsumerState<MailboxPage> {
+  static const double _connectivitySheetHeightFactor = 0.97;
+
   bool _sheetScheduled = false;
   _MailboxThreadSummary? _selectedThread;
 
@@ -47,12 +49,16 @@ class _MailboxPageState extends ConsumerState<MailboxPage> {
       }
     });
 
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final backgroundColor = isDark ? Colors.black : const Color(0xFFF2F2F7);
+    final foregroundColor = isDark ? Colors.white : const Color(0xFF111827);
+
     return Scaffold(
-      backgroundColor: Colors.black,
+      backgroundColor: backgroundColor,
       appBar: AppBar(
         centerTitle: false,
-        backgroundColor: Colors.black,
-        foregroundColor: Colors.white,
+        backgroundColor: backgroundColor,
+        foregroundColor: foregroundColor,
         surfaceTintColor: Colors.transparent,
         title: Text(
           _selectedThread == null ? '邮箱' : _selectedThread!.sender,
@@ -120,9 +126,10 @@ class _MailboxPageState extends ConsumerState<MailboxPage> {
     final hostContext = sheetContext ?? context;
     final result = await showModalBottomSheet<MailboxAccount>(
       context: hostContext,
+      useRootNavigator: true,
       isScrollControlled: true,
       showDragHandle: true,
-      backgroundColor: const Color(0xFF1C1C1E),
+      backgroundColor: Theme.of(context).colorScheme.surface,
       builder: (context) => const _MailboxConfigureSheet(),
     );
     if (result == null || !mounted || !hostContext.mounted) {
@@ -132,12 +139,17 @@ class _MailboxPageState extends ConsumerState<MailboxPage> {
 
     final ok = await showModalBottomSheet<bool>(
           context: hostContext,
+          useRootNavigator: true,
           isScrollControlled: true,
           enableDrag: false,
           isDismissible: false,
           showDragHandle: false,
-          backgroundColor: const Color(0xFF1C1C1E),
-          builder: (context) => _MailboxConnectivitySheet(account: result),
+          backgroundColor: Colors.transparent,
+          builder: (context) => FractionallySizedBox(
+            widthFactor: 1,
+            heightFactor: _connectivitySheetHeightFactor,
+            child: _MailboxConnectivitySheet(account: result),
+          ),
         ) ??
         false;
     if (ok) {
@@ -173,9 +185,10 @@ class _MailboxPageState extends ConsumerState<MailboxPage> {
     if (account == null || !mounted) return;
     await showModalBottomSheet<void>(
       context: context,
+      useRootNavigator: true,
       isScrollControlled: true,
       showDragHandle: true,
-      backgroundColor: const Color(0xFF1C1C1E),
+      backgroundColor: Theme.of(context).colorScheme.surface,
       builder: (context) => _SendToAddressSheet(
         userId: userId,
         account: account,
@@ -1196,6 +1209,7 @@ class _SendToAddressSheetState extends ConsumerState<_SendToAddressSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
     return SafeArea(
       top: false,
       child: SingleChildScrollView(
@@ -1211,10 +1225,9 @@ class _SendToAddressSheetState extends ConsumerState<_SendToAddressSheet> {
           children: [
             Text(
               '向指定邮箱发送',
-              style: Theme.of(context)
-                  .textTheme
-                  .titleLarge
-                  ?.copyWith(color: Colors.white),
+              style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                    color: colorScheme.onSurface,
+                  ),
             ),
             const SizedBox(height: 12),
             TextField(
@@ -1340,6 +1353,7 @@ class _MailboxConfigureSheetState extends State<_MailboxConfigureSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
     return SafeArea(
       top: false,
       child: SingleChildScrollView(
@@ -1355,10 +1369,9 @@ class _MailboxConfigureSheetState extends State<_MailboxConfigureSheet> {
           children: [
             Text(
               '配置邮箱',
-              style: Theme.of(context)
-                  .textTheme
-                  .titleLarge
-                  ?.copyWith(color: Colors.white),
+              style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                    color: colorScheme.onSurface,
+                  ),
             ),
             const SizedBox(height: 12),
             Wrap(
@@ -1472,7 +1485,12 @@ class _SocketModeSelector extends StatelessWidget {
       children: [
         SizedBox(
           width: 88,
-          child: Text(label, style: const TextStyle(color: Colors.white70)),
+          child: Text(
+            label,
+            style: TextStyle(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
         ),
         Expanded(
           child: SegmentedButton<MailSocketMode>(
@@ -1536,63 +1554,74 @@ class _MailboxConnectivitySheetState extends State<_MailboxConnectivitySheet> {
     final result = _result;
     final ok = result?.ok == true;
     final done = result != null;
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
     return SafeArea(
       top: false,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(24, 28, 24, 24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            AnimatedSwitcher(
-              duration: const Duration(milliseconds: 260),
-              transitionBuilder: (child, animation) {
-                return ScaleTransition(scale: animation, child: child);
-              },
-              child: !done
-                  ? const SizedBox.square(
-                      key: ValueKey('loading'),
-                      dimension: 56,
-                      child: CircularProgressIndicator(strokeWidth: 3),
-                    )
-                  : Icon(
-                      ok ? Icons.check_circle : Icons.error_outline,
-                      key: ValueKey(ok ? 'done' : 'failed'),
-                      size: 64,
-                      color: ok
-                          ? const Color(0xFF34C759)
-                          : Theme.of(context).colorScheme.error,
-                    ),
-            ),
-            const SizedBox(height: 18),
-            Text(
-              !done
-                  ? _checkingLabel!
-                  : ok
-                      ? '邮箱连通性测试通过'
-                      : '邮箱连通性测试失败',
-              style: Theme.of(context)
-                  .textTheme
-                  .titleMedium
-                  ?.copyWith(color: Colors.white),
-            ),
-            const SizedBox(height: 8),
-            if (!done)
-              const Text('正在测试IMAP登录', style: TextStyle(color: Colors.white70))
-            else
-              Text(
-                [
-                  'SMTP：${result.smtpOk ? '通过' : result.smtpMessage ?? '失败'}',
-                  'IMAP：${result.imapOk ? '通过' : result.imapMessage ?? '失败'}',
-                ].join('\n'),
-                style: const TextStyle(color: Colors.white70),
-                textAlign: TextAlign.center,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: colorScheme.surface,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(24, 28, 24, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.max,
+            children: [
+              const Spacer(),
+              AnimatedSwitcher(
+                duration: const Duration(milliseconds: 260),
+                transitionBuilder: (child, animation) {
+                  return ScaleTransition(scale: animation, child: child);
+                },
+                child: !done
+                    ? const SizedBox.square(
+                        key: ValueKey('loading'),
+                        dimension: 56,
+                        child: CircularProgressIndicator(strokeWidth: 3),
+                      )
+                    : Icon(
+                        ok ? Icons.check_circle : Icons.error_outline,
+                        key: ValueKey(ok ? 'done' : 'failed'),
+                        size: 64,
+                        color: ok
+                            ? const Color(0xFF34C759)
+                            : Theme.of(context).colorScheme.error,
+                      ),
               ),
-            const SizedBox(height: 22),
-            FilledButton(
-              onPressed: done ? () => Navigator.of(context).pop(ok) : null,
-              child: Text(ok ? '完成' : '关闭'),
-            ),
-          ],
+              const SizedBox(height: 18),
+              Text(
+                !done
+                    ? _checkingLabel!
+                    : ok
+                        ? '邮箱连通性测试通过'
+                        : '邮箱连通性测试失败',
+                style: theme.textTheme.titleMedium
+                    ?.copyWith(color: colorScheme.onSurface),
+              ),
+              const SizedBox(height: 8),
+              if (!done)
+                Text(
+                  '正在测试IMAP登录',
+                  style: TextStyle(color: colorScheme.onSurfaceVariant),
+                )
+              else
+                Text(
+                  [
+                    'SMTP：${result.smtpOk ? '通过' : result.smtpMessage ?? '失败'}',
+                    'IMAP：${result.imapOk ? '通过' : result.imapMessage ?? '失败'}',
+                  ].join('\n'),
+                  style: TextStyle(color: colorScheme.onSurfaceVariant),
+                  textAlign: TextAlign.center,
+                ),
+              const SizedBox(height: 22),
+              FilledButton(
+                onPressed: done ? () => Navigator.of(context).pop(ok) : null,
+                child: Text(ok ? '完成' : '关闭'),
+              ),
+              const Spacer(),
+            ],
+          ),
         ),
       ),
     );
@@ -1651,12 +1680,15 @@ class _MailBubble extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isMine = message.isMine;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final color = isMine
         ? Theme.of(context).colorScheme.primaryContainer
-        : const Color(0xFF1C1C1E);
+        : isDark
+            ? const Color(0xFF1C1C1E)
+            : Colors.white;
     final textColor = isMine
         ? Theme.of(context).colorScheme.onPrimaryContainer
-        : Colors.white;
+        : Theme.of(context).colorScheme.onSurface;
     return Align(
       alignment: isMine ? Alignment.centerRight : Alignment.centerLeft,
       child: ConstrainedBox(
@@ -1704,12 +1736,16 @@ class _DarkGroup extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-          child: Text(title, style: const TextStyle(color: Colors.white70)),
+          child: Text(
+            title,
+            style: TextStyle(color: colorScheme.onSurfaceVariant),
+          ),
         ),
         _DarkCard(child: Column(children: children)),
       ],
@@ -1724,13 +1760,14 @@ class _DarkCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
     return DefaultTextStyle.merge(
-      style: const TextStyle(color: Colors.white),
+      style: TextStyle(color: colorScheme.onSurface),
       child: IconTheme.merge(
-        data: const IconThemeData(color: Colors.white70),
+        data: IconThemeData(color: colorScheme.onSurfaceVariant),
         child: DecoratedBox(
           decoration: BoxDecoration(
-            color: const Color(0xFF1C1C1E),
+            color: colorScheme.surface,
             borderRadius: BorderRadius.circular(16),
           ),
           child: child,
@@ -1747,13 +1784,14 @@ class _MailboxEmptyView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(24),
         child: Text(
           text,
           textAlign: TextAlign.center,
-          style: const TextStyle(color: Colors.white70),
+          style: TextStyle(color: colorScheme.onSurfaceVariant),
         ),
       ),
     );

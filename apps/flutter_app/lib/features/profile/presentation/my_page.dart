@@ -1175,52 +1175,10 @@ class _MailModeAppRows extends ConsumerWidget {
   Future<bool> _confirmEnable(BuildContext context) async {
     return await showModalBottomSheet<bool>(
           context: context,
+          useRootNavigator: true,
           isScrollControlled: true,
-          showDragHandle: true,
-          backgroundColor: const Color(0xFF1C1C1E),
-          builder: (context) => SafeArea(
-            top: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      Icon(
-                        Icons.warning_amber_outlined,
-                        color: Theme.of(context).colorScheme.error,
-                      ),
-                      const SizedBox(width: 10),
-                      Text(
-                        '开启邮件模式',
-                        style: Theme.of(context)
-                            .textTheme
-                            .titleLarge
-                            ?.copyWith(color: Colors.white),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  const Text(
-                    '邮件模式仍处于重构前的实验入口。邮件服务商可能记录元数据，错误配置可能导致连接失败或泄露邮箱地址。当前不会把它描述为生产级安全能力。',
-                    style: TextStyle(color: Colors.white70, height: 1.4),
-                  ),
-                  const SizedBox(height: 18),
-                  FilledButton.icon(
-                    onPressed: () => Navigator.of(context).pop(true),
-                    icon: const Icon(Icons.check),
-                    label: const Text('了解风险并开启'),
-                  ),
-                  TextButton(
-                    onPressed: () => Navigator.of(context).pop(false),
-                    child: const Text('取消'),
-                  ),
-                ],
-              ),
-            ),
-          ),
+          backgroundColor: Colors.transparent,
+          builder: (context) => const _MailModeConsentSheet(),
         ) ??
         false;
   }
@@ -1255,6 +1213,160 @@ class _MailModeAppRows extends ConsumerWidget {
           ],
         );
       },
+    );
+  }
+}
+
+class _MailModeConsentSheet extends StatefulWidget {
+  const _MailModeConsentSheet();
+
+  @override
+  State<_MailModeConsentSheet> createState() => _MailModeConsentSheetState();
+}
+
+class _MailModeConsentSheetState extends State<_MailModeConsentSheet> {
+  static const _heightFactor = 0.97;
+
+  final _controller = PageController();
+  var _index = 0;
+
+  static const _pages = [
+    (
+      icon: Icons.alternate_email_outlined,
+      title: '开启邮件模式',
+      body: '邮件模式会在底部栏显示邮箱入口，用于通过邮箱收发加密载荷。它是实验入口，不应被理解为生产级安全能力。',
+    ),
+    (
+      icon: Icons.warning_amber_outlined,
+      title: '理解邮件元数据',
+      body: '邮件服务商可能记录发件人、收件人、时间、IP、主题等元数据。端到端加密只能保护消息内容，不能隐藏所有邮件网络痕迹。',
+    ),
+    (
+      icon: Icons.settings_outlined,
+      title: '后续配置位置',
+      body: '开启后进入底部栏的“邮箱”，可以添加邮箱账号、测试 SMTP/IMAP 连通性、管理邮箱模式联系人和发送偏好。',
+    ),
+  ];
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _goToPage(int page) {
+    _controller.animateToPage(
+      page,
+      duration: const Duration(milliseconds: 260),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    return SafeArea(
+      top: false,
+      bottom: false,
+      child: Align(
+        alignment: Alignment.bottomCenter,
+        child: SizedBox(
+          height: MediaQuery.sizeOf(context).height * _heightFactor,
+          width: double.infinity,
+          child: Card(
+            margin: EdgeInsets.zero,
+            color: colorScheme.surface,
+            shape: const RoundedRectangleBorder(
+              borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+            ),
+            child: Column(
+              children: [
+                const SizedBox(height: 6),
+                Expanded(
+                  child: PageView.builder(
+                    controller: _controller,
+                    physics: const NeverScrollableScrollPhysics(),
+                    itemCount: _pages.length,
+                    onPageChanged: (value) => setState(() => _index = value),
+                    itemBuilder: (context, index) {
+                      final page = _pages[index];
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 24),
+                        child: Column(
+                          children: [
+                            const SizedBox(height: 24),
+                            Icon(
+                              page.icon,
+                              size: 64,
+                              color: colorScheme.onSurface,
+                            ),
+                            const SizedBox(height: 22),
+                            Text(
+                              page.title,
+                              textAlign: TextAlign.center,
+                              style: theme.textTheme.headlineSmall?.copyWith(
+                                fontWeight: FontWeight.w800,
+                                color: colorScheme.onSurface,
+                                height: 1.18,
+                                fontSize: 28,
+                              ),
+                            ),
+                            const SizedBox(height: 20),
+                            Text(
+                              page.body,
+                              textAlign: TextAlign.center,
+                              style: theme.textTheme.bodyLarge?.copyWith(
+                                height: 1.7,
+                                color: colorScheme.onSurfaceVariant,
+                                fontSize: 16,
+                              ),
+                            ),
+                            const Spacer(),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 16,
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      FilledButton(
+                        onPressed: _index == _pages.length - 1
+                            ? () => Navigator.of(context).pop(true)
+                            : () => _goToPage(_index + 1),
+                        style: FilledButton.styleFrom(
+                          minimumSize: const Size.fromHeight(52),
+                        ),
+                        child: Text(
+                          _index == _pages.length - 1 ? '了解风险并开启' : '继续',
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      TextButton(
+                        onPressed: () {
+                          if (_index == 0) {
+                            Navigator.of(context).pop(false);
+                          } else {
+                            _goToPage(_index - 1);
+                          }
+                        },
+                        child: Text(_index == 0 ? '取消' : '返回上一页'),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

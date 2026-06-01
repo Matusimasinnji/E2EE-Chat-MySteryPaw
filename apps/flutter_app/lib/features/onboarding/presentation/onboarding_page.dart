@@ -12,6 +12,7 @@ class OnboardingPage extends StatefulWidget {
 
 class _OnboardingPageState extends State<OnboardingPage> {
   static const _seenKey = 'onboarding.seen.v1';
+  static const _drawerHeightFactor = 0.97;
 
   final _controller = PageController();
   var _index = 0;
@@ -86,81 +87,110 @@ class _OnboardingPageState extends State<OnboardingPage> {
     return Scaffold(
       backgroundColor: Colors.black,
       body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(24, 18, 24, 24),
-          child: Column(
-            children: [
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton(
-                  onPressed: _finish,
-                  child: const Text('跳过'),
-                ),
+        top: false,
+        bottom: false,
+        child: Align(
+          alignment: Alignment.bottomCenter,
+          child: SizedBox(
+            height: MediaQuery.sizeOf(context).height * _drawerHeightFactor,
+            width: double.infinity,
+            child: Card(
+              margin: EdgeInsets.zero,
+              color: Theme.of(context).colorScheme.surface,
+              shape: const RoundedRectangleBorder(
+                borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
               ),
-              Expanded(
-                child: PageView.builder(
-                  controller: _controller,
-                  itemCount: _items.length,
-                  onPageChanged: (value) => setState(() => _index = value),
-                  itemBuilder: (context, index) {
-                    final item = _items[index];
-                    return Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        SvgPicture.asset(
-                          item.asset,
-                          height: 180,
-                          color: Colors.white,
-                        ),
-                        const SizedBox(height: 36),
-                        Text(
-                          item.title,
-                          textAlign: TextAlign.center,
-                          style: Theme.of(context)
-                              .textTheme
-                              .headlineMedium
-                              ?.copyWith(
-                                color: Colors.white,
-                                fontWeight: FontWeight.w700,
-                              ),
-                        ),
-                        const SizedBox(height: 12),
-                        Text(
-                          item.body,
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(
-                              color: Colors.white70, height: 1.5),
-                        ),
-                      ],
-                    );
-                  },
-                ),
-              ),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  for (var i = 0; i < _items.length; i += 1)
-                    AnimatedContainer(
-                      duration: const Duration(milliseconds: 180),
-                      width: i == _index ? 22 : 7,
-                      height: 7,
-                      margin: const EdgeInsets.symmetric(horizontal: 4),
-                      decoration: BoxDecoration(
-                        color: i == _index ? Colors.white : Colors.white30,
-                        borderRadius: BorderRadius.circular(99),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(24, 18, 24, 24),
+                child: Column(
+                  children: [
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton(
+                        onPressed: _finish,
+                        child: const Text('跳过'),
                       ),
                     ),
-                ],
-              ),
-              const SizedBox(height: 18),
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton(
-                  onPressed: _next,
-                  child: Text(_index == _items.length - 1 ? '开始使用' : '继续'),
+                    Expanded(
+                      child: PageView.builder(
+                        controller: _controller,
+                        physics: const NeverScrollableScrollPhysics(),
+                        itemCount: _items.length,
+                        onPageChanged: (value) =>
+                            setState(() => _index = value),
+                        itemBuilder: (context, index) {
+                          final item = _items[index];
+                          return Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              SvgPicture.asset(
+                                item.asset,
+                                height: 180,
+                                color: Theme.of(context).colorScheme.onSurface,
+                              ),
+                              const SizedBox(height: 36),
+                              Text(
+                                item.title,
+                                textAlign: TextAlign.center,
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .headlineMedium
+                                    ?.copyWith(
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .onSurface,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                              ),
+                              const SizedBox(height: 12),
+                              Text(
+                                item.body,
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .onSurfaceVariant,
+                                  height: 1.5,
+                                ),
+                              ),
+                            ],
+                          );
+                        },
+                      ),
+                    ),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        for (var i = 0; i < _items.length; i += 1)
+                          AnimatedContainer(
+                            duration: const Duration(milliseconds: 180),
+                            width: i == _index ? 22 : 7,
+                            height: 7,
+                            margin: const EdgeInsets.symmetric(horizontal: 4),
+                            decoration: BoxDecoration(
+                              color: i == _index
+                                  ? Theme.of(context).colorScheme.primary
+                                  : Theme.of(context)
+                                      .colorScheme
+                                      .outlineVariant,
+                              borderRadius: BorderRadius.circular(99),
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 18),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton(
+                        onPressed: _next,
+                        child:
+                            Text(_index == _items.length - 1 ? '开始使用' : '继续'),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-            ],
+            ),
           ),
         ),
       ),

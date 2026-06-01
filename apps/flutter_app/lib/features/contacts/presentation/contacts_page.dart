@@ -93,6 +93,7 @@ class ContactsPage extends ConsumerWidget {
     final result = await showModalBottomSheet<
         ({UserSearchResult user, String kind, String value})>(
       context: context,
+      useRootNavigator: true,
       isScrollControlled: true,
       showDragHandle: true,
       builder: (context) => _AddContactSheet(initialScan: initialScan),

@@ -31,7 +31,8 @@ class ConversationListPage extends ConsumerStatefulWidget {
 }
 
 class _ConversationListPageState extends ConsumerState<ConversationListPage> {
-  static const double _sheetMaxHeightFactor = 0.95; // 抽屉默认高度占比，可在此统一调整
+  static const double _newConversationSheetHeightFactor = 0.5;
+  static const double _searchSheetHeightFactor = 0.97;
   bool _selecting = false;
   final Set<String> _selectedConversationIds = <String>{};
   final _searchController = TextEditingController();
@@ -46,9 +47,10 @@ class _ConversationListPageState extends ConsumerState<ConversationListPage> {
       BuildContext context, WidgetRef ref) async {
     final conversation = await showModalBottomSheet<ConversationSummary>(
       context: context,
+      useRootNavigator: true,
       isScrollControlled: true,
       builder: (context) => const FractionallySizedBox(
-        heightFactor: _sheetMaxHeightFactor,
+        heightFactor: _newConversationSheetHeightFactor,
         child: _NewConversationSheet(),
       ),
     );
@@ -242,12 +244,13 @@ class _ConversationListPageState extends ConsumerState<ConversationListPage> {
     _searchController.clear();
     await showModalBottomSheet<void>(
       context: context,
+      useRootNavigator: true,
       isScrollControlled: true,
       showDragHandle: true,
       builder: (context) => StatefulBuilder(
         builder: (context, setSheetState) => SafeArea(
           child: FractionallySizedBox(
-              heightFactor: _sheetMaxHeightFactor,
+              heightFactor: _searchSheetHeightFactor,
               child: Padding(
                 padding: EdgeInsets.fromLTRB(
                   16,

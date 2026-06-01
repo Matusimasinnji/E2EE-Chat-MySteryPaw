@@ -20,6 +20,7 @@ Future<void> showApiBaseUrlDialog(
 ) async {
   final draft = await showModalBottomSheet<_ApiChangeDraft>(
     context: context,
+    useRootNavigator: true,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
     builder: (context) => _ApiChangeDrawerPanel(
@@ -147,7 +148,7 @@ class _ApiChangeDrawerPanelState extends State<_ApiChangeDrawerPanel> {
                   Expanded(
                     child: PageView(
                       controller: _pageController,
-                      physics: const BouncingScrollPhysics(),
+                      physics: const NeverScrollableScrollPhysics(),
                       onPageChanged: (index) =>
                           setState(() => _pageIndex = index),
                       children: [
@@ -230,16 +231,34 @@ class _ApiChangeDrawerPanelState extends State<_ApiChangeDrawerPanel> {
                         ),
                         const SizedBox(height: 10),
                         if (_pageIndex == 1)
-                          TextButton(
-                            onPressed: () =>
-                                _continueFromEdit(resetToDefault: true),
-                            child: Text(
-                              '恢复官方默认 API',
-                              style: theme.textTheme.bodyLarge?.copyWith(
-                                color: theme.colorScheme.primary,
-                                fontWeight: FontWeight.w700,
+                          Row(
+                            children: [
+                              Expanded(
+                                child: TextButton(
+                                  onPressed: () => Navigator.of(context).pop(),
+                                  child: Text(
+                                    '取消',
+                                    style: theme.textTheme.bodyLarge?.copyWith(
+                                      color: theme.colorScheme.primary,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
                               ),
-                            ),
+                              Expanded(
+                                child: TextButton(
+                                  onPressed: () =>
+                                      _continueFromEdit(resetToDefault: true),
+                                  child: Text(
+                                    '恢复官方默认 API',
+                                    style: theme.textTheme.bodyLarge?.copyWith(
+                                      color: theme.colorScheme.primary,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
                           )
                         else
                           TextButton(
