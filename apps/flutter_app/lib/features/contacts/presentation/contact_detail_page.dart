@@ -1,6 +1,5 @@
 import 'dart:convert';
 import 'dart:math';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,7 +8,6 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../../core/auth/session_controller.dart';
-import '../../../core/errors/app_error.dart';
 import '../../../security/identity_key_manager.dart';
 import '../../../security/safety_code.dart';
 import '../../../security/safety_code_qr.dart';
@@ -17,10 +15,6 @@ import '../../../security/safety_verification_store.dart';
 import '../../conversations/data/conversation_dtos.dart';
 import '../../conversations/data/conversation_local_settings.dart';
 import '../../conversations/data/conversation_repository.dart';
-import '../../email_mode/data/email_account_models.dart';
-import '../../email_mode/data/contact_email_profile_sync.dart';
-import '../../email_mode/data/contact_device_key_store.dart';
-import '../../email_mode/data/email_mode_repository.dart';
 import '../../keys/data/device_key_repository.dart';
 import '../data/contact_repository.dart';
 
@@ -216,8 +210,6 @@ class ContactDetailPage extends ConsumerWidget {
                         ),
                         const SizedBox(height: 12),
                         _SafetyCodeSection(contact: contact),
-                        const SizedBox(height: 12),
-                        _ContactEmailSection(contact: contact),
                         const SizedBox(height: 12),
                         _BlockCard(
                           contact: contact,
@@ -482,14 +474,10 @@ class _ContactSafetyCodePageState
   }
 
   Future<SafetyCodeQrProfile> _buildQrProfile() async {
-    final emails = await ref
-        .read(emailModeRepositoryProvider)
-        .listContactEmails(widget.info.myUserId, widget.contact.id);
     return SafetyCodeQrProfile.create(
       contactId: widget.contact.id,
       identityFingerprint: widget.info.peerDevice.publicFingerprint,
       deviceFingerprint: widget.info.peerDevice.deviceId,
-      emails: emails,
       sign: (payload) =>
           ref.read(identityKeyManagerProvider).signIdentityPayload(payload),
     );
@@ -504,17 +492,6 @@ class _ContactSafetyCodePageState
         peerFingerprint: widget.info.peerDevice.publicFingerprint,
         safetyCodeHash: widget.info.safetyCode.rawHashHex,
         verifiedAt: DateTime.now(),
-      ),
-    );
-    await ContactDeviceKeyStore().upsert(
-      ContactDeviceKeyRecord(
-        userId: widget.info.myUserId,
-        contactId: widget.contact.id,
-        peerUserId: widget.contact.id,
-        device: widget.info.peerDevice,
-        importedAt: DateTime.now().millisecondsSinceEpoch,
-        source: 'safetyCode',
-        verifiedAt: DateTime.now().millisecondsSinceEpoch,
       ),
     );
   }
@@ -552,77 +529,11 @@ class _ContactSafetyCodePageState
 
     setState(() => _busy = true);
     await _markVerified();
-    if (profile.emails.isNotEmpty && mounted) {
-      await _confirmImportEmails(profile);
-    }
     if (!mounted) return;
     setState(() => _busy = false);
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('安全码已验证')),
     );
-  }
-
-  Future<void> _confirmImportEmails(SafetyCodeQrProfile profile) async {
-    final incoming = profile.emails
-        .map(
-          (email) => ContactEmailAddress(
-            id: _newId('qrmail'),
-            contactId: widget.contact.id,
-            email: email.email.trim().toLowerCase(),
-            remark: email.remark,
-            canReceiveFromThisAddress: email.canReceiveFromThisAddress,
-            canSendToThisAddress: email.canSendToThisAddress,
-            isDefaultSendTarget: false,
-            isDefaultReceiveIdentity: false,
-            verified: true,
-            verificationSource: ContactEmailVerificationSource.qrcode,
-            createdAt: DateTime.now(),
-            updatedAt: DateTime.now(),
-          ),
-        )
-        .toList(growable: false);
-    final confirmed = await showDialog<bool>(
-          context: context,
-          builder: (context) => AlertDialog(
-            title: const Text('导入邮箱资料'),
-            content: SizedBox(
-              width: double.maxFinite,
-              child: ListView(
-                shrinkWrap: true,
-                children: [
-                  const Text('确认后会写入该联系人的本地邮箱资料，不会上传服务器。'),
-                  const SizedBox(height: 12),
-                  for (final email in incoming)
-                    ListTile(
-                      dense: true,
-                      title: Text(email.email),
-                      subtitle: Text(email.remark.isEmpty
-                          ? '扫码添加'
-                          : '扫码添加 · ${email.remark}'),
-                    ),
-                ],
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(context).pop(false),
-                child: const Text('取消'),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.of(context).pop(true),
-                child: const Text('导入'),
-              ),
-            ],
-          ),
-        ) ??
-        false;
-    if (!confirmed) return;
-    await ref.read(emailModeRepositoryProvider).importContactEmails(
-          widget.info.myUserId,
-          widget.contact.id,
-          incoming,
-        );
-    ref.invalidate(contactEmailAddressesProvider(widget.contact.id));
   }
 
   @override
@@ -760,420 +671,6 @@ class _ContactSafetyCodePageState
   }
 }
 
-class _ContactEmailSection extends ConsumerWidget {
-  const _ContactEmailSection({required this.contact});
-
-  final ContactEntry contact;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final userId = ref.watch(sessionControllerProvider).user?.id;
-    final emails = ref.watch(contactEmailAddressesProvider(contact.id));
-    return _PlainCard(
-      child: Column(
-        children: [
-          ListTile(
-            leading: const Icon(Icons.alternate_email_outlined),
-            title: const Text('邮箱资料'),
-            subtitle: emails.when(
-              data: (items) {
-                final active = items.where((item) => !item.disabled).length;
-                return Text(active == 0 ? '未添加联系人邮箱' : '$active 个已启用邮箱');
-              },
-              loading: () => const Text('正在加载'),
-              error: (_, __) => const Text('加载失败'),
-            ),
-            trailing: IconButton(
-              tooltip: '添加邮箱',
-              icon: const Icon(Icons.add),
-              onPressed: userId == null
-                  ? null
-                  : () => _editEmail(context, ref, userId, contact),
-            ),
-          ),
-          emails.when(
-            data: (items) {
-              if (items.isEmpty) {
-                return Column(
-                  children: [
-                    const ListTile(
-                      title: Text('暂无邮箱'),
-                      subtitle: Text('可手动添加、扫码导入或通过来信发现后确认添加'),
-                    ),
-                    _ContactEmailActions(
-                      contact: contact,
-                      emails: items,
-                    ),
-                  ],
-                );
-              }
-              return Column(
-                children: [
-                  for (final email in items)
-                    _ContactEmailTile(
-                      email: email,
-                      onEdit: userId == null
-                          ? null
-                          : () => _editEmail(context, ref, userId, contact,
-                              existing: email),
-                      onDelete: userId == null
-                          ? null
-                          : () async {
-                              await ref
-                                  .read(emailModeRepositoryProvider)
-                                  .markContactEmailDisabled(
-                                    userId,
-                                    contact.id,
-                                    email.id,
-                                  );
-                              ref.invalidate(
-                                  contactEmailAddressesProvider(contact.id));
-                            },
-                    ),
-                  _ContactEmailActions(
-                    contact: contact,
-                    emails: items,
-                  ),
-                ],
-              );
-            },
-            loading: () => const Padding(
-              padding: EdgeInsets.all(16),
-              child: CircularProgressIndicator(strokeWidth: 2),
-            ),
-            error: (error, _) => ListTile(title: Text(error.toString())),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Future<void> _editEmail(
-    BuildContext context,
-    WidgetRef ref,
-    String userId,
-    ContactEntry contact, {
-    ContactEmailAddress? existing,
-  }) async {
-    final result = await showModalBottomSheet<ContactEmailAddress>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (context) => _ContactEmailEditSheet(
-        contactId: contact.id,
-        initial: existing,
-      ),
-    );
-    if (result == null) return;
-    await ref.read(emailModeRepositoryProvider).upsertContactEmail(
-          userId,
-          result,
-        );
-    ref.invalidate(contactEmailAddressesProvider(contact.id));
-  }
-}
-
-class _ContactEmailTile extends StatelessWidget {
-  const _ContactEmailTile({
-    required this.email,
-    required this.onEdit,
-    required this.onDelete,
-  });
-
-  final ContactEmailAddress email;
-  final VoidCallback? onEdit;
-  final VoidCallback? onDelete;
-
-  @override
-  Widget build(BuildContext context) {
-    final muted = email.disabled;
-    return ListTile(
-      enabled: !muted,
-      leading: Icon(email.verified
-          ? Icons.verified_outlined
-          : Icons.report_gmailerrorred_outlined),
-      title: Text(email.email),
-      subtitle: Text(
-        [
-          if (email.remark.isNotEmpty) email.remark,
-          if (email.canReceiveFromThisAddress) '可识别来信',
-          if (email.canSendToThisAddress) '可发送',
-          if (email.isDefaultSendTarget) '默认发信',
-          if (email.disabled) '已停用',
-          email.verificationSource.label,
-        ].join(' · '),
-        maxLines: 2,
-        overflow: TextOverflow.ellipsis,
-      ),
-      trailing: Wrap(
-        spacing: 4,
-        children: [
-          IconButton(
-            tooltip: '编辑',
-            icon: const Icon(Icons.edit_outlined),
-            onPressed: onEdit,
-          ),
-          IconButton(
-            tooltip: '停用',
-            icon: const Icon(Icons.delete_outline),
-            onPressed: onDelete,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _ContactEmailActions extends ConsumerWidget {
-  const _ContactEmailActions({
-    required this.contact,
-    required this.emails,
-  });
-
-  final ContactEntry contact;
-  final List<ContactEmailAddress> emails;
-
-  Future<DevicePublicKeys?> _loadPeerDevice(WidgetRef ref) async {
-    final devices = await ref
-        .read(conversationRepositoryProvider)
-        .listPublicDeviceKeysForUser(contact.id);
-    for (final device in devices) {
-      if (device.isActive && device.identityPublicKey.trim().isNotEmpty) {
-        return device;
-      }
-    }
-    return null;
-  }
-
-  Future<void> _exportQr(BuildContext context, WidgetRef ref) async {
-    try {
-      final peerDevice = await _loadPeerDevice(ref);
-      if (peerDevice == null) {
-        throw const AppError('缺少可校验的联系人身份密钥。');
-      }
-      final profile = await SafetyCodeQrProfile.create(
-        contactId: contact.id,
-        identityFingerprint: peerDevice.publicFingerprint,
-        deviceFingerprint: peerDevice.deviceId,
-        emails: emails,
-        sign: (payload) =>
-            ref.read(identityKeyManagerProvider).signIdentityPayload(payload),
-      );
-      if (!context.mounted) return;
-      await showDialog<void>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('导出二维码资料'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              QrImageView(
-                data: profile.encode(),
-                version: QrVersions.auto,
-                size: 240,
-                backgroundColor: Colors.white,
-              ),
-              const SizedBox(height: 12),
-              const Text('二维码只包含公开指纹、邮箱声明、时间和签名，不包含私钥或会话密钥。'),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text('关闭'),
-            ),
-          ],
-        ),
-      );
-    } on AppError catch (error) {
-      if (!context.mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(error.message)));
-    }
-  }
-
-  Future<void> _copySyncMessage(BuildContext context, WidgetRef ref) async {
-    final peerDevice = await _loadPeerDevice(ref);
-    if (peerDevice == null) {
-      if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('缺少可校验的联系人身份密钥')),
-      );
-      return;
-    }
-    final draft = ContactEmailProfileUpdate(
-      contactId: contact.id,
-      identityFingerprint: peerDevice.publicFingerprint,
-      emails: emails.where((email) => !email.disabled).toList(growable: false),
-      operation: ContactEmailProfileOperation.upsert,
-      createdAt: DateTime.now(),
-      signature: '',
-    );
-    final canonical = canonicalJson(draft.toJson(includeSignature: false));
-    final signature = await ref
-        .read(identityKeyManagerProvider)
-        .signIdentityPayload(canonical);
-    final signed = ContactEmailProfileUpdate(
-      contactId: draft.contactId,
-      identityFingerprint: draft.identityFingerprint,
-      emails: draft.emails,
-      operation: draft.operation,
-      createdAt: draft.createdAt,
-      signature: signature,
-    );
-    await Clipboard.setData(
-      ClipboardData(text: signed.encodeForEncryptedMessage()),
-    );
-    if (!context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('邮箱资料同步消息已生成，可通过 E2EE 消息发送')),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    return Column(
-      children: [
-        ListTile(
-          leading: const Icon(Icons.sync_outlined),
-          title: const Text('同步给对方'),
-          subtitle: const Text('生成联系人邮箱资料同步消息，发送前仍需走 E2EE 通道'),
-          onTap: () => _copySyncMessage(context, ref),
-        ),
-        ListTile(
-          leading: const Icon(Icons.qr_code_2_outlined),
-          title: const Text('导出二维码资料'),
-          subtitle: const Text('可让对方扫码导入这些邮箱声明'),
-          onTap: () => _exportQr(context, ref),
-        ),
-      ],
-    );
-  }
-}
-
-class _ContactEmailEditSheet extends StatefulWidget {
-  const _ContactEmailEditSheet({
-    required this.contactId,
-    this.initial,
-  });
-
-  final String contactId;
-  final ContactEmailAddress? initial;
-
-  @override
-  State<_ContactEmailEditSheet> createState() => _ContactEmailEditSheetState();
-}
-
-class _ContactEmailEditSheetState extends State<_ContactEmailEditSheet> {
-  late final TextEditingController _emailController =
-      TextEditingController(text: widget.initial?.email ?? '');
-  late final TextEditingController _remarkController =
-      TextEditingController(text: widget.initial?.remark ?? '');
-  late bool _canReceive = widget.initial?.canReceiveFromThisAddress ?? true;
-  late bool _canSend = widget.initial?.canSendToThisAddress ?? true;
-  late bool _defaultSend = widget.initial?.isDefaultSendTarget ?? false;
-  late bool _defaultReceive = widget.initial?.isDefaultReceiveIdentity ?? false;
-  late bool _verified = widget.initial?.verified ?? false;
-
-  @override
-  void dispose() {
-    _emailController.dispose();
-    _remarkController.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return SafeArea(
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(
-          16,
-          0,
-          16,
-          16 + MediaQuery.viewInsetsOf(context).bottom,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: _emailController,
-              keyboardType: TextInputType.emailAddress,
-              decoration: const InputDecoration(labelText: '邮箱地址'),
-            ),
-            const SizedBox(height: 8),
-            TextField(
-              controller: _remarkController,
-              decoration: const InputDecoration(labelText: '备注'),
-            ),
-            SwitchListTile(
-              value: _canReceive,
-              title: const Text('可接收来自此邮箱'),
-              onChanged: (value) => setState(() => _canReceive = value),
-            ),
-            SwitchListTile(
-              value: _canSend,
-              title: const Text('可发送到此邮箱'),
-              onChanged: (value) => setState(() => _canSend = value),
-            ),
-            SwitchListTile(
-              value: _defaultSend,
-              title: const Text('默认发送目标'),
-              onChanged: _canSend
-                  ? (value) => setState(() => _defaultSend = value)
-                  : null,
-            ),
-            SwitchListTile(
-              value: _defaultReceive,
-              title: const Text('默认来信识别邮箱'),
-              onChanged: _canReceive
-                  ? (value) => setState(() => _defaultReceive = value)
-                  : null,
-            ),
-            SwitchListTile(
-              value: _verified,
-              title: const Text('标记为已验证邮箱'),
-              subtitle: const Text('安全码未验证时请谨慎使用'),
-              onChanged: (value) => setState(() => _verified = value),
-            ),
-            const SizedBox(height: 8),
-            FilledButton(
-              onPressed: () {
-                final email = _emailController.text.trim().toLowerCase();
-                if (!email.contains('@') || !email.contains('.')) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('请输入有效邮箱地址')),
-                  );
-                  return;
-                }
-                final now = DateTime.now();
-                Navigator.of(context).pop(
-                  ContactEmailAddress(
-                    id: widget.initial?.id ?? _newId('mail'),
-                    contactId: widget.contactId,
-                    email: email,
-                    remark: _remarkController.text.trim(),
-                    canReceiveFromThisAddress: _canReceive,
-                    canSendToThisAddress: _canSend,
-                    isDefaultSendTarget: _canSend && _defaultSend,
-                    isDefaultReceiveIdentity: _canReceive && _defaultReceive,
-                    verified: _verified,
-                    verificationSource: widget.initial?.verificationSource ??
-                        ContactEmailVerificationSource.manual,
-                    createdAt: widget.initial?.createdAt ?? now,
-                    updatedAt: now,
-                    disabled: false,
-                  ),
-                );
-              },
-              child: const Text('保存'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 class _BlockCard extends StatelessWidget {
   const _BlockCard({
     required this.contact,
@@ -1293,9 +790,4 @@ String _formatTime(DateTime value) {
   String two(int n) => n.toString().padLeft(2, '0');
   return '${value.year}-${two(value.month)}-${two(value.day)} '
       '${two(value.hour)}:${two(value.minute)}';
-}
-
-String _newId(String prefix) {
-  final random = Random.secure().nextInt(1 << 32).toRadixString(16);
-  return '${prefix}_${DateTime.now().millisecondsSinceEpoch}_$random';
 }

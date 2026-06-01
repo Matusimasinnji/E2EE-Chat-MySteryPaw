@@ -11,9 +11,6 @@ import '../../../security/safety_verification_store.dart';
 import '../../contacts/data/contact_repository.dart';
 import '../../conversations/data/conversation_dtos.dart';
 import '../../conversations/data/conversation_repository.dart';
-import '../../email_mode/data/email_account_models.dart';
-import '../../email_mode/data/contact_device_key_store.dart';
-import '../../email_mode/data/email_mode_repository.dart';
 import '../../keys/data/device_key_repository.dart';
 
 class SafetyCodeScanPage extends ConsumerStatefulWidget {
@@ -80,7 +77,7 @@ class _SafetyCodeScanPageState extends ConsumerState<SafetyCodeScanPage> {
         context: context,
         builder: (context) => AlertDialog(
           title: const Text('高风险：安全码不一致'),
-          content: const Text('二维码中的身份指纹与该联系人不一致。不会覆盖本地安全码或邮箱资料。'),
+          content: const Text('二维码中的身份指纹与该联系人不一致。不会覆盖本地安全码。'),
           actions: [
             FilledButton(
               onPressed: () => Navigator.of(context).pop(),
@@ -109,21 +106,6 @@ class _SafetyCodeScanPageState extends ConsumerState<SafetyCodeScanPage> {
         verifiedAt: DateTime.now(),
       ),
     );
-    await ContactDeviceKeyStore().upsert(
-      ContactDeviceKeyRecord(
-        userId: myUserId,
-        contactId: verifiedContact.id,
-        peerUserId: verifiedContact.id,
-        device: peerDevice,
-        importedAt: DateTime.now().millisecondsSinceEpoch,
-        source: 'safetyCode',
-        verifiedAt: DateTime.now().millisecondsSinceEpoch,
-      ),
-    );
-
-    if (profile.emails.isNotEmpty && mounted) {
-      await _confirmImportEmails(myUserId, verifiedContact.id, profile.emails);
-    }
     if (!mounted) return;
     setState(() => _message = '${verifiedContact.title} 的安全码已验证');
   }
@@ -138,73 +120,6 @@ class _SafetyCodeScanPageState extends ConsumerState<SafetyCodeScanPage> {
       }
     }
     return null;
-  }
-
-  Future<void> _confirmImportEmails(
-    String myUserId,
-    String contactId,
-    List<SafetyCodeQrEmail> emails,
-  ) async {
-    final confirmed = await showDialog<bool>(
-          context: context,
-          builder: (context) => AlertDialog(
-            title: const Text('导入邮箱资料'),
-            content: SizedBox(
-              width: double.maxFinite,
-              child: ListView(
-                shrinkWrap: true,
-                children: [
-                  const Text('指纹已匹配。确认后导入二维码中的邮箱声明。'),
-                  const SizedBox(height: 12),
-                  for (final email in emails)
-                    ListTile(
-                      dense: true,
-                      title: Text(email.email),
-                      subtitle: Text(email.remark.isEmpty
-                          ? '扫码添加'
-                          : '扫码添加 · ${email.remark}'),
-                    ),
-                ],
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(context).pop(false),
-                child: const Text('取消'),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.of(context).pop(true),
-                child: const Text('导入'),
-              ),
-            ],
-          ),
-        ) ??
-        false;
-    if (!confirmed) return;
-    final now = DateTime.now();
-    await ref.read(emailModeRepositoryProvider).importContactEmails(
-          myUserId,
-          contactId,
-          emails
-              .map(
-                (email) => ContactEmailAddress(
-                  id: _newId('qrmail'),
-                  contactId: contactId,
-                  email: email.email.trim().toLowerCase(),
-                  remark: email.remark,
-                  canReceiveFromThisAddress: email.canReceiveFromThisAddress,
-                  canSendToThisAddress: email.canSendToThisAddress,
-                  isDefaultSendTarget: false,
-                  isDefaultReceiveIdentity: false,
-                  verified: true,
-                  verificationSource: ContactEmailVerificationSource.qrcode,
-                  createdAt: now,
-                  updatedAt: now,
-                ),
-              )
-              .toList(growable: false),
-        );
-    ref.invalidate(contactEmailAddressesProvider(contactId));
   }
 
   @override
@@ -254,9 +169,4 @@ class _SafetyCodeScanPageState extends ConsumerState<SafetyCodeScanPage> {
       ),
     );
   }
-}
-
-String _newId(String prefix) {
-  final random = Random.secure().nextInt(1 << 32).toRadixString(16);
-  return '${prefix}_${DateTime.now().millisecondsSinceEpoch}_$random';
 }

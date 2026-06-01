@@ -4,13 +4,13 @@ import 'package:go_router/go_router.dart';
 class AppBottomNav extends StatelessWidget {
   const AppBottomNav({
     required this.currentIndex,
-    required this.emailModeEnabled,
+    required this.mailModeEnabled,
     this.onDestinationSelected,
     super.key,
   });
 
   final int currentIndex;
-  final bool emailModeEnabled;
+  final bool mailModeEnabled;
   final ValueChanged<int>? onDestinationSelected;
 
   @override
@@ -26,7 +26,7 @@ class AppBottomNav extends StatelessWidget {
         selectedIcon: Icon(Icons.contacts),
         label: '联系人',
       ),
-      if (emailModeEnabled)
+      if (mailModeEnabled)
         const NavigationDestination(
           icon: Icon(Icons.alternate_email_outlined),
           selectedIcon: Icon(Icons.alternate_email),
@@ -58,7 +58,7 @@ class AppBottomNav extends StatelessWidget {
       context.go('/contacts');
       return;
     }
-    if (emailModeEnabled && index == 2) {
+    if (mailModeEnabled && index == 2) {
       context.go('/email');
       return;
     }

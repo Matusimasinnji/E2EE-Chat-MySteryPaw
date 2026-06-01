@@ -206,6 +206,20 @@ class _DeviceKeysPageState extends ConsumerState<DeviceKeysPage> {
     await _showBackupActions(backup);
   }
 
+  Future<void> _exportPublicKey(IdentityKeyRecord record) async {
+    final publicKeyText = [
+      'keyId: ${record.keyId}',
+      'fingerprint: ${record.fingerprint}',
+      'ed25519PublicKey: ${record.identityPublicKey}',
+      'x25519PublicKey: ${record.encryptionPublicKey}',
+    ].join('\n');
+    await Clipboard.setData(ClipboardData(text: publicKeyText));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('公钥已复制')),
+    );
+  }
+
   Future<void> _importBackup({required bool hasExistingKey}) async {
     final imported = await showModalBottomSheet<IdentityKeyRecord>(
       context: context,
@@ -611,6 +625,8 @@ class _DeviceKeysPageState extends ConsumerState<DeviceKeysPage> {
           onGenerate: _generate,
           onUpload: key == null || _busy ? null : _upload,
           onExport: key == null || _busy ? null : _exportBackup,
+          onExportPublicKey:
+              key == null || _busy ? null : () => _exportPublicKey(key),
           onImport:
               _busy ? null : () => _importBackup(hasExistingKey: key != null),
           onDelete: key == null || _busy ? null : _delete,
@@ -1414,6 +1430,7 @@ class _DeviceKeyBody extends StatelessWidget {
     required this.onGenerate,
     required this.onUpload,
     required this.onExport,
+    required this.onExportPublicKey,
     required this.onImport,
     required this.onDelete,
   });
@@ -1425,6 +1442,7 @@ class _DeviceKeyBody extends StatelessWidget {
   final Future<void> Function() onGenerate;
   final Future<void> Function()? onUpload;
   final Future<void> Function()? onExport;
+  final Future<void> Function()? onExportPublicKey;
   final Future<void> Function()? onImport;
   final Future<void> Function()? onDelete;
 
@@ -1566,6 +1584,14 @@ class _DeviceKeyBody extends StatelessWidget {
                 onPressed: onExport,
                 icon: const Icon(Icons.lock_outline),
                 label: const Text('备份密钥'),
+              ),
+            ),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: onExportPublicKey,
+                icon: const Icon(Icons.ios_share_outlined),
+                label: const Text('导出公钥'),
               ),
             ),
             SizedBox(

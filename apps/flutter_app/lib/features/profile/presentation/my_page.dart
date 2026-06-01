@@ -614,7 +614,7 @@ class MyPage extends ConsumerWidget {
               ),
               SettingsRow(
                 title: '应用',
-                subtitle: '外观、服务器、邮箱模式与更新',
+                subtitle: '外观、服务器、邮件模式与更新',
                 leading: const Icon(Icons.app_settings_alt_outlined),
                 onTap: () => _openSection(
                   context,
@@ -1119,25 +1119,78 @@ class _AppSection extends ConsumerWidget {
             ),
           ],
         ),
-        const _EmailModeAppRows(),
+        const _MailModeAppRows(),
       ],
     );
   }
 }
 
-final _emailModeAppRowsRefreshProvider = StateProvider<int>((ref) => 0);
+final _mailModeAppRowsRefreshProvider = StateProvider<int>((ref) => 0);
 
-class _EmailModeAppRows extends ConsumerWidget {
-  const _EmailModeAppRows();
+class _MailModeAppRows extends ConsumerWidget {
+  const _MailModeAppRows();
+
+  Future<bool> _confirmEnable(BuildContext context) async {
+    return await showModalBottomSheet<bool>(
+          context: context,
+          isScrollControlled: true,
+          showDragHandle: true,
+          backgroundColor: const Color(0xFF1C1C1E),
+          builder: (context) => SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.warning_amber_outlined,
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                      const SizedBox(width: 10),
+                      Text(
+                        '开启邮件模式',
+                        style: Theme.of(context)
+                            .textTheme
+                            .titleLarge
+                            ?.copyWith(color: Colors.white),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  const Text(
+                    '邮件模式仍处于重构前的实验入口。邮件服务商可能记录元数据，错误配置可能导致连接失败或泄露邮箱地址。当前不会把它描述为生产级安全能力。',
+                    style: TextStyle(color: Colors.white70, height: 1.4),
+                  ),
+                  const SizedBox(height: 18),
+                  FilledButton.icon(
+                    onPressed: () => Navigator.of(context).pop(true),
+                    icon: const Icon(Icons.check),
+                    label: const Text('了解风险并开启'),
+                  ),
+                  TextButton(
+                    onPressed: () => Navigator.of(context).pop(false),
+                    child: const Text('取消'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ) ??
+        false;
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    ref.watch(_emailModeAppRowsRefreshProvider);
+    ref.watch(_mailModeAppRowsRefreshProvider);
     final userId = ref.watch(sessionControllerProvider).user?.id;
     if (userId == null) return const SizedBox.shrink();
     final settings = ref.watch(conversationLocalSettingsProvider);
     return FutureBuilder<bool>(
-      future: settings.emailModeEnabled(userId),
+      future: settings.mailModeEnabled(userId),
       builder: (context, snapshot) {
         final enabled = snapshot.data ?? false;
         return SettingsGroup(
@@ -1145,22 +1198,17 @@ class _EmailModeAppRows extends ConsumerWidget {
           children: [
             SwitchListTile(
               secondary: const Icon(Icons.alternate_email_outlined),
-              title: const Text('邮箱模式'),
+              title: const Text('邮件模式'),
               subtitle: Text(
-                enabled ? '已开启，可通过邮箱传递端到端加密包' : '关闭，仍使用应用内网络通道',
+                enabled ? '已开启，底部栏显示邮箱入口' : '关闭，底部栏隐藏邮箱入口',
               ),
               value: enabled,
               onChanged: (value) async {
-                await settings.setEmailModeEnabled(userId, value);
-                ref.invalidate(emailModeEnabledProvider(userId));
-                ref.read(_emailModeAppRowsRefreshProvider.notifier).state++;
+                if (value && !await _confirmEnable(context)) return;
+                await settings.setMailModeEnabled(userId, value);
+                ref.invalidate(mailModeEnabledProvider(userId));
+                ref.read(_mailModeAppRowsRefreshProvider.notifier).state++;
               },
-            ),
-            SettingsRow(
-              title: '邮箱模式设置',
-              subtitle: '邮箱账号、安全收据、交叉验证与导入导出',
-              leading: const Icon(Icons.mail_outline),
-              onTap: () => context.push('/email-mode'),
             ),
           ],
         );

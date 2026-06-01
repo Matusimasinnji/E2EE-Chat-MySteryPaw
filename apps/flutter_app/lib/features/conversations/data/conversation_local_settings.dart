@@ -6,29 +6,10 @@ final conversationLocalSettingsProvider =
   return ConversationLocalSettings();
 });
 
-final emailModeEnabledProvider =
+final mailModeEnabledProvider =
     FutureProvider.family<bool, String>((ref, userId) {
-  return ref.watch(conversationLocalSettingsProvider).emailModeEnabled(userId);
+  return ref.watch(conversationLocalSettingsProvider).mailModeEnabled(userId);
 });
-
-enum MailReceiptMode {
-  off,
-  manual,
-  automatic,
-}
-
-enum MailKeyCrossCheckMode {
-  off,
-  standard,
-  strict,
-}
-
-enum MailPackagePaddingMode {
-  off,
-  pad16kb,
-  pad64kb,
-  pad256kb,
-}
 
 class ConversationLocalSettings {
   ConversationLocalSettings({FlutterSecureStorage? storage})
@@ -54,18 +35,8 @@ class ConversationLocalSettings {
       'conversation.$userId.autoDownloadBytes';
   String _syncCapturedMediaToGalleryKey(String userId) =>
       'conversation.$userId.syncCapturedMediaToGallery';
-  String _emailModeEnabledKey(String userId) =>
-      'conversation.$userId.emailModeEnabled';
-  String _mailReceiptModeKey(String userId) =>
-      'conversation.$userId.mailReceiptMode';
-  String _mailKeyCrossCheckModeKey(String userId) =>
-      'conversation.$userId.mailKeyCrossCheckMode';
-  String _mailStrictVerificationEnabledKey(String userId) =>
-      'conversation.$userId.mailStrictVerificationEnabled';
-  String _mailPrivacySubjectEnabledKey(String userId) =>
-      'conversation.$userId.mailPrivacySubjectEnabled';
-  String _mailPackagePaddingModeKey(String userId) =>
-      'conversation.$userId.mailPackagePaddingMode';
+  String _mailModeEnabledKey(String userId) =>
+      'conversation.$userId.mailModeEnabled';
   String _autoDownloadBytesPerConversationKey(
           String userId, String conversationId) =>
       'conversation.$userId.$conversationId.autoDownloadBytes';
@@ -222,95 +193,15 @@ class ConversationLocalSettings {
         : _storage.delete(key: key);
   }
 
-  Future<bool> emailModeEnabled(String userId) async {
-    return await _storage.read(key: _emailModeEnabledKey(userId)) == '1';
+  Future<bool> mailModeEnabled(String userId) async {
+    return await _storage.read(key: _mailModeEnabledKey(userId)) == '1';
   }
 
-  Future<void> setEmailModeEnabled(String userId, bool enabled) {
-    final key = _emailModeEnabledKey(userId);
+  Future<void> setMailModeEnabled(String userId, bool enabled) {
+    final key = _mailModeEnabledKey(userId);
     return enabled
         ? _storage.write(key: key, value: '1')
         : _storage.delete(key: key);
-  }
-
-  Future<MailReceiptMode> mailReceiptMode(String userId) async {
-    final raw = await _storage.read(key: _mailReceiptModeKey(userId));
-    return MailReceiptMode.values.firstWhere(
-      (mode) => mode.name == raw,
-      orElse: () => MailReceiptMode.off,
-    );
-  }
-
-  Future<void> setMailReceiptMode(String userId, MailReceiptMode mode) {
-    final key = _mailReceiptModeKey(userId);
-    return mode == MailReceiptMode.off
-        ? _storage.delete(key: key)
-        : _storage.write(key: key, value: mode.name);
-  }
-
-  Future<MailKeyCrossCheckMode> mailKeyCrossCheckMode(String userId) async {
-    final raw = await _storage.read(key: _mailKeyCrossCheckModeKey(userId));
-    return MailKeyCrossCheckMode.values.firstWhere(
-      (mode) => mode.name == raw,
-      orElse: () => MailKeyCrossCheckMode.off,
-    );
-  }
-
-  Future<void> setMailKeyCrossCheckMode(
-    String userId,
-    MailKeyCrossCheckMode mode,
-  ) {
-    final key = _mailKeyCrossCheckModeKey(userId);
-    return mode == MailKeyCrossCheckMode.off
-        ? _storage.delete(key: key)
-        : _storage.write(key: key, value: mode.name);
-  }
-
-  Future<bool> mailStrictVerificationEnabled(String userId) async {
-    return await _storage.read(
-            key: _mailStrictVerificationEnabledKey(userId)) ==
-        '1';
-  }
-
-  Future<void> setMailStrictVerificationEnabled(
-    String userId,
-    bool enabled,
-  ) {
-    final key = _mailStrictVerificationEnabledKey(userId);
-    return enabled
-        ? _storage.write(key: key, value: '1')
-        : _storage.delete(key: key);
-  }
-
-  Future<bool> mailPrivacySubjectEnabled(String userId) async {
-    final value =
-        await _storage.read(key: _mailPrivacySubjectEnabledKey(userId));
-    return value != '0';
-  }
-
-  Future<void> setMailPrivacySubjectEnabled(String userId, bool enabled) {
-    final key = _mailPrivacySubjectEnabledKey(userId);
-    return enabled
-        ? _storage.delete(key: key)
-        : _storage.write(key: key, value: '0');
-  }
-
-  Future<MailPackagePaddingMode> mailPackagePaddingMode(String userId) async {
-    final raw = await _storage.read(key: _mailPackagePaddingModeKey(userId));
-    return MailPackagePaddingMode.values.firstWhere(
-      (mode) => mode.name == raw,
-      orElse: () => MailPackagePaddingMode.off,
-    );
-  }
-
-  Future<void> setMailPackagePaddingMode(
-    String userId,
-    MailPackagePaddingMode mode,
-  ) {
-    final key = _mailPackagePaddingModeKey(userId);
-    return mode == MailPackagePaddingMode.off
-        ? _storage.delete(key: key)
-        : _storage.write(key: key, value: mode.name);
   }
 
   Future<void> setAutoDownloadBytesForConversation(

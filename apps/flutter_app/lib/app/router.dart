@@ -9,11 +9,8 @@ import '../features/auth/presentation/register_page.dart';
 import '../features/contacts/presentation/contacts_page.dart';
 import '../features/conversations/presentation/conversation_detail_page.dart';
 import '../features/conversations/presentation/conversation_list_page.dart';
-import '../features/email_mode/presentation/email_account_edit_page.dart';
-import '../features/email_mode/presentation/email_mode_page.dart';
-import '../features/email_mode/presentation/email_workbench_page.dart';
-import '../features/email_mode/presentation/mail_package_import_page.dart';
 import '../features/keys/presentation/device_keys_page.dart';
+import '../features/mailbox/presentation/mailbox_page.dart';
 import '../features/profile/presentation/app_lock_page.dart';
 import '../features/profile/presentation/my_page.dart';
 import '../features/profile/presentation/notification_settings_page.dart';
@@ -37,8 +34,6 @@ final routerProvider = Provider<GoRouter>((ref) {
           location == '/notification-settings' ||
           location == '/safety-code/scan' ||
           location == '/email' ||
-          location.startsWith('/email/contacts/') ||
-          location.startsWith('/email-mode') ||
           location == '/settings' ||
           location == '/device-keys';
 
@@ -89,7 +84,7 @@ final routerProvider = Provider<GoRouter>((ref) {
               GoRoute(
                 path: '/email',
                 pageBuilder: (context, state) => const NoTransitionPage(
-                  child: EmailWorkbenchPage(),
+                  child: MailboxPage(),
                 ),
               ),
             ],
@@ -108,12 +103,6 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/contacts/:contactId',
-        builder: (context, state) => ContactDetailPage(
-          contactId: state.pathParameters['contactId']!,
-        ),
-      ),
-      GoRoute(
-        path: '/email/contacts/:contactId',
         builder: (context, state) => ContactDetailPage(
           contactId: state.pathParameters['contactId']!,
         ),
@@ -141,24 +130,6 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/safety-code/scan',
         builder: (context, state) => const SafetyCodeScanPage(),
-      ),
-      GoRoute(
-        path: '/email-mode',
-        builder: (context, state) => const EmailModePage(),
-      ),
-      GoRoute(
-        path: '/email-mode/accounts/new',
-        builder: (context, state) => const EmailAccountEditPage(),
-      ),
-      GoRoute(
-        path: '/email-mode/accounts/:accountId/edit',
-        builder: (context, state) => EmailAccountEditPage(
-          accountId: state.pathParameters['accountId'],
-        ),
-      ),
-      GoRoute(
-        path: '/email-mode/import',
-        builder: (context, state) => const MailPackageImportPage(),
       ),
       GoRoute(
         path: '/update',

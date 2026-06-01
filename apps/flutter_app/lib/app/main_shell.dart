@@ -23,12 +23,12 @@ class MainShell extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final userId = ref.watch(sessionControllerProvider).user?.id;
-    final emailModeEnabled = userId == null
+    final mailModeEnabled = userId == null
         ? false
-        : ref.watch(emailModeEnabledProvider(userId)).valueOrNull ?? false;
+        : ref.watch(mailModeEnabledProvider(userId)).valueOrNull ?? false;
     final hideBottomNav = navigationShell.currentIndex == _meBranch &&
         ref.watch(profileSubPageDepthProvider) > 0;
-    if (!emailModeEnabled && navigationShell.currentIndex == _emailBranch) {
+    if (!mailModeEnabled && navigationShell.currentIndex == _emailBranch) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (context.mounted) {
           navigationShell.goBranch(_chatBranch);
@@ -43,11 +43,11 @@ class MainShell extends ConsumerWidget {
           : AppBottomNav(
               currentIndex: _visibleIndex(
                 navigationShell.currentIndex,
-                emailModeEnabled,
+                mailModeEnabled,
               ),
-              emailModeEnabled: emailModeEnabled,
+              mailModeEnabled: mailModeEnabled,
               onDestinationSelected: (index) {
-                final branchIndex = _branchIndex(index, emailModeEnabled);
+                final branchIndex = _branchIndex(index, mailModeEnabled);
                 navigationShell.goBranch(
                   branchIndex,
                   initialLocation: branchIndex == navigationShell.currentIndex,
@@ -57,18 +57,18 @@ class MainShell extends ConsumerWidget {
     );
   }
 
-  int _visibleIndex(int branchIndex, bool emailModeEnabled) {
+  int _visibleIndex(int branchIndex, bool mailModeEnabled) {
     if (branchIndex == _chatBranch) return 0;
     if (branchIndex == _contactsBranch) return 1;
-    if (emailModeEnabled && branchIndex == _emailBranch) return 2;
-    if (branchIndex == _meBranch) return emailModeEnabled ? 3 : 2;
+    if (mailModeEnabled && branchIndex == _emailBranch) return 2;
+    if (branchIndex == _meBranch) return mailModeEnabled ? 3 : 2;
     return 0;
   }
 
-  int _branchIndex(int visibleIndex, bool emailModeEnabled) {
+  int _branchIndex(int visibleIndex, bool mailModeEnabled) {
     if (visibleIndex == 0) return _chatBranch;
     if (visibleIndex == 1) return _contactsBranch;
-    if (emailModeEnabled && visibleIndex == 2) return _emailBranch;
+    if (mailModeEnabled && visibleIndex == 2) return _emailBranch;
     return _meBranch;
   }
 }
