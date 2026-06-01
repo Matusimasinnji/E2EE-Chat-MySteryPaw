@@ -21,6 +21,48 @@ enum EmailOutboxTaskStatus {
   cancelled,
 }
 
+enum EmailOutboxPackageRole {
+  keyPackage,
+  keyCrossCheck,
+  message,
+  attachmentManifest,
+  attachmentChunk,
+  receipt,
+  resendRequest,
+  revoke,
+  other,
+}
+
+extension EmailOutboxPackageRoleX on EmailOutboxPackageRole {
+  int get priority {
+    return switch (this) {
+      EmailOutboxPackageRole.keyPackage => 0,
+      EmailOutboxPackageRole.keyCrossCheck => 1,
+      EmailOutboxPackageRole.message => 2,
+      EmailOutboxPackageRole.attachmentManifest => 3,
+      EmailOutboxPackageRole.attachmentChunk => 4,
+      EmailOutboxPackageRole.receipt => 5,
+      EmailOutboxPackageRole.resendRequest => 6,
+      EmailOutboxPackageRole.revoke => 7,
+      EmailOutboxPackageRole.other => 8,
+    };
+  }
+
+  String get label {
+    return switch (this) {
+      EmailOutboxPackageRole.keyPackage => 'keyPackage',
+      EmailOutboxPackageRole.keyCrossCheck => 'keyCrossCheck',
+      EmailOutboxPackageRole.message => 'message',
+      EmailOutboxPackageRole.attachmentManifest => 'attachmentManifest',
+      EmailOutboxPackageRole.attachmentChunk => 'attachmentChunk',
+      EmailOutboxPackageRole.receipt => 'receipt',
+      EmailOutboxPackageRole.resendRequest => 'resendRequest',
+      EmailOutboxPackageRole.revoke => 'revoke',
+      EmailOutboxPackageRole.other => 'other',
+    };
+  }
+}
+
 class EmailOutboxTask {
   const EmailOutboxTask({
     required this.id,
@@ -41,6 +83,10 @@ class EmailOutboxTask {
     this.plaintextPreviewLocalOnly,
     this.keyVersion,
     this.cryptoModeOverride,
+    this.sendOrder = 0,
+    this.dependencyTaskIds = const [],
+    this.parentKeyPackageTaskId,
+    this.packageRole = EmailOutboxPackageRole.other,
     this.retryCount = 0,
     this.maxRetryCount = 3,
     this.nextRetryAt,
@@ -64,6 +110,10 @@ class EmailOutboxTask {
   final String? plaintextPreviewLocalOnly;
   final int? keyVersion;
   final String? cryptoModeOverride;
+  final int sendOrder;
+  final List<String> dependencyTaskIds;
+  final String? parentKeyPackageTaskId;
+  final EmailOutboxPackageRole packageRole;
   final int retryCount;
   final int maxRetryCount;
   final int? nextRetryAt;
@@ -105,6 +155,18 @@ class EmailOutboxTask {
       plaintextPreviewLocalOnly: json['plaintextPreviewLocalOnly']?.toString(),
       keyVersion: int.tryParse(json['keyVersion']?.toString() ?? ''),
       cryptoModeOverride: json['cryptoModeOverride']?.toString(),
+      sendOrder: int.tryParse(json['sendOrder']?.toString() ?? '') ?? 0,
+      dependencyTaskIds: (json['dependencyTaskIds'] is List
+              ? json['dependencyTaskIds'] as List
+              : const [])
+          .map((item) => item.toString())
+          .where((item) => item.isNotEmpty)
+          .toList(growable: false),
+      parentKeyPackageTaskId: json['parentKeyPackageTaskId']?.toString(),
+      packageRole: EmailOutboxPackageRole.values.firstWhere(
+        (role) => role.name == json['packageRole']?.toString(),
+        orElse: () => _roleFromPayloadType(json['innerPayloadType']),
+      ),
       retryCount: int.tryParse(json['retryCount']?.toString() ?? '') ?? 0,
       maxRetryCount: int.tryParse(json['maxRetryCount']?.toString() ?? '') ?? 3,
       nextRetryAt: int.tryParse(json['nextRetryAt']?.toString() ?? ''),
@@ -129,6 +191,12 @@ class EmailOutboxTask {
         if (keyVersion != null) 'keyVersion': keyVersion,
         if (cryptoModeOverride != null && cryptoModeOverride!.isNotEmpty)
           'cryptoModeOverride': cryptoModeOverride,
+        'sendOrder': sendOrder,
+        if (dependencyTaskIds.isNotEmpty)
+          'dependencyTaskIds': dependencyTaskIds,
+        if (parentKeyPackageTaskId != null)
+          'parentKeyPackageTaskId': parentKeyPackageTaskId,
+        'packageRole': packageRole.name,
         'retryCount': retryCount,
         'maxRetryCount': maxRetryCount,
         if (nextRetryAt != null) 'nextRetryAt': nextRetryAt,
@@ -144,6 +212,10 @@ class EmailOutboxTask {
     int? retryCount,
     int? maxRetryCount,
     int? nextRetryAt,
+    int? sendOrder,
+    List<String>? dependencyTaskIds,
+    String? parentKeyPackageTaskId,
+    EmailOutboxPackageRole? packageRole,
   }) {
     return EmailOutboxTask(
       id: id,
@@ -164,11 +236,30 @@ class EmailOutboxTask {
       plaintextPreviewLocalOnly: plaintextPreviewLocalOnly,
       keyVersion: keyVersion,
       cryptoModeOverride: cryptoModeOverride,
+      sendOrder: sendOrder ?? this.sendOrder,
+      dependencyTaskIds: dependencyTaskIds ?? this.dependencyTaskIds,
+      parentKeyPackageTaskId:
+          parentKeyPackageTaskId ?? this.parentKeyPackageTaskId,
+      packageRole: packageRole ?? this.packageRole,
       retryCount: retryCount ?? this.retryCount,
       maxRetryCount: maxRetryCount ?? this.maxRetryCount,
       nextRetryAt: nextRetryAt ?? this.nextRetryAt,
     );
   }
+}
+
+EmailOutboxPackageRole _roleFromPayloadType(Object? value) {
+  return switch (value?.toString()) {
+    'keyPackage' => EmailOutboxPackageRole.keyPackage,
+    'keyCrossCheck' => EmailOutboxPackageRole.keyCrossCheck,
+    'message' => EmailOutboxPackageRole.message,
+    'attachmentManifest' => EmailOutboxPackageRole.attachmentManifest,
+    'attachmentChunk' => EmailOutboxPackageRole.attachmentChunk,
+    'receipt' => EmailOutboxPackageRole.receipt,
+    'resendRequest' => EmailOutboxPackageRole.resendRequest,
+    'revoke' => EmailOutboxPackageRole.revoke,
+    _ => EmailOutboxPackageRole.other,
+  };
 }
 
 extension EmailOutboxTaskStatusX on EmailOutboxTaskStatus {
@@ -232,6 +323,66 @@ class EmailOutboxRepository {
         .toList(growable: false)
       ..sort((left, right) => right.createdAt.compareTo(left.createdAt));
     return tasks;
+  }
+
+  Future<List<EmailOutboxTask>> listTasksInSendOrder(
+    String userId, {
+    String? targetId,
+    EmailOutboxTaskStatus? status,
+  }) async {
+    final tasks = await listTasks(userId, targetId: targetId, status: status);
+    return [...tasks]..sort(compareSendOrder);
+  }
+
+  static int compareSendOrder(EmailOutboxTask left, EmailOutboxTask right) {
+    final conversation = (left.conversationId ?? left.targetId)
+        .compareTo(right.conversationId ?? right.targetId);
+    if (conversation != 0) return conversation;
+    final leftVersion = left.keyVersion ?? 0;
+    final rightVersion = right.keyVersion ?? 0;
+    if (leftVersion != rightVersion) return leftVersion.compareTo(rightVersion);
+    final role =
+        left.packageRole.priority.compareTo(right.packageRole.priority);
+    if (role != 0) return role;
+    if (left.sendOrder != right.sendOrder) {
+      return left.sendOrder.compareTo(right.sendOrder);
+    }
+    return left.createdAt.compareTo(right.createdAt);
+  }
+
+  Future<bool> dependenciesSatisfied(
+      String userId, EmailOutboxTask task) async {
+    if (task.dependencyTaskIds.isEmpty) return true;
+    final tasks = await listTasks(userId);
+    final byId = {for (final item in tasks) item.id: item};
+    for (final dependencyId in task.dependencyTaskIds) {
+      final dependency = byId[dependencyId];
+      if (dependency?.status != EmailOutboxTaskStatus.sent) return false;
+    }
+    return true;
+  }
+
+  Future<EmailOutboxTask?> keyPackageFor(
+    String userId,
+    EmailOutboxTask task,
+  ) async {
+    if (task.parentKeyPackageTaskId != null &&
+        task.parentKeyPackageTaskId!.isNotEmpty) {
+      for (final item in await listTasks(userId)) {
+        if (item.id == task.parentKeyPackageTaskId) return item;
+      }
+    }
+    final conversationId = task.conversationId;
+    final keyVersion = task.keyVersion;
+    if (conversationId == null || keyVersion == null) return null;
+    final candidates = (await listTasks(userId))
+        .where((item) =>
+            item.conversationId == conversationId &&
+            item.keyVersion == keyVersion &&
+            item.packageRole == EmailOutboxPackageRole.keyPackage)
+        .toList()
+      ..sort(compareSendOrder);
+    return candidates.isEmpty ? null : candidates.first;
   }
 
   Future<void> saveTask(EmailOutboxTask task) async {

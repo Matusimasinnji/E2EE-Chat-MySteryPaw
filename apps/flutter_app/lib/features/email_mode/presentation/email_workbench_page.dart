@@ -234,7 +234,7 @@ class _EmailWorkbenchPageState extends ConsumerState<EmailWorkbenchPage> {
     final crypto = MailPayloadCryptoService();
     final security = MailPackageSecurityService(codec: codec);
     final recipientDevice = await _recipientDeviceForTarget(userId, target);
-    MailConversationKeyRecord? conversationKey;
+    _PreparedMailConversationKey? conversationKey;
     late MailPayloadCipherResult encryptedPayload;
     late String cipherSuite;
     late String keyHint;
@@ -255,11 +255,11 @@ class _EmailWorkbenchPageState extends ConsumerState<EmailWorkbenchPage> {
       encryptedPayload = await crypto.encryptWithConversationKey(
         cleartext: payloadJson,
         conversationId: conversationId,
-        keyVersion: conversationKey.keyVersion,
-        keyBytes: conversationKey.keyBytes,
+        keyVersion: conversationKey.record.keyVersion,
+        keyBytes: conversationKey.record.keyBytes,
       );
       cipherSuite = MailPayloadCryptoService.conversationKeyCipherSuite;
-      keyHint = conversationKey.keyHint;
+      keyHint = conversationKey.record.keyHint;
     } else {
       final ok = await _confirmLocalDevOnlySend();
       if (!ok) return;
@@ -308,7 +308,11 @@ class _EmailWorkbenchPageState extends ConsumerState<EmailWorkbenchPage> {
       updatedAt: now,
       isPlaceholderPackage: false,
       innerPayloadType: innerPayload.type.name,
-      keyVersion: conversationKey?.keyVersion ?? 0,
+      keyVersion: conversationKey?.record.keyVersion ?? 0,
+      sendOrder: now,
+      dependencyTaskIds: conversationKey?.dependencyTaskIds ?? const [],
+      parentKeyPackageTaskId: conversationKey?.keyPackageTaskId,
+      packageRole: EmailOutboxPackageRole.message,
       conversationId: conversationId,
       plaintextPreviewLocalOnly: _preview(text),
       cryptoModeOverride:
@@ -354,7 +358,7 @@ class _EmailWorkbenchPageState extends ConsumerState<EmailWorkbenchPage> {
       orElse: () => sendAccounts.first,
     );
     final recipientDevice = await _recipientDeviceForTarget(userId, target);
-    MailConversationKeyRecord? conversationKey;
+    _PreparedMailConversationKey? conversationKey;
     if (target.kind == _EmailTargetKind.contact) {
       if (recipientDevice == null) {
         _showSnack('该联系人还没有可用的设备公钥，无法生成正式邮箱附件包。请先扫码或导入对方设备公钥。');
@@ -411,7 +415,7 @@ class _EmailWorkbenchPageState extends ConsumerState<EmailWorkbenchPage> {
     _showSnack('已生成附件邮箱包：${payloads.length} 个任务。');
   }
 
-  Future<void> _savePayloadTask({
+  Future<EmailOutboxTask> _savePayloadTask({
     required String userId,
     required _EmailTarget target,
     required String toEmail,
@@ -420,7 +424,7 @@ class _EmailWorkbenchPageState extends ConsumerState<EmailWorkbenchPage> {
     required MailTypedInnerPayload payload,
     required String preview,
     ContactDeviceKeyRecord? recipientDevice,
-    MailConversationKeyRecord? conversationKey,
+    _PreparedMailConversationKey? conversationKey,
   }) async {
     final now = DateTime.now().millisecondsSinceEpoch;
     final codec = MailPackageCodec();
@@ -455,11 +459,11 @@ class _EmailWorkbenchPageState extends ConsumerState<EmailWorkbenchPage> {
       encryptedPayload = await crypto.encryptWithConversationKey(
         cleartext: payloadJson,
         conversationId: conversationId,
-        keyVersion: conversationKey.keyVersion,
-        keyBytes: conversationKey.keyBytes,
+        keyVersion: conversationKey.record.keyVersion,
+        keyBytes: conversationKey.record.keyBytes,
       );
       cipherSuite = MailPayloadCryptoService.conversationKeyCipherSuite;
-      keyHint = conversationKey.keyHint;
+      keyHint = conversationKey.record.keyHint;
       taskError = '会话密钥加密包 / ${payload.type.name} / 等待 SMTP 发送';
       cryptoMode = 'deviceKey';
     } else {
@@ -488,39 +492,46 @@ class _EmailWorkbenchPageState extends ConsumerState<EmailWorkbenchPage> {
       payloadNonce: encryptedPayload.payloadNonce,
       cipherSuite: cipherSuite,
     );
-    await ref.read(emailOutboxRepositoryProvider).saveTask(
-          EmailOutboxTask(
-            id: _newId('mail_task'),
-            userId: userId,
-            targetType: target.kind == _EmailTargetKind.contact
-                ? EmailOutboxTargetType.contact
-                : EmailOutboxTargetType.customRecipient,
-            targetId: target.targetId,
-            toEmail: toEmail,
-            fromAccountId: fromAccount.id,
-            packageId: packageId,
-            mailBody: codec.buildMailBody(envelope),
-            status: EmailOutboxTaskStatus.ready,
-            error: taskError,
-            createdAt: now,
-            updatedAt: now,
-            innerPayloadType: payload.type.name,
-            keyVersion: conversationKey?.keyVersion,
-            conversationId: conversationId,
-            plaintextPreviewLocalOnly: preview,
-            cryptoModeOverride: cryptoMode,
-          ),
-        );
+    final task = EmailOutboxTask(
+      id: _newId('mail_task'),
+      userId: userId,
+      targetType: target.kind == _EmailTargetKind.contact
+          ? EmailOutboxTargetType.contact
+          : EmailOutboxTargetType.customRecipient,
+      targetId: target.targetId,
+      toEmail: toEmail,
+      fromAccountId: fromAccount.id,
+      packageId: packageId,
+      mailBody: codec.buildMailBody(envelope),
+      status: EmailOutboxTaskStatus.ready,
+      error: taskError,
+      createdAt: now,
+      updatedAt: now,
+      innerPayloadType: payload.type.name,
+      keyVersion:
+          conversationKey?.record.keyVersion ?? _keyVersionForPayload(payload),
+      sendOrder: _sendOrderForPayload(payload, now),
+      dependencyTaskIds: _dependenciesForPayload(payload, conversationKey),
+      parentKeyPackageTaskId: conversationKey?.keyPackageTaskId,
+      packageRole: _roleForPayload(payload),
+      conversationId: conversationId,
+      plaintextPreviewLocalOnly: preview,
+      cryptoModeOverride: cryptoMode,
+    );
+    await ref.read(emailOutboxRepositoryProvider).saveTask(task);
+    return task;
   }
 
   Future<void> _copyLatestTask(_EmailTarget target) async {
     final tasks = await ref
         .read(emailOutboxTasksForTargetProvider(target.targetId).future);
-    if (tasks.isEmpty) {
+    final visibleTasks =
+        tasks.where((task) => !_isDebugOnlyTask(task)).toList();
+    if (visibleTasks.isEmpty) {
       _showSnack('暂无可复制的邮件包。');
       return;
     }
-    await _copyTask(tasks.first);
+    await _copyTask(visibleTasks.first);
     _showSnack('已复制最近邮件包。');
   }
 
@@ -672,6 +683,18 @@ class _EmailWorkbenchPageState extends ConsumerState<EmailWorkbenchPage> {
   }
 
   Future<void> _showTaskDetails(EmailOutboxTask task) async {
+    final keyPackage = await ref
+        .read(emailOutboxRepositoryProvider)
+        .keyPackageFor(task.userId, task);
+    final relatedTasks = (await ref
+            .read(emailOutboxRepositoryProvider)
+            .listTasks(task.userId, targetId: task.targetId))
+        .where((item) =>
+            item.conversationId == task.conversationId &&
+            item.keyVersion == task.keyVersion)
+        .toList()
+      ..sort(EmailOutboxRepository.compareSendOrder);
+    if (!mounted) return;
     await showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
@@ -684,6 +707,15 @@ class _EmailWorkbenchPageState extends ConsumerState<EmailWorkbenchPage> {
               Text('收件邮箱：${task.toEmail}'),
               Text('发件账号：${task.fromAccountId}'),
               Text('packageId：${task.packageId}'),
+              Text('packageRole：${task.packageRole.label}'),
+              Text('keyVersion：${task.keyVersion ?? '-'}'),
+              Text('sendOrder：${task.sendOrder}'),
+              Text(
+                'dependsOn：${task.dependencyTaskIds.isEmpty ? '-' : task.dependencyTaskIds.join(', ')}',
+              ),
+              Text(
+                'keyPackage 状态：${keyPackage == null ? '-' : '${keyPackage.id} / ${keyPackage.status.label}'}',
+              ),
               Text('状态：${task.status.label}'),
               Text(
                   '创建时间：${DateTime.fromMillisecondsSinceEpoch(task.createdAt)}'),
@@ -695,6 +727,14 @@ class _EmailWorkbenchPageState extends ConsumerState<EmailWorkbenchPage> {
                   padding: const EdgeInsets.only(top: 8),
                   child: Text(task.error!),
                 ),
+              if (relatedTasks.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                const Text('调试任务链：'),
+                for (final related in relatedTasks)
+                  Text(
+                    '${related.packageRole.label} / ${related.status.label} / ${related.packageId}',
+                  ),
+              ],
               const SizedBox(height: 8),
               const Text(MailPayloadCryptoService.localDevWarning),
             ],
@@ -1225,7 +1265,7 @@ class _EmailWorkbenchPageState extends ConsumerState<EmailWorkbenchPage> {
     return ContactDeviceKeyStore().firstUsable(userId, target.targetId);
   }
 
-  Future<MailConversationKeyRecord?> _ensureConversationKeyForTarget({
+  Future<_PreparedMailConversationKey?> _ensureConversationKeyForTarget({
     required String userId,
     required _EmailTarget target,
     required EmailAccount fromAccount,
@@ -1235,7 +1275,31 @@ class _EmailWorkbenchPageState extends ConsumerState<EmailWorkbenchPage> {
   }) async {
     final store = MailConversationKeyStore();
     final existing = await store.readLatest(userId, target.targetId);
-    if (existing != null) return existing;
+    if (existing != null) {
+      final tasks = await ref
+          .read(emailOutboxRepositoryProvider)
+          .listTasks(userId, targetId: target.targetId);
+      final keyTasks = tasks
+          .where((task) =>
+              task.conversationId == target.targetId &&
+              task.keyVersion == existing.keyVersion &&
+              (task.packageRole == EmailOutboxPackageRole.keyPackage ||
+                  task.packageRole == EmailOutboxPackageRole.keyCrossCheck))
+          .toList()
+        ..sort(EmailOutboxRepository.compareSendOrder);
+      return _PreparedMailConversationKey(
+        record: existing,
+        keyPackageTaskId: keyTasks
+            .where(
+                (task) => task.packageRole == EmailOutboxPackageRole.keyPackage)
+            .firstOrNull
+            ?.id,
+        dependencyTaskIds: keyTasks
+            .where((task) => task.status != EmailOutboxTaskStatus.sent)
+            .map((task) => task.id)
+            .toList(growable: false),
+      );
+    }
 
     const keyVersion = 1;
     final messageCrypto = MessageCryptoService(
@@ -1289,7 +1353,7 @@ class _EmailWorkbenchPageState extends ConsumerState<EmailWorkbenchPage> {
 
     final envelope = envelopes.first;
     final keyPackageId = _newId('mail_keypkg');
-    await _savePayloadTask(
+    final keyTask = await _savePayloadTask(
       userId: userId,
       target: target,
       toEmail: toEmail,
@@ -1307,7 +1371,12 @@ class _EmailWorkbenchPageState extends ConsumerState<EmailWorkbenchPage> {
       preview: 'keyPackage v$keyVersion -> ${recipientDevice.device.deviceId}',
       recipientDevice: recipientDevice,
     );
-    await _savePayloadTask(
+    final preparedForCrossCheck = _PreparedMailConversationKey(
+      record: record,
+      keyPackageTaskId: keyTask.id,
+      dependencyTaskIds: [keyTask.id],
+    );
+    final crossCheckTask = await _savePayloadTask(
       userId: userId,
       target: target,
       toEmail: toEmail,
@@ -1324,9 +1393,13 @@ class _EmailWorkbenchPageState extends ConsumerState<EmailWorkbenchPage> {
         createdAt: DateTime.now().millisecondsSinceEpoch,
       ),
       preview: 'keyCrossCheck $keyPackageId',
-      recipientDevice: recipientDevice,
+      conversationKey: preparedForCrossCheck,
     );
-    return record;
+    return _PreparedMailConversationKey(
+      record: record,
+      keyPackageTaskId: keyTask.id,
+      dependencyTaskIds: [keyTask.id, crossCheckTask.id],
+    );
   }
 
   int? _messageSeq(String headerJson) {
@@ -1478,6 +1551,49 @@ class _EmailWorkbenchPageState extends ConsumerState<EmailWorkbenchPage> {
     final compact = text.replaceAll(RegExp(r'\s+'), ' ').trim();
     if (compact.length <= 80) return compact;
     return '${compact.substring(0, 80)}...';
+  }
+
+  EmailOutboxPackageRole _roleForPayload(MailTypedInnerPayload payload) {
+    return switch (payload) {
+      MailKeyPackageInnerPayload() => EmailOutboxPackageRole.keyPackage,
+      MailKeyCrossCheckInnerPayload() => EmailOutboxPackageRole.keyCrossCheck,
+      MailMessageInnerPayload() => EmailOutboxPackageRole.message,
+      MailAttachmentManifestInnerPayload() =>
+        EmailOutboxPackageRole.attachmentManifest,
+      MailAttachmentChunkInnerPayload() =>
+        EmailOutboxPackageRole.attachmentChunk,
+      MailReceiptInnerPayload() => EmailOutboxPackageRole.receipt,
+      MailResendRequestInnerPayload() => EmailOutboxPackageRole.resendRequest,
+      MailRevokeInnerPayload() => EmailOutboxPackageRole.revoke,
+      _ => EmailOutboxPackageRole.other,
+    };
+  }
+
+  int _sendOrderForPayload(MailTypedInnerPayload payload, int fallback) {
+    final role = _roleForPayload(payload);
+    return fallback + role.priority;
+  }
+
+  int? _keyVersionForPayload(MailTypedInnerPayload payload) {
+    return switch (payload) {
+      MailMessageInnerPayload(:final keyVersion) => keyVersion,
+      MailKeyPackageInnerPayload(:final conversationEpoch) => conversationEpoch,
+      _ => null,
+    };
+  }
+
+  List<String> _dependenciesForPayload(
+    MailTypedInnerPayload payload,
+    _PreparedMailConversationKey? conversationKey,
+  ) {
+    if (conversationKey == null) return const [];
+    final role = _roleForPayload(payload);
+    if (role == EmailOutboxPackageRole.keyPackage) return const [];
+    if (role == EmailOutboxPackageRole.keyCrossCheck) {
+      final keyTaskId = conversationKey.keyPackageTaskId;
+      return keyTaskId == null ? const [] : [keyTaskId];
+    }
+    return conversationKey.dependencyTaskIds;
   }
 
   String _conversationIdForPayload(
@@ -1789,7 +1905,9 @@ class _RecentOutboxGroup extends ConsumerWidget {
       title: '最近邮件任务',
       children: tasks.when(
         data: (items) {
-          if (items.isEmpty) {
+          final visibleItems =
+              items.where((task) => !_isDebugOnlyTask(task)).toList();
+          if (visibleItems.isEmpty) {
             return const [
               SettingsRow(
                 title: '暂无任务',
@@ -1799,7 +1917,7 @@ class _RecentOutboxGroup extends ConsumerWidget {
             ];
           }
           return [
-            for (final task in items.take(5))
+            for (final task in visibleItems.take(5))
               ListTile(
                 leading: const Icon(Icons.outbox_outlined),
                 title: Text(task.toEmail),
@@ -1884,7 +2002,10 @@ class _EmailThreadView extends ConsumerWidget {
               const SizedBox(height: 12),
               ...tasks.when(
                 data: (items) {
-                  if (items.isEmpty) {
+                  final visibleItems = items
+                      .where((task) => !_isDebugOnlyTask(task))
+                      .toList(growable: false);
+                  if (visibleItems.isEmpty) {
                     return const [
                       Card(
                         elevation: 0,
@@ -1897,9 +2018,10 @@ class _EmailThreadView extends ConsumerWidget {
                     ];
                   }
                   return [
-                    for (final task in items)
+                    for (final task in visibleItems)
                       _EmailTaskCard(
                         task: task,
+                        allTasks: items,
                         onCopy: onCopyTask,
                         onManualSent: onManualSent,
                         onCancel: onCancelTask,
@@ -1967,6 +2089,7 @@ class _EmailThreadView extends ConsumerWidget {
 class _EmailTaskCard extends StatelessWidget {
   const _EmailTaskCard({
     required this.task,
+    required this.allTasks,
     required this.onCopy,
     required this.onManualSent,
     required this.onCancel,
@@ -1977,6 +2100,7 @@ class _EmailTaskCard extends StatelessWidget {
   });
 
   final EmailOutboxTask task;
+  final List<EmailOutboxTask> allTasks;
   final ValueChanged<EmailOutboxTask> onCopy;
   final ValueChanged<EmailOutboxTask> onManualSent;
   final ValueChanged<EmailOutboxTask> onCancel;
@@ -1996,15 +2120,11 @@ class _EmailTaskCard extends StatelessWidget {
           children: [
             ListTile(
               leading: const Icon(Icons.outbox_outlined),
-              title: Text(
-                task.isPlaceholderPackage
-                    ? '占位包：${task.status.label}'
-                    : '本地加密包：${task.status.label}',
-              ),
+              title: Text(_bubbleTitle),
               subtitle: Text(
                 [
                   '收件：${task.toEmail}',
-                  'packageId: ${task.packageId}',
+                  '状态：$_bubbleStatus',
                   if (task.plaintextPreviewLocalOnly != null)
                     '本地预览：${task.plaintextPreviewLocalOnly}',
                   task.error ?? '',
@@ -2033,6 +2153,7 @@ class _EmailTaskCard extends StatelessWidget {
 
     return switch (task.status) {
       EmailOutboxTaskStatus.ready => [
+          action('详情', () => onShowDetails(task)),
           action('复制正文', () => onCopy(task)),
           action('SMTP 发送', () => onSend(task)),
           action('标记手动发送', () => onManualSent(task)),
@@ -2040,6 +2161,7 @@ class _EmailTaskCard extends StatelessWidget {
           action('删除', () => onDelete(task)),
         ],
       EmailOutboxTaskStatus.copied => [
+          action('详情', () => onShowDetails(task)),
           action('再次复制', () => onCopy(task)),
           action('SMTP 发送', () => onSend(task)),
           action('标记手动发送', () => onManualSent(task)),
@@ -2060,6 +2182,7 @@ class _EmailTaskCard extends StatelessWidget {
           action('复制正文', () => onCopy(task)),
         ],
       EmailOutboxTaskStatus.failed => [
+          action('详情', () => onShowDetails(task)),
           action('重试 SMTP', () => onSend(task)),
           action('复制正文', () => onCopy(task)),
           action('恢复待发送', () => onRestoreReady(task)),
@@ -2075,6 +2198,43 @@ class _EmailTaskCard extends StatelessWidget {
         ],
     };
   }
+
+  bool get _waitingKeyPackage {
+    if (task.dependencyTaskIds.isEmpty) return false;
+    final byId = {for (final item in allTasks) item.id: item};
+    return task.dependencyTaskIds.any(
+      (id) => byId[id]?.status != EmailOutboxTaskStatus.sent,
+    );
+  }
+
+  String get _bubbleTitle {
+    if (task.packageRole == EmailOutboxPackageRole.attachmentManifest) {
+      return '附件邮件：${task.status.label}';
+    }
+    return task.isPlaceholderPackage
+        ? '测试邮件：${task.status.label}'
+        : '邮箱消息：${task.status.label}';
+  }
+
+  String get _bubbleStatus {
+    if (_waitingKeyPackage) return '等待 keyPackage';
+    return switch (task.status) {
+      EmailOutboxTaskStatus.ready => '待发送',
+      EmailOutboxTaskStatus.copied => '已复制，待发送',
+      EmailOutboxTaskStatus.manualSent => '已手动确认发送',
+      EmailOutboxTaskStatus.sending => '发送中',
+      EmailOutboxTaskStatus.sent => '已发送',
+      EmailOutboxTaskStatus.failed => '失败',
+      EmailOutboxTaskStatus.cancelled => '已取消',
+      EmailOutboxTaskStatus.draft => '草稿',
+    };
+  }
+}
+
+bool _isDebugOnlyTask(EmailOutboxTask task) {
+  return task.packageRole == EmailOutboxPackageRole.keyPackage ||
+      task.packageRole == EmailOutboxPackageRole.keyCrossCheck ||
+      task.packageRole == EmailOutboxPackageRole.attachmentChunk;
 }
 
 class _EmailCommandInput extends StatelessWidget {
@@ -2188,6 +2348,18 @@ class _EmailTarget {
       emailAddress: emailAddress ?? this.emailAddress,
     );
   }
+}
+
+class _PreparedMailConversationKey {
+  const _PreparedMailConversationKey({
+    required this.record,
+    required this.dependencyTaskIds,
+    this.keyPackageTaskId,
+  });
+
+  final MailConversationKeyRecord record;
+  final List<String> dependencyTaskIds;
+  final String? keyPackageTaskId;
 }
 
 String _avatarText(String value) {

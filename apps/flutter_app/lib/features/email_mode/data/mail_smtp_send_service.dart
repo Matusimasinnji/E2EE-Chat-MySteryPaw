@@ -98,6 +98,17 @@ class MailSmtpSendService {
         task.status != EmailOutboxTaskStatus.failed) {
       throw const MailSmtpException('Task is not sendable.');
     }
+    if (!await _outboxRepository.dependenciesSatisfied(userId, task)) {
+      throw const MailSmtpException('请先发送邮箱会话密钥包 keyPackage。');
+    }
+    if (task.packageRole.priority >
+        EmailOutboxPackageRole.keyCrossCheck.priority) {
+      final keyPackage = await _outboxRepository.keyPackageFor(userId, task);
+      if (keyPackage != null &&
+          keyPackage.status != EmailOutboxTaskStatus.sent) {
+        throw const MailSmtpException('请先发送邮箱会话密钥包 keyPackage。');
+      }
+    }
     final account = await _findAccount(userId, task.fromAccountId);
     final credential = await _emailRepository.readCredential(
       account.credentialRef,

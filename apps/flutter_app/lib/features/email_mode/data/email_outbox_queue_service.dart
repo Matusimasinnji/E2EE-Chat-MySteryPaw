@@ -61,7 +61,7 @@ class EmailOutboxQueueService {
     }
     await _outboxRepository.repairStaleSending(userId);
     final now = DateTime.now().millisecondsSinceEpoch;
-    final tasks = (await _outboxRepository.listTasks(userId))
+    final tasks = (await _outboxRepository.listTasksInSendOrder(userId))
         .where((task) =>
             (task.status == EmailOutboxTaskStatus.ready ||
                 task.status == EmailOutboxTaskStatus.copied ||
@@ -78,6 +78,10 @@ class EmailOutboxQueueService {
     var failed = 0;
     var skipped = 0;
     for (final task in tasks) {
+      if (!await _canSendTask(userId, task)) {
+        skipped += 1;
+        continue;
+      }
       final active = activeByAccount[task.fromAccountId] ?? 0;
       if (active >= perAccountConcurrency) {
         skipped += 1;
@@ -101,6 +105,19 @@ class EmailOutboxQueueService {
       failed: failed,
       skipped: skipped,
     );
+  }
+
+  Future<bool> _canSendTask(String userId, EmailOutboxTask task) async {
+    if (!await _outboxRepository.dependenciesSatisfied(userId, task)) {
+      return false;
+    }
+    if (task.packageRole.priority <=
+        EmailOutboxPackageRole.keyCrossCheck.priority) {
+      return true;
+    }
+    final keyPackage = await _outboxRepository.keyPackageFor(userId, task);
+    if (keyPackage == null) return true;
+    return keyPackage.status == EmailOutboxTaskStatus.sent;
   }
 
   Future<int> clearHistory({
