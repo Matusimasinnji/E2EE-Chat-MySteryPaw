@@ -24,24 +24,47 @@ class MailboxConnectionResult {
 class MailboxMessage {
   const MailboxMessage({
     required this.id,
+    required this.accountId,
+    required this.accountEmail,
     required this.from,
     required this.to,
     required this.subject,
     required this.body,
     required this.date,
     required this.isMine,
+    this.attachments = const [],
   });
 
   final String id;
+  final String accountId;
+  final String accountEmail;
   final String from;
   final String to;
   final String subject;
   final String body;
   final DateTime date;
   final bool isMine;
+  final List<MailboxAttachment> attachments;
+}
+
+class MailboxAttachment {
+  const MailboxAttachment({
+    required this.fileName,
+    required this.contentType,
+    required this.bytes,
+  });
+
+  final String fileName;
+  final String contentType;
+  final List<int> bytes;
 }
 
 bool mailboxMessageContainsEncryptedPackage(MailboxMessage message) {
+  if (message.attachments.any((attachment) =>
+      attachment.fileName.endsWith('.e2eepkg') ||
+      attachment.contentType == 'application/vnd.e2ee.mail-package+json')) {
+    return true;
+  }
   final text = '${message.subject}\n${message.body}'.toLowerCase();
   const markers = [
     '-----begin e2ee mail package-----',
@@ -98,11 +121,13 @@ class MailboxTransport {
     required String to,
     required String subject,
     required String body,
+    MailboxAttachment? attachment,
   }) async {
     if (PlatformInfo.isWeb) {
       throw const MailboxTransportException('网页版不支持直接发送 SMTP 邮件');
     }
-    await _SmtpSession(account).send(to: to, subject: subject, body: body);
+    await _SmtpSession(account)
+        .send(to: to, subject: subject, body: body, attachment: attachment);
   }
 
   Future<List<MailboxMessage>> fetchRecent(MailboxAccount account) async {
@@ -110,6 +135,17 @@ class MailboxTransport {
       throw const MailboxTransportException('网页版不支持直接接收 IMAP 邮件');
     }
     return _ImapSession(account).fetchRecent();
+  }
+
+  Future<List<MailboxMessage>> fetchRecentForAccounts(
+    List<MailboxAccount> accounts,
+  ) async {
+    final all = <MailboxMessage>[];
+    for (final account in accounts) {
+      all.addAll(await fetchRecent(account));
+    }
+    all.sort((a, b) => b.date.compareTo(a.date));
+    return all;
   }
 }
 
@@ -203,13 +239,19 @@ class _SmtpSession extends _LineSession {
     required String to,
     required String subject,
     required String body,
+    MailboxAttachment? attachment,
   }) async {
     try {
       await _connectAndAuth();
       await _expectCommand('MAIL FROM:<${account.emailAddress}>', '250');
       await _expectCommand('RCPT TO:<$to>', '250');
       await _expectCommand('DATA', '354');
-      final message = _buildMessage(to: to, subject: subject, body: body);
+      final message = _buildMessage(
+        to: to,
+        subject: subject,
+        body: body,
+        attachment: attachment,
+      );
       for (final line in const LineSplitter().convert(message)) {
         writeLine(line.startsWith('.') ? '.$line' : line);
       }
@@ -270,11 +312,33 @@ class _SmtpSession extends _LineSession {
     required String to,
     required String subject,
     required String body,
+    MailboxAttachment? attachment,
   }) {
     final now = HttpDate.format(DateTime.now().toUtc());
     final messageId =
         '<${DateTime.now().microsecondsSinceEpoch}.${account.emailAddress}>';
     final encodedSubject = _encodeHeader(subject);
+    if (attachment == null) {
+      return [
+        'From: <${account.emailAddress}>',
+        'To: <$to>',
+        'Subject: $encodedSubject',
+        'Date: $now',
+        'Message-ID: $messageId',
+        'MIME-Version: 1.0',
+        'Content-Type: text/plain; charset=utf-8',
+        'Content-Transfer-Encoding: 8bit',
+        '',
+        body,
+      ].join('\r\n');
+    }
+    final boundary = 'mp_${DateTime.now().microsecondsSinceEpoch}';
+    final encodedName = _encodeHeader(attachment.fileName);
+    final encodedAttachment = base64Encode(attachment.bytes);
+    final attachmentLines = RegExp('.{1,76}')
+        .allMatches(encodedAttachment)
+        .map((match) => match.group(0)!)
+        .toList();
     return [
       'From: <${account.emailAddress}>',
       'To: <$to>',
@@ -282,10 +346,20 @@ class _SmtpSession extends _LineSession {
       'Date: $now',
       'Message-ID: $messageId',
       'MIME-Version: 1.0',
+      'Content-Type: multipart/mixed; boundary="$boundary"',
+      '',
+      '--$boundary',
       'Content-Type: text/plain; charset=utf-8',
       'Content-Transfer-Encoding: 8bit',
       '',
       body,
+      '--$boundary',
+      'Content-Type: ${attachment.contentType}; name="$encodedName"',
+      'Content-Disposition: attachment; filename="$encodedName"',
+      'Content-Transfer-Encoding: base64',
+      '',
+      ...attachmentLines,
+      '--$boundary--',
     ].join('\r\n');
   }
 
@@ -315,7 +389,7 @@ class _ImapSession extends _LineSession {
       await _connectAndLogin();
       await _commandOk('SELECT INBOX');
       final searchLines = await _commandOk('UID SEARCH ALL');
-      final ids = _parseSearchIds(searchLines).takeLast(20).toList();
+      final ids = _parseSearchIds(searchLines);
       final messages = <MailboxMessage>[];
       for (final uid in ids) {
         final lines = await _commandOk('UID FETCH $uid BODY.PEEK[]');
@@ -383,12 +457,15 @@ class _ImapSession extends _LineSession {
     final body = _body(raw);
     return MailboxMessage(
       id: uid,
+      accountId: account.id,
+      accountEmail: account.emailAddress,
       from: from,
       to: to,
       subject: subject,
       body: body,
       date: date,
       isMine: from.toLowerCase().contains(account.emailAddress.toLowerCase()),
+      attachments: _attachments(raw),
     );
   }
 
@@ -417,6 +494,46 @@ class _ImapSession extends _LineSession {
     return raw.substring(index + marker.length).trim();
   }
 
+  List<MailboxAttachment> _attachments(String raw) {
+    final boundary = RegExp(r'boundary="?([^"\r\n;]+)"?', caseSensitive: false)
+        .firstMatch(raw)
+        ?.group(1);
+    if (boundary == null || boundary.isEmpty) return const [];
+    final parts = raw.split('--$boundary');
+    final attachments = <MailboxAttachment>[];
+    for (final part in parts) {
+      if (!part.toLowerCase().contains('content-disposition: attachment')) {
+        continue;
+      }
+      final fileName = RegExp(
+            r'filename="?([^"\r\n;]+)"?',
+            caseSensitive: false,
+          ).firstMatch(part)?.group(1) ??
+          'attachment.bin';
+      final contentType = RegExp(
+            r'content-type:\s*([^;\r\n]+)',
+            caseSensitive: false,
+          ).firstMatch(part)?.group(1)?.trim() ??
+          'application/octet-stream';
+      final marker = part.contains('\r\n\r\n') ? '\r\n\r\n' : '\n\n';
+      final bodyIndex = part.indexOf(marker);
+      if (bodyIndex < 0) continue;
+      final encoded = part
+          .substring(bodyIndex + marker.length)
+          .replaceAll(RegExp(r'\s+'), '');
+      try {
+        attachments.add(
+          MailboxAttachment(
+            fileName: _decodeHeader(fileName),
+            contentType: contentType,
+            bytes: base64Decode(encoded),
+          ),
+        );
+      } catch (_) {}
+    }
+    return attachments;
+  }
+
   String _decodeHeader(String value) {
     final match = RegExp(r'=\?UTF-8\?B\?(.+?)\?=', caseSensitive: false)
         .firstMatch(value);
@@ -431,12 +548,5 @@ class _ImapSession extends _LineSession {
   String _quote(String value) {
     final escaped = value.replaceAll('\\', '\\\\').replaceAll('"', r'\"');
     return '"$escaped"';
-  }
-}
-
-extension _TakeLast<T> on List<T> {
-  Iterable<T> takeLast(int count) {
-    if (length <= count) return this;
-    return skip(length - count);
   }
 }

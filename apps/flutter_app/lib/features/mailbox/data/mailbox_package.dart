@@ -1,0 +1,231 @@
+import 'dart:convert';
+import 'dart:math';
+
+import 'package:crypto/crypto.dart' as crypto;
+import 'package:cryptography/cryptography.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+
+import '../../../core/auth/session_state.dart';
+import '../../conversations/data/conversation_cache_repository.dart';
+import '../../conversations/data/conversation_dtos.dart';
+
+final mailboxPackageServiceProvider = Provider<MailboxPackageService>((ref) {
+  return MailboxPackageService(
+      cache: ref.watch(conversationCacheRepositoryProvider));
+});
+
+class MailboxPackageService {
+  MailboxPackageService({
+    ConversationCacheRepository? cache,
+    FlutterSecureStorage? storage,
+  })  : _cache = cache ?? ConversationCacheRepository(),
+        _storage = storage ?? const FlutterSecureStorage();
+
+  static const attachmentContentType = 'application/vnd.e2ee.mail-package+json';
+  static const attachmentExtension = '.e2eepkg';
+  static const _processedPrefix = 'mailbox.package.processed.';
+  static const _devKeyText = 'mailbox-local-development-key-v1';
+
+  final ConversationCacheRepository _cache;
+  final FlutterSecureStorage _storage;
+  final _cipher = Chacha20.poly1305Aead();
+  final _random = Random.secure();
+
+  Future<MailboxPackageBuildResult> buildChatMessagePackage({
+    required String message,
+    required String sender,
+    required int sequence,
+  }) async {
+    final nonce = _randomBytes(12);
+    final inner = {
+      'message': message,
+      'sender': sender,
+      'generatedAt': DateTime.now().toUtc().toIso8601String(),
+      'fileType': 'chatMessage',
+      'sequence': sequence,
+    };
+    final secretBox = await _cipher.encrypt(
+      utf8.encode(jsonEncode(inner)),
+      secretKey: SecretKey(_devKeyBytes()),
+      nonce: nonce,
+    );
+    final outer = <String, Object?>{
+      'packageId':
+          'pkg_${DateTime.now().microsecondsSinceEpoch}_${_randomHex(6)}',
+      'version': 1,
+      'publicKeyHash': _publicKeyHash(),
+      'nonce': _b64(nonce),
+      'payloadCiphertext': _b64(secretBox.cipherText),
+      'payloadMac': _b64(secretBox.mac.bytes),
+    };
+    outer['senderSignature'] = _signature(outer);
+    return MailboxPackageBuildResult(
+      packageId: outer['packageId']!.toString(),
+      bytes: utf8.encode(jsonEncode(outer)),
+    );
+  }
+
+  Future<MailboxPackageParseResult> parse(List<int> bytes) async {
+    final decoded = jsonDecode(utf8.decode(bytes));
+    if (decoded is! Map<String, dynamic>) {
+      throw const FormatException('加密包格式错误');
+    }
+    final packageId = decoded['packageId']?.toString();
+    final version = int.tryParse(decoded['version']?.toString() ?? '');
+    final publicKeyHash = decoded['publicKeyHash']?.toString();
+    final signature = decoded['senderSignature']?.toString();
+    if (packageId == null || packageId.isEmpty) {
+      throw const FormatException('加密包缺少包 ID');
+    }
+    if (version != 1) {
+      throw const FormatException('不支持的加密包版本');
+    }
+    if (publicKeyHash != _publicKeyHash()) {
+      throw const FormatException('加密包公钥哈希不匹配');
+    }
+    if (signature == null || signature != _signature(decoded)) {
+      throw const FormatException('加密包签名验证失败');
+    }
+    final nonce = _b64Decode(decoded['nonce']?.toString() ?? '');
+    final ciphertext =
+        _b64Decode(decoded['payloadCiphertext']?.toString() ?? '');
+    final mac = _b64Decode(decoded['payloadMac']?.toString() ?? '');
+    final clear = await _cipher.decrypt(
+      SecretBox(ciphertext, nonce: nonce, mac: Mac(mac)),
+      secretKey: SecretKey(_devKeyBytes()),
+    );
+    final inner = jsonDecode(utf8.decode(clear));
+    if (inner is! Map<String, dynamic>) {
+      throw const FormatException('加密包内层格式错误');
+    }
+    final sender = inner['sender']?.toString() ?? '';
+    final fileType = inner['fileType']?.toString() ?? '';
+    final sequence = int.tryParse(inner['sequence']?.toString() ?? '') ?? 0;
+    final generatedAt =
+        DateTime.tryParse(inner['generatedAt']?.toString() ?? '');
+    if (sender.isEmpty ||
+        fileType.isEmpty ||
+        sequence < 1 ||
+        generatedAt == null) {
+      throw const FormatException('加密包内层字段不完整');
+    }
+    return MailboxPackageParseResult(
+      packageId: packageId,
+      message: inner['message']?.toString() ?? '',
+      sender: sender,
+      generatedAt: generatedAt,
+      fileType: fileType,
+      sequence: sequence,
+    );
+  }
+
+  Future<bool> processIntoLocalChat({
+    required String userId,
+    required SessionUser user,
+    required MailboxPackageParseResult package,
+  }) async {
+    final processedKey = '$_processedPrefix$userId.${package.packageId}';
+    if (await _storage.read(key: processedKey) == '1') return false;
+    final conversationId =
+        'mailpkg_${crypto.sha1.convert(utf8.encode(package.sender)).toString().substring(0, 16)}';
+    final conversations = [...await _cache.readConversations(userId)];
+    final existingIndex =
+        conversations.indexWhere((item) => item.id == conversationId);
+    final summary = ConversationSummary(
+      id: conversationId,
+      title: package.sender,
+      createdByUserId: userId,
+      kind: 'mailbox',
+      updatedAt: package.generatedAt,
+    );
+    if (existingIndex >= 0) {
+      conversations[existingIndex] = summary;
+    } else {
+      conversations.add(summary);
+    }
+    await _cache.writeConversations(userId, conversations);
+    final messages = [...await _cache.readMessages(userId, conversationId)];
+    final messageId = 'mailpkg_msg_${package.packageId}';
+    if (!messages.any((item) => item.id == messageId)) {
+      messages.add(
+        CiphertextMessage(
+          id: messageId,
+          conversationId: conversationId,
+          senderUserId: package.sender,
+          senderDeviceId: 'mailbox-package',
+          ciphertext:
+              'email-import-local-dev-v1:${base64Url.encode(utf8.encode(package.message)).replaceAll('=', '')}',
+          nonce: '',
+          headerJson: jsonEncode({
+            'cryptoMode': 'localDevOnly',
+            'source': 'mailboxPackage',
+            'packageId': package.packageId,
+            'fileType': package.fileType,
+            'sequence': package.sequence,
+          }),
+          createdAt: package.generatedAt,
+        ),
+      );
+      await _cache.writeMessages(userId, conversationId, messages);
+      await _cache.writePlaintext(
+          userId, conversationId, messageId, package.message);
+    }
+    await _storage.write(key: processedKey, value: '1');
+    return true;
+  }
+
+  List<int> _devKeyBytes() =>
+      crypto.sha256.convert(utf8.encode(_devKeyText)).bytes;
+
+  String _publicKeyHash() => crypto.sha256.convert(_devKeyBytes()).toString();
+
+  String _signature(Map<String, dynamic> outer) {
+    final copy = Map<String, Object?>.from(outer)..remove('senderSignature');
+    final canonical = jsonEncode(Map.fromEntries(
+        copy.entries.toList()..sort((a, b) => a.key.compareTo(b.key))));
+    return crypto.Hmac(crypto.sha256, _devKeyBytes())
+        .convert(utf8.encode(canonical))
+        .toString();
+  }
+
+  List<int> _randomBytes(int length) =>
+      List<int>.generate(length, (_) => _random.nextInt(256));
+
+  String _randomHex(int length) => _randomBytes(length)
+      .map((byte) => byte.toRadixString(16).padLeft(2, '0'))
+      .join();
+
+  String _b64(List<int> bytes) => base64Url.encode(bytes).replaceAll('=', '');
+
+  List<int> _b64Decode(String value) =>
+      base64Url.decode(base64Url.normalize(value));
+}
+
+class MailboxPackageBuildResult {
+  const MailboxPackageBuildResult({
+    required this.packageId,
+    required this.bytes,
+  });
+
+  final String packageId;
+  final List<int> bytes;
+}
+
+class MailboxPackageParseResult {
+  const MailboxPackageParseResult({
+    required this.packageId,
+    required this.message,
+    required this.sender,
+    required this.generatedAt,
+    required this.fileType,
+    required this.sequence,
+  });
+
+  final String packageId;
+  final String message;
+  final String sender;
+  final DateTime generatedAt;
+  final String fileType;
+  final int sequence;
+}

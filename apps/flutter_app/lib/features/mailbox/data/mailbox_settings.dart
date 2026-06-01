@@ -31,6 +31,11 @@ final mailboxReceiveSettingsProvider =
   return ref.watch(mailboxSettingsProvider).readReceiveSettings(userId);
 });
 
+final mailboxComposeSettingsProvider =
+    FutureProvider.family<MailboxComposeSettings, String>((ref, userId) {
+  return ref.watch(mailboxSettingsProvider).readComposeSettings(userId);
+});
+
 class MailboxProviderPreset {
   const MailboxProviderPreset({
     required this.name,
@@ -147,6 +152,43 @@ class MailboxReceiveSettings {
         'receiveAll': receiveAll,
         'encryptedRetention': encryptedRetention.name,
         'plainRetention': plainRetention.name,
+      };
+}
+
+class MailboxComposeSettings {
+  const MailboxComposeSettings({
+    this.subject = defaultSubject,
+    this.body = defaultBody,
+  });
+
+  static const defaultSubject = '这是一封使用邮件发送的E2EE消息';
+  static const defaultBody =
+      '请使用支持此格式的客户端打开附件中的加密包，邮件正文不包含原始消息内容，真实内容已加密保存在附件中，如果你不认识发件人，或不是预期收到此消息，请不要导入附件。';
+
+  final String subject;
+  final String body;
+
+  factory MailboxComposeSettings.fromJson(Map<String, dynamic> json) {
+    return MailboxComposeSettings(
+      subject: json['subject']?.toString().trim().isNotEmpty == true
+          ? json['subject'].toString()
+          : defaultSubject,
+      body: json['body']?.toString().trim().isNotEmpty == true
+          ? json['body'].toString()
+          : defaultBody,
+    );
+  }
+
+  MailboxComposeSettings copyWith({String? subject, String? body}) {
+    return MailboxComposeSettings(
+      subject: subject ?? this.subject,
+      body: body ?? this.body,
+    );
+  }
+
+  Map<String, Object?> toJson() => {
+        'subject': subject,
+        'body': body,
       };
 }
 
@@ -268,6 +310,8 @@ class MailboxSettings {
   String _accountsKey(String userId) => 'mailbox.$userId.accounts';
   String _receiveSettingsKey(String userId) =>
       'mailbox.$userId.receiveSettings';
+  String _composeSettingsKey(String userId) =>
+      'mailbox.$userId.composeSettings';
 
   Future<bool> isConfigured(String userId) async {
     return await _storage.read(key: _configuredKey(userId)) == '1';
@@ -318,6 +362,30 @@ class MailboxSettings {
   ) async {
     await _storage.write(
       key: _receiveSettingsKey(userId),
+      value: jsonEncode(settings.toJson()),
+    );
+  }
+
+  Future<MailboxComposeSettings> readComposeSettings(String userId) async {
+    final raw = await _storage.read(key: _composeSettingsKey(userId));
+    if (raw == null || raw.isEmpty) return const MailboxComposeSettings();
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map<String, dynamic>) {
+        return const MailboxComposeSettings();
+      }
+      return MailboxComposeSettings.fromJson(decoded);
+    } catch (_) {
+      return const MailboxComposeSettings();
+    }
+  }
+
+  Future<void> writeComposeSettings(
+    String userId,
+    MailboxComposeSettings settings,
+  ) async {
+    await _storage.write(
+      key: _composeSettingsKey(userId),
       value: jsonEncode(settings.toJson()),
     );
   }

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/auth/session_controller.dart';
+import '../data/mailbox_package.dart';
 import '../data/mailbox_settings.dart';
 import '../data/mailbox_transport.dart';
 
@@ -174,6 +175,7 @@ class _MailboxPageState extends ConsumerState<MailboxPage> {
       showDragHandle: true,
       backgroundColor: const Color(0xFF1C1C1E),
       builder: (context) => _SendToAddressSheet(
+        userId: userId,
         account: account,
         onSent: () => ref.invalidate(mailboxInboxProvider(userId)),
       ),
@@ -195,6 +197,7 @@ class MailboxSettingsPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final accounts = ref.watch(mailboxAccountsProvider(userId));
     final receiveSettings = ref.watch(mailboxReceiveSettingsProvider(userId));
+    final composeSettings = ref.watch(mailboxComposeSettingsProvider(userId));
     return Scaffold(
       backgroundColor: Colors.black,
       appBar: AppBar(
@@ -265,6 +268,16 @@ class MailboxSettingsPage extends ConsumerWidget {
                   leading: const Icon(Icons.inbox_outlined),
                   title: const Text('收件箱'),
                   subtitle: Text(settings.inboxName),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: accounts.valueOrNull?.isNotEmpty == true
+                      ? () => Navigator.of(context).push<void>(
+                            MaterialPageRoute(
+                              builder: (_) => _MailboxAllInboxPage(
+                                accounts: accounts.valueOrNull!,
+                              ),
+                            ),
+                          )
+                      : null,
                 ),
                 SwitchListTile(
                   secondary: const Icon(Icons.all_inbox_outlined),
@@ -287,6 +300,40 @@ class MailboxSettingsPage extends ConsumerWidget {
                   onTap: () => Navigator.of(context).push<void>(
                     MaterialPageRoute(
                       builder: (_) => _MailboxRetentionPage(userId: userId),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 18),
+          composeSettings.when(
+            loading: () => const SizedBox.shrink(),
+            error: (error, _) => _DarkCard(
+              child: ListTile(
+                leading: const Icon(Icons.error_outline),
+                title: const Text('邮件内容设置读取失败'),
+                subtitle: Text(error.toString()),
+              ),
+            ),
+            data: (settings) => _DarkGroup(
+              title: '邮件发送内容',
+              children: [
+                ListTile(
+                  leading: const Icon(Icons.subject_outlined),
+                  title: const Text('邮件主题、正文自定义'),
+                  subtitle: Text(
+                    '${settings.subject}\n${settings.body}',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  isThreeLine: true,
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.of(context).push<void>(
+                    MaterialPageRoute(
+                      builder: (_) => _MailboxComposeSettingsPage(
+                        userId: userId,
+                      ),
                     ),
                   ),
                 ),
@@ -317,6 +364,270 @@ class MailboxSettingsPage extends ConsumerWidget {
       backgroundColor: const Color(0xFF1C1C1E),
       builder: (context) => _MailboxConnectivitySheet(account: account),
     );
+  }
+}
+
+class _MailboxAllInboxPage extends StatefulWidget {
+  const _MailboxAllInboxPage({required this.accounts});
+
+  final List<MailboxAccount> accounts;
+
+  @override
+  State<_MailboxAllInboxPage> createState() => _MailboxAllInboxPageState();
+}
+
+class _MailboxAllInboxPageState extends State<_MailboxAllInboxPage> {
+  late Future<List<MailboxMessage>> _future;
+  late final Set<String> _selectedAccountIds =
+      widget.accounts.map((account) => account.id).toSet();
+
+  @override
+  void initState() {
+    super.initState();
+    _future = const MailboxTransport().fetchRecentForAccounts(widget.accounts);
+  }
+
+  Future<void> _refresh() async {
+    setState(() {
+      _future =
+          const MailboxTransport().fetchRecentForAccounts(widget.accounts);
+    });
+    await _future;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.black,
+      appBar: AppBar(
+        backgroundColor: Colors.black,
+        foregroundColor: Colors.white,
+        title: const Text('收件箱'),
+      ),
+      body: RefreshIndicator(
+        onRefresh: _refresh,
+        child: FutureBuilder<List<MailboxMessage>>(
+          future: _future,
+          builder: (context, snapshot) {
+            final messages = (snapshot.data ?? const <MailboxMessage>[])
+                .where((message) =>
+                    _selectedAccountIds.contains(message.accountId))
+                .toList();
+            return ListView(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+              children: [
+                _DarkGroup(
+                  title: '邮箱筛选',
+                  children: [
+                    for (final account in widget.accounts)
+                      CheckboxListTile(
+                        value: _selectedAccountIds.contains(account.id),
+                        onChanged: (value) {
+                          setState(() {
+                            if (value == true) {
+                              _selectedAccountIds.add(account.id);
+                            } else {
+                              _selectedAccountIds.remove(account.id);
+                            }
+                          });
+                        },
+                        title: Text(account.emailAddress),
+                        subtitle: Text(account.provider),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                if (snapshot.connectionState == ConnectionState.waiting)
+                  const Center(child: CircularProgressIndicator())
+                else if (snapshot.hasError)
+                  _DarkCard(
+                    child: ListTile(
+                      leading: const Icon(Icons.error_outline),
+                      title: const Text('读取收件箱失败'),
+                      subtitle: Text(snapshot.error.toString()),
+                    ),
+                  )
+                else if (messages.isEmpty)
+                  const _DarkCard(
+                    child: ListTile(
+                      leading: Icon(Icons.inbox_outlined),
+                      title: Text('暂无邮件'),
+                    ),
+                  )
+                else
+                  for (final message in messages)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: _MailboxRawMessageCard(message: message),
+                    ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+class _MailboxRawMessageCard extends ConsumerWidget {
+  const _MailboxRawMessageCard({required this.message});
+
+  final MailboxMessage message;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final user = ref.watch(sessionControllerProvider).user;
+    return _DarkCard(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(message.subject,
+                style:
+                    const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 8),
+            Text('发件人：${message.from}'),
+            Text('收件人：${message.to}'),
+            Text('邮箱：${message.accountEmail}'),
+            Text('时间：${message.date.toLocal()}'),
+            const SizedBox(height: 8),
+            SelectableText(message.body.isEmpty ? '(无正文)' : message.body),
+            if (message.attachments.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Text(
+                  '附件：${message.attachments.map((item) => item.fileName).join('、')}'),
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton.icon(
+                  onPressed: user == null
+                      ? null
+                      : () => _processPackages(context, ref, user),
+                  icon: const Icon(Icons.lock_open_outlined),
+                  label: const Text('解析加密包'),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _processPackages(
+    BuildContext context,
+    WidgetRef ref,
+    dynamic user,
+  ) async {
+    var imported = 0;
+    for (final attachment in message.attachments) {
+      if (!attachment.fileName
+              .endsWith(MailboxPackageService.attachmentExtension) &&
+          attachment.contentType !=
+              MailboxPackageService.attachmentContentType) {
+        continue;
+      }
+      final parsed =
+          await ref.read(mailboxPackageServiceProvider).parse(attachment.bytes);
+      final ok =
+          await ref.read(mailboxPackageServiceProvider).processIntoLocalChat(
+                userId: user.id,
+                user: user,
+                package: parsed,
+              );
+      if (ok) imported += 1;
+    }
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+            content: Text(imported > 0 ? '已导入 $imported 个加密包' : '没有新的可导入加密包')),
+      );
+    }
+  }
+}
+
+class _MailboxComposeSettingsPage extends ConsumerStatefulWidget {
+  const _MailboxComposeSettingsPage({required this.userId});
+
+  final String userId;
+
+  @override
+  ConsumerState<_MailboxComposeSettingsPage> createState() =>
+      _MailboxComposeSettingsPageState();
+}
+
+class _MailboxComposeSettingsPageState
+    extends ConsumerState<_MailboxComposeSettingsPage> {
+  final _subjectController = TextEditingController();
+  final _bodyController = TextEditingController();
+
+  @override
+  void dispose() {
+    _subjectController.dispose();
+    _bodyController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final settings = ref.watch(mailboxComposeSettingsProvider(widget.userId));
+    return Scaffold(
+      backgroundColor: Colors.black,
+      appBar: AppBar(
+        backgroundColor: Colors.black,
+        foregroundColor: Colors.white,
+        title: const Text('邮件主题、正文'),
+      ),
+      body: settings.when(
+        loading: () => const Center(child: CircularProgressIndicator()),
+        error: (error, _) => _MailboxEmptyView(text: error.toString()),
+        data: (data) {
+          if (_subjectController.text.isEmpty) {
+            _subjectController.text = data.subject;
+          }
+          if (_bodyController.text.isEmpty) {
+            _bodyController.text = data.body;
+          }
+          return ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              TextField(
+                controller: _subjectController,
+                decoration: const InputDecoration(labelText: '邮件主题'),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _bodyController,
+                minLines: 6,
+                maxLines: 10,
+                decoration: const InputDecoration(labelText: '邮件正文'),
+              ),
+              const SizedBox(height: 16),
+              FilledButton(
+                onPressed: _save,
+                child: const Text('保存'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _save() async {
+    await ref.read(mailboxSettingsProvider).writeComposeSettings(
+          widget.userId,
+          MailboxComposeSettings(
+            subject: _subjectController.text.trim().isEmpty
+                ? MailboxComposeSettings.defaultSubject
+                : _subjectController.text.trim(),
+            body: _bodyController.text.trim().isEmpty
+                ? MailboxComposeSettings.defaultBody
+                : _bodyController.text.trim(),
+          ),
+        );
+    ref.invalidate(mailboxComposeSettingsProvider(widget.userId));
+    if (mounted) Navigator.of(context).pop();
   }
 }
 
@@ -662,6 +973,8 @@ class _MailboxThreadViewState extends State<_MailboxThreadView> {
         _localMessages.add(
           MailboxMessage(
             id: 'local_${DateTime.now().microsecondsSinceEpoch}',
+            accountId: widget.account.id,
+            accountEmail: widget.account.emailAddress,
             from: widget.account.emailAddress,
             to: recipient,
             subject: latest.subject,
@@ -763,20 +1076,23 @@ class _MailboxThreadViewState extends State<_MailboxThreadView> {
   }
 }
 
-class _SendToAddressSheet extends StatefulWidget {
+class _SendToAddressSheet extends ConsumerStatefulWidget {
   const _SendToAddressSheet({
+    required this.userId,
     required this.account,
     required this.onSent,
   });
 
+  final String userId;
   final MailboxAccount account;
   final VoidCallback onSent;
 
   @override
-  State<_SendToAddressSheet> createState() => _SendToAddressSheetState();
+  ConsumerState<_SendToAddressSheet> createState() =>
+      _SendToAddressSheetState();
 }
 
-class _SendToAddressSheetState extends State<_SendToAddressSheet> {
+class _SendToAddressSheetState extends ConsumerState<_SendToAddressSheet> {
   final _toController = TextEditingController();
   final _subjectController = TextEditingController();
   final _bodyController = TextEditingController();
@@ -794,19 +1110,34 @@ class _SendToAddressSheetState extends State<_SendToAddressSheet> {
     final to = _toController.text.trim();
     final subject = _subjectController.text.trim();
     final body = _bodyController.text.trim();
-    if (!to.contains('@') || subject.isEmpty || body.isEmpty) {
+    if (!to.contains('@') || body.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('请填写收件邮箱、主题和正文')),
+        const SnackBar(content: Text('请填写收件邮箱和要加密发送的内容')),
       );
       return;
     }
     setState(() => _sending = true);
     try {
+      final compose = await ref
+          .read(mailboxSettingsProvider)
+          .readComposeSettings(widget.userId);
+      final package =
+          await ref.read(mailboxPackageServiceProvider).buildChatMessagePackage(
+                message: body,
+                sender: widget.account.emailAddress,
+                sequence: 1,
+              );
       await const MailboxTransport().send(
         account: widget.account,
         to: to,
-        subject: subject,
-        body: body,
+        subject: subject.isEmpty ? compose.subject : subject,
+        body: compose.body,
+        attachment: MailboxAttachment(
+          fileName:
+              '${package.packageId}${MailboxPackageService.attachmentExtension}',
+          contentType: MailboxPackageService.attachmentContentType,
+          bytes: package.bytes,
+        ),
       );
       widget.onSent();
       if (!mounted) return;

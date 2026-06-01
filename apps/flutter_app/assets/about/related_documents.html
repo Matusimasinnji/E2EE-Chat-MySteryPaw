@@ -1,11 +1,950 @@
-<!doctype html>
-<html lang="zh-CN">
+<!DOCTYPE html>
+<html lang="zh-CN" class="scroll-smooth">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>相关文档</title>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>明时 个人主页</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=Manrope:wght@400;600;700;800&display=swap"
+    rel="stylesheet"
+  />
+
+  <style>
+
+
+
+
+
+/* FurEcho 项目宣传区块 */
+.furecho-section {
+  background:
+    radial-gradient(circle at top left, rgba(216, 227, 250, 0.75), transparent 34%),
+    var(--color-surface-low);
+}
+
+.furecho-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(260px, 0.9fr);
+  gap: 2rem;
+  align-items: stretch;
+  background: var(--color-surface-card);
+  border: 1px solid rgba(162, 180, 193, 0.24);
+  border-radius: var(--radius-xl);
+  padding: clamp(1.5rem, 4vw, 3rem);
+  box-shadow: 0 20px 60px rgba(35, 53, 63, 0.06);
+}
+
+.furecho-desc {
+  margin-top: 1rem;
+  color: var(--color-on-surface-variant);
+  font-size: 1rem;
+  line-height: 1.85;
+  font-weight: 300;
+}
+
+.furecho-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.85rem;
+  margin-top: 2rem;
+}
+
+.furecho-card-grid {
+  display: grid;
+  gap: 0.85rem;
+}
+
+.furecho-mini-card {
+  padding: 1.1rem;
+  border-radius: var(--radius-md);
+  background: var(--color-surface-low);
+  border: 1px solid rgba(162, 180, 193, 0.28);
+}
+
+.furecho-mini-title {
+  font-family: var(--font-headline);
+  font-weight: 800;
+  color: var(--color-on-surface);
+  margin-bottom: 0.35rem;
+}
+
+.furecho-mini-desc {
+  color: var(--color-on-surface-variant);
+  font-size: 0.875rem;
+  line-height: 1.7;
+  font-weight: 300;
+}
+
+@media (max-width: 900px) {
+  .furecho-panel {
+    grid-template-columns: 1fr;
+  }
+}
+    /* ======================================================================
+       § 1  CSS 变量 — 颜色主题
+       ====================================================================== */
+    :root {
+      --color-primary:           #545f72;
+      --color-primary-dim:       #485366;
+      --color-primary-container: #d8e3fa;
+      --color-on-primary:        #f6f7ff;
+      --color-surface:                #f5faff;
+      --color-surface-low:            #ecf5fc;
+      --color-surface-container:      #e4eff8;
+      --color-surface-high:           #dbeaf5;
+      --color-surface-highest:        #d3e5f2;
+      --color-surface-card:           #ffffff;
+      --color-on-surface:         #23353f;
+      --color-on-surface-variant: #50616c;
+      --color-secondary:          #516075;
+      --color-outline:            #6b7d89;
+      --color-outline-variant:    #a2b4c1;
+      --font-headline: 'Manrope', sans-serif;
+      --font-body:     'Inter', sans-serif;
+      --radius-sm:   0.375rem;
+      --radius-md:   0.625rem;
+      --radius-lg:   1rem;
+      --radius-xl:   1.5rem;
+      --blur-nav:    blur(16px);
+      --blur-card:   blur(10px);
+    }
+
+    /* ======================================================================
+       § 2  Hero 背景配置（桌面 / 手机分别设置）
+       ====================================================================== */
+    .hero-bg {
+      background-image: url('./beijing_wm.webp'); /* ← 桌面背景图路径，改这里 */
+      background-size: cover;
+      background-position: center top;
+    }
+    @media (max-width: 768px) {
+      .hero-bg {
+        background-image: url('./beijing-mobile_wm.webp'); /* ← 手机背景图路径，改这里 */
+        background-position: center center;
+      }
+    }
+
+    /* ======================================================================
+       § 3  Hero 渐变遮罩（数字 0=透明 1=全黑，调整遮挡深度）
+       ====================================================================== */
+    .hero-overlay {
+      background: linear-gradient(
+        180deg,
+        rgba(35, 53, 63, 0.55)   0%,
+        rgba(35, 53, 63, 0.25)  40%,
+        rgba(35, 53, 63, 0.10)  70%,
+        rgba(245, 250, 255, 1.0) 100%
+      );
+    }
+
+    /* ======================================================================
+       § 4  全局基础样式
+       ====================================================================== */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html { font-size: 16px; }
+    body {
+      font-family: var(--font-body);
+      background-color: var(--color-surface);
+      color: var(--color-on-surface);
+      -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
+    }
+    ::selection { background: var(--color-primary-container); }
+
+    /* ======================================================================
+       § 5  导航栏
+       ====================================================================== */
+    .nav {
+      position: fixed;
+      top: 0; left: 0; right: 0;
+      z-index: 100;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 1.25rem 3rem;
+      background: rgba(255, 255, 255, 0.55);
+      backdrop-filter: var(--blur-nav);
+      -webkit-backdrop-filter: var(--blur-nav);
+      transition: background 0.4s ease, box-shadow 0.4s ease;
+    }
+    .nav.scrolled {
+      background: rgba(255, 255, 255, 0.82);
+      box-shadow: 0 8px 32px rgba(35, 53, 63, 0.06);
+    }
+    .nav-brand {
+      font-family: var(--font-headline);
+      font-size: 1.2rem;
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      color: var(--color-on-surface);
+      text-decoration: none;
+    }
+    .nav-links { display: flex; align-items: center; gap: 2.5rem; }
+    .nav-link {
+      font-family: var(--font-body);
+      font-size: 0.875rem;
+      font-weight: 500;
+      color: var(--color-on-surface-variant);
+      text-decoration: none;
+      letter-spacing: 0.01em;
+      position: relative;
+      transition: color 0.25s ease;
+    }
+    .nav-link::after {
+      content: '';
+      position: absolute;
+      bottom: -4px; left: 0;
+      width: 0; height: 1.5px;
+      background: var(--color-primary);
+      transition: width 0.3s ease;
+    }
+    .nav-link:hover { color: var(--color-on-surface); }
+    .nav-link:hover::after { width: 100%; }
+    .nav-link.active { color: var(--color-on-surface); font-weight: 600; }
+    .nav-link.active::after { width: 100%; }
+
+    .hamburger {
+      display: none;
+      flex-direction: column;
+      gap: 5px;
+      cursor: pointer;
+      padding: 4px;
+      background: none;
+      border: none;
+    }
+    .hamburger span {
+      display: block;
+      width: 24px; height: 2px;
+      background: var(--color-on-surface);
+      border-radius: 2px;
+      transition: transform 0.35s ease, opacity 0.35s ease;
+    }
+    .hamburger.open span:nth-child(1) { transform: translateY(7px) rotate(45deg); }
+    .hamburger.open span:nth-child(2) { opacity: 0; }
+    .hamburger.open span:nth-child(3) { transform: translateY(-7px) rotate(-45deg); }
+
+    .mobile-menu {
+      display: none;
+      position: fixed;
+      top: 0; left: 0; right: 0; bottom: 0;
+      z-index: 99;
+      background: rgba(245, 250, 255, 0.97);
+      backdrop-filter: blur(20px);
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2.5rem;
+      opacity: 0;
+      transition: opacity 0.35s ease;
+    }
+    .mobile-menu.open { display: flex; opacity: 1; }
+    .mobile-menu .nav-link {
+      font-size: 1.5rem;
+      font-family: var(--font-headline);
+      font-weight: 700;
+      color: var(--color-on-surface);
+    }
+
+    /* ======================================================================
+       § 6  Hero 全屏区
+       ====================================================================== */
+    .hero {
+      position: relative;
+      min-height: 100svh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+    .hero-bg {
+      position: absolute;
+      inset: 0;
+      z-index: 0;
+      animation: heroZoom 20s ease-in-out infinite alternate;
+    }
+    @keyframes heroZoom {
+      from { transform: scale(1.00); }
+      to   { transform: scale(1.06); }
+    }
+    .hero-overlay { position: absolute; inset: 0; z-index: 1; }
+    .hero-content {
+      position: relative;
+      z-index: 2;
+      text-align: center;
+      padding: 0 1.5rem;
+      max-width: 900px;
+      animation: heroFadeUp 1.2s cubic-bezier(0.16, 1, 0.3, 1) both;
+    }
+    @keyframes heroFadeUp {
+      from { opacity: 0; transform: translateY(40px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+    .hero-title {
+      font-family: var(--font-headline);
+      font-size: clamp(2.2rem, 6vw, 5rem);
+      font-weight: 800;
+      letter-spacing: -0.025em;
+      line-height: 1.1;
+      color: var(--color-on-primary);
+      margin-bottom: 1.5rem;
+      animation: heroFadeUp 1.2s 0.2s cubic-bezier(0.16, 1, 0.3, 1) both;
+    }
+    .hero-sub {
+      font-size: clamp(1rem, 2.2vw, 1.2rem);
+      font-weight: 300;
+      color: rgba(246, 247, 255, 0.85);
+      max-width: 560px;
+      margin: 0 auto 2.5rem;
+      line-height: 1.7;
+      animation: heroFadeUp 1.2s 0.3s cubic-bezier(0.16, 1, 0.3, 1) both;
+    }
+    .hero-actions {
+      display: flex;
+      gap: 1rem;
+      justify-content: center;
+      flex-wrap: wrap;
+      animation: heroFadeUp 1.2s 0.4s cubic-bezier(0.16, 1, 0.3, 1) both;
+    }
+    .scroll-hint {
+      position: absolute;
+      bottom: 2.5rem; left: 50%;
+      transform: translateX(-50%);
+      z-index: 2;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      opacity: 0.6;
+      animation: scrollBounce 2.5s ease-in-out infinite;
+    }
+    .scroll-hint span { display: block; width: 1.5px; height: 40px; background: rgba(255,255,255,0.6); }
+    .scroll-hint svg { color: rgba(255,255,255,0.6); }
+    @keyframes scrollBounce {
+      0%, 100% { transform: translateX(-50%) translateY(0); opacity: 0.5; }
+      50%       { transform: translateX(-50%) translateY(8px); opacity: 0.8; }
+    }
+
+    /* ======================================================================
+       § 7  通用按钮
+       ====================================================================== */
+    .btn-primary {
+      display: inline-flex; align-items: center; gap: 0.5rem;
+      background: var(--color-primary);
+      color: var(--color-on-primary);
+      font-family: var(--font-body); font-size: 0.9375rem; font-weight: 500;
+      padding: 0.875rem 2rem;
+      border-radius: var(--radius-sm); border: none; cursor: pointer;
+      text-decoration: none;
+      transition: background 0.25s ease, transform 0.2s ease, box-shadow 0.25s ease;
+    }
+    .btn-primary:hover {
+      background: var(--color-primary-dim);
+      transform: translateY(-2px);
+      box-shadow: 0 12px 28px rgba(84, 95, 114, 0.22);
+    }
+    .btn-primary:active { transform: translateY(0); }
+    .btn-ghost {
+      display: inline-flex; align-items: center; gap: 0.5rem;
+      background: rgba(255,255,255,0.15);
+      color: var(--color-on-primary);
+      font-family: var(--font-body); font-size: 0.9375rem; font-weight: 500;
+      padding: 0.875rem 2rem;
+      border-radius: var(--radius-sm);
+      border: 1px solid rgba(255,255,255,0.25);
+      backdrop-filter: blur(8px);
+      cursor: pointer; text-decoration: none;
+      transition: background 0.25s ease, transform 0.2s ease;
+    }
+    .btn-ghost:hover { background: rgba(255,255,255,0.28); transform: translateY(-2px); }
+    .btn-ghost:active { transform: translateY(0); }
+
+    /* ======================================================================
+       § 8  关于我区块
+       ====================================================================== */
+    .section { padding: 12rem 3rem; }
+    .container { max-width: 1200px; margin: 0 auto; }
+    .section-header { margin-bottom: 4rem; }
+    .section-label {
+      display: block;
+      font-family: var(--font-body); font-size: 0.6875rem; font-weight: 600;
+      letter-spacing: 0.12em; text-transform: uppercase;
+      color: var(--color-secondary); margin-bottom: 0.75rem;
+    }
+    .section-title {
+      font-family: var(--font-headline);
+      font-size: clamp(2rem, 4vw, 3rem); font-weight: 800;
+      letter-spacing: -0.02em; color: var(--color-on-surface); line-height: 1.15;
+    }
+    .about-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 5rem; align-items: start;
+    }
+    .about-body {
+      font-size: 1.0625rem; line-height: 1.8;
+      color: var(--color-on-surface-variant); font-weight: 300;
+      opacity: 0; transform: translateY(30px);
+      transition: opacity 0.7s ease, transform 0.7s ease;
+    }
+    .about-body.visible { opacity: 1; transform: translateY(0); }
+
+    /* ======================================================================
+       § 9  联系方式区块 — 社交平台
+       ====================================================================== */
+    .contact-section {
+      background: var(--color-surface-low);
+      padding-bottom: 2rem !important;
+    }
+    .contact-card {
+      background: var(--color-surface-card);
+      border-radius: var(--radius-xl);
+      padding: 3rem;
+      box-shadow: 0 20px 60px rgba(35, 53, 63, 0.06);
+    }
+    .contact-card-title {
+      font-family: var(--font-headline); font-size: 1.5rem; font-weight: 700;
+      color: var(--color-on-surface); margin-bottom: 0.5rem;
+    }
+    .contact-card-sub {
+      font-size: 0.875rem; color: var(--color-secondary);
+      margin-bottom: 2rem; font-weight: 300;
+    }
+
+    /* 桌面：2 列网格 */
+    .social-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.875rem;
+    }
+
+    /* ─── 修复核心：每行 flex 容器不溢出 ─── */
+    .social-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 1rem 1.25rem;
+      background: var(--color-surface-low);
+      border-radius: var(--radius-md);
+      text-decoration: none;
+      /* 关键 1：min-width:0 让 flex 子项可以正常收缩 */
+      min-width: 0;
+      /* 关键 2：overflow 防止任何子元素冲破边界 */
+      overflow: hidden;
+      opacity: 0;
+      transform: translateX(-12px);
+      transition: background 0.25s ease, transform 0.2s ease, opacity 0.5s ease;
+      transition-delay: var(--delay, 0s);
+    }
+    .social-item.visible { opacity: 1; transform: translateX(0); }
+    .social-item:hover { background: var(--color-primary-container); transform: translateX(3px); }
+
+    /* 左侧：图标圈 + 平台名 → 弹性收缩，不撑破父级 */
+    .social-left {
+      display: flex;
+      align-items: center;
+      gap: 0.875rem;
+      /* 关键 3：flex:1 + min-width:0 允许左侧收缩 */
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+    }
+
+    /* 图标圆圈：固定尺寸，绝不缩小 */
+    .social-icon-wrap {
+      width: 36px; height: 36px;
+      border-radius: 50%;
+      background: var(--color-primary-container);
+      display: flex; align-items: center; justify-content: center;
+      /* 关键 4：flex-shrink:0 图标圈始终保持大小 */
+      flex-shrink: 0;
+      overflow: hidden;
+      transition: background 0.25s ease;
+    }
+    .social-item:hover .social-icon-wrap { background: var(--color-primary); }
+
+    /* 图标图片约束 */
+    .social-icon-wrap img {
+      width: 22px; height: 22px;
+      object-fit: contain;
+      display: block;
+    }
+
+    .social-icon-svg { width: 18px; height: 18px; fill: var(--color-primary); transition: fill 0.25s ease; }
+    .social-item:hover .social-icon-svg { fill: var(--color-on-primary); }
+
+    /* 平台名称：超长截断 */
+    .social-name {
+      font-size: 0.9375rem; font-weight: 500;
+      color: var(--color-on-surface);
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+
+    /* 右侧 ID / 操作提示：限制最大宽度，防止撑宽 */
+    .social-handle {
+      font-size: 0.75rem;
+      font-family: var(--font-body); font-weight: 600;
+      letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--color-outline);
+      white-space: nowrap;
+      overflow: hidden; text-overflow: ellipsis;
+      /* 关键 5：最大宽度上限，超出显示省略号 */
+      max-width: 130px;
+      flex-shrink: 0;
+      margin-left: 0.5rem;
+    }
+
+    .contact-note {
+      margin-top: 2rem; padding-top: 2rem;
+      border-top: 1px solid rgba(162, 180, 193, 0.15);
+      font-size: 0.875rem; color: var(--color-secondary);
+      font-weight: 300; line-height: 1.7;
+    }
+
+    /* ======================================================================
+       § 11  页脚
+       ====================================================================== */
+    .footer {
+      background: var(--color-surface-low);
+      padding: 1rem 3rem 1.25rem;
+      display: flex; justify-content: space-between;
+      align-items: center; flex-wrap: wrap; gap: 1rem;
+    }
+    .footer-copy { font-size: 0.75rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--color-outline); }
+    .footer-links { display: flex; gap: 1.75rem; }
+    .footer-link { font-size: 0.75rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--color-outline); text-decoration: none; transition: color 0.25s ease; }
+    .footer-link:hover { color: var(--color-on-surface); }
+
+    /* ======================================================================
+       § 12  滚动入场动画
+       ====================================================================== */
+    .animate-in {
+      opacity: 0; transform: translateY(28px);
+      transition: opacity 0.7s cubic-bezier(0.16, 1, 0.3, 1),
+                  transform 0.7s cubic-bezier(0.16, 1, 0.3, 1);
+      transition-delay: var(--delay, 0s);
+    }
+    .animate-in.visible { opacity: 1; transform: translateY(0); }
+
+    /* ======================================================================
+       § 13  响应式断点
+       ====================================================================== */
+    @media (max-width: 1024px) {
+      .about-grid { grid-template-columns: 1fr; gap: 3rem; }
+    }
+
+    @media (max-width: 768px) {
+      /* 导航 */
+      .nav { padding: 1rem 1.5rem; }
+      .nav-links { display: none; }
+      .hamburger { display: flex; }
+
+      /* Hero */
+      .hero-content { padding: 0 1.25rem; }
+      .hero-title { font-size: clamp(1.9rem, 8vw, 3rem); }
+
+      /* 通用 Section 间距 */
+      .section { padding: 6.5rem 1.5rem; }
+
+      /* 页脚 */
+      .footer { padding: 1rem 1.5rem 1.25rem; gap: 1.25rem; }
+      .footer-links { gap: 1.5rem; width: 100%; justify-content: flex-start; }
+
+      /* ─────────────────────────────────────────────────────────────────
+         扩列区手机端修复
+         ───────────────────────────────────────────────────────────────── */
+
+      /* 手机端单列 */
+      .social-grid {
+        grid-template-columns: 1fr;
+        gap: 0.75rem;
+      }
+
+      /* 行内边距适当缩小 */
+      .social-item {
+        padding: 0.9rem 1rem;
+        max-width: 100%;
+      }
+
+      /* 图标圈稍微缩小 */
+      .social-icon-wrap {
+        width: 38px; height: 38px;
+      }
+
+      /* 图标图片严格约束 */
+      .social-icon-wrap img {
+        width: 20px !important; height: 20px !important;
+        object-fit: contain; max-width: 100%; max-height: 100%;
+      }
+
+      /* 右侧 handle 在手机端更短，防止超出 */
+      .social-handle {
+        font-size: 0.7rem;
+        letter-spacing: 0.03em;
+        max-width: 88px;   /* 手机端再收窄，超出截断显示… */
+      }
+
+      /* 联系卡片内边距缩减 */
+      .contact-card { padding: 1.75rem 1.25rem; }
+    }
+
+    /* 极小屏（iPhone SE 等）*/
+    @media (max-width: 400px) {
+      .hero-title { font-size: 1.75rem; }
+      .section-title { font-size: 1.75rem; }
+      .social-handle { max-width: 68px; font-size: 0.65rem; }
+      .social-name   { font-size: 0.875rem; }
+    }
+  </style>
 </head>
+
 <body>
-  <!-- 预留：将 App 内相关文档页面 HTML 放在这里。 -->
+
+  <!-- 导航栏 -->
+  <nav class="nav" id="mainNav">
+    <a href="#" class="nav-brand">MingShi</a>
+    <div class="nav-links">
+      <a href="#about"   class="nav-link active">关于我</a>
+      <a href="#furecho" class="nav-link">兽语回响</a>
+      <a href="#contact" class="nav-link">联系方式</a>
+    </div>
+    <button class="hamburger" id="hamburgerBtn" aria-label="打开菜单">
+      <span></span><span></span><span></span>
+    </button>
+  </nav>
+
+  <!-- 手机端抽屉菜单 -->
+  <div class="mobile-menu" id="mobileMenu">
+    <a href="#about"   class="nav-link" data-close>关于我</a>
+    <a href="#furecho" class="nav-link" data-close>兽语回响</a>
+    <a href="#contact" class="nav-link" data-close>联系方式</a>
+  
+  </div>
+
+
+  <main>
+
+    <!-- Hero 区 -->
+    <section class="hero" id="top">
+      <div class="hero-bg"></div>
+      <div class="hero-overlay"></div>
+      <div class="hero-content">
+        <h1 class="hero-title">欢迎来到这里喔</h1>
+        <p class="hero-sub">这里是 明时 的个人网站哦</p>
+        <div class="hero-actions">
+          <a href="#contact" class="btn-primary">与我扩列</a>
+          <a href="#about"   class="btn-ghost">关于我</a>
+          <a href="#furecho" class="btn-primary" data-close>兽语回响</a>
+        </div>
+      </div>
+      <div class="scroll-hint" aria-hidden="true">
+        <span></span>
+        <svg width="12" height="8" viewBox="0 0 12 8" fill="none">
+          <path d="M1 1L6 6L11 1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+        </svg>
+      </div>
+    </section>
+
+
+    <!-- 关于我区块 -->
+    <section class="section" id="about" style="background: var(--color-surface);">
+      <div class="container">
+        <div class="section-header animate-in">
+          <span class="section-label">About Me</span>
+          <h2 class="section-title">你好，我是 <span style="color: var(--color-primary);">明时</span></h2>
+        </div>
+        <div class="about-grid">
+          <div>
+            <p class="about-body">
+              Hi，我是一个16岁高中生，坐标山西晋中，一个喜欢折腾的兽兽喔，涉猎比较广泛（因为没有钱钱，只能自己做啦），我也在筹划一些新东西喔，可能很久才能和大家见面哦
+            </p>
+          </div>
+          <div class="animate-in" style="--delay: 0.15s;">
+            <div style="
+              max-width: 420px;
+              margin: 0 0 0 auto;
+              border-radius: var(--radius-xl);
+              overflow: hidden;
+              aspect-ratio: 4/5;
+              background: var(--color-surface-highest);
+              box-shadow: 0 30px 80px rgba(35,53,63,0.10);
+            ">
+              <img
+                src="./mingshi_wm.webp"
+                alt="崽子稿件"
+                style="width:100%;height:100%;object-fit:cover;display:block;"
+                onerror="this.style.display='none'"
+              />
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+
+    <section class="section furecho-section" id="furecho">
+  <div class="container">
+    <div class="section-header animate-in">
+      <span class="section-label">Project</span>
+      <h2 class="section-title">
+        FurEcho（兽语回响）
+      </h2>
+    </div>
+
+    <div class="furecho-panel animate-in" style="--delay: 0.1s;">
+      <div>
+        <p class="furecho-desc">
+          FurEcho 是我正在维护的一个匿名表达项目。希望给兽兽一个轻一点、安静一点的空间，
+          让那些暂时不方便说出口的话，可以被看见。
+        </p>
+
+        <p class="furecho-desc">
+          目前它支持匿名发布、浏览公开内容、查看更多支持文档等。
+          它不是心理咨询或紧急救援服务，而是一个匿名表达和温和回应的入口。
+        </p>
+
+        <div class="furecho-actions">
+          <a href="https://furecho.dpdns.org/" class="btn-primary" target="_blank" rel="noopener">
+            进入 FurEcho
+          </a>
+          <a href="https://furecho.dpdns.org/resources.html" class="btn-ghost" target="_blank" rel="noopener">
+            查看支持资源
+          </a>
+        </div>
+      </div>
+
+      <div class="furecho-card-grid">
+        <div class="furecho-mini-card">
+          <div class="furecho-mini-title">匿名表达</div>
+          <p class="furecho-mini-desc">
+            不需要注册账号，降低开口压力。
+          </p>
+        </div>
+
+        <div class="furecho-mini-card">
+          <div class="furecho-mini-title">短暂回响</div>
+          <p class="furecho-mini-desc">
+            内容可以设置为72小时后消失，更适合临时倾诉和轻量回应。
+          </p>
+        </div>
+
+        <div class="furecho-mini-card">
+          <div class="furecho-mini-title">安全边界</div>
+          <p class="furecho-mini-desc">
+            采用基本的审核，尽量减少垃圾内容和恶意使用。
+          </p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+    <!-- 联系方式区块 -->
+    <section class="section contact-section" id="contact">
+      <div class="container">
+        <div class="section-header animate-in">
+          <span class="section-label">Contact &amp; Links</span>
+          <h2 class="section-title">与我扩列</h2>
+        </div>
+
+        <div class="contact-card animate-in" style="--delay: 0.1s;">
+          <div class="contact-card-title">社交 &amp; 联系方式</div>
+          <div class="contact-card-sub">期待与你的相遇 ✦</div>
+
+          <div class="social-grid">
+
+            <!-- 平台 1：QQ -->
+            <a class="social-item" href="https://qm.qq.com/q/G83wCp90e"
+               style="--delay:0.00s" target="_blank" rel="noopener">
+              <div class="social-left">
+                <div class="social-icon-wrap">
+                  <img src="./qq_wm.webp" alt="QQ">
+                </div>
+                <span class="social-name">QQ</span>
+              </div>
+              <span class="social-handle"></span>
+            </a>
+
+            <!-- 平台 2：抖音 -->
+            <a class="social-item" href="https://v.douyin.com/XU-FuRwV69o/"
+               style="--delay:0.06s" target="_blank" rel="noopener">
+              <div class="social-left">
+                <div class="social-icon-wrap">
+                  <img src="./tiktok_wm.webp" alt="抖音">
+                </div>
+                <span class="social-name">抖音</span>
+              </div>
+              <span class="social-handle"></span>
+            </a>
+
+            <!-- 平台 3：快手 -->
+            <a class="social-item" href="https://v.kuaishou.com/f/X-5HmTEZYQ3PY2he"
+               style="--delay:0.12s" target="_blank" rel="noopener">
+              <div class="social-left">
+                <div class="social-icon-wrap">
+                  <img src="./kuaishou_wm.webp" alt="快手">
+                </div>
+                <span class="social-name">快手</span>
+              </div>
+              <span class="social-handle"></span>
+            </a>
+
+            <!-- 平台 4：bilibili -->
+            <a class="social-item" href="https://b23.tv/qfpZBp9"
+               style="--delay:0.18s" target="_blank" rel="noopener">
+              <div class="social-left">
+                <div class="social-icon-wrap">
+                  <img src="./bilibili_wm.webp" alt="bilibili">
+                </div>
+                <span class="social-name">bilibili</span>
+              </div>
+              <span class="social-handle"></span>
+            </a>
+
+            <!-- 平台 5：小红书 -->
+            <a class="social-item" href="https://xhslink.com/m/3tMhaXwufbu"
+               style="--delay:0.24s" target="_blank" rel="noopener">
+              <div class="social-left">
+                <div class="social-icon-wrap">
+                  <img src="./xiaohongshu_wm.webp" alt="小红书">
+                </div>
+                <span class="social-name">小红书</span>
+              </div>
+              <span class="social-handle"></span>
+            </a>
+
+            <!-- 平台 6：X -->
+            <a class="social-item" href="https://x.com/mingshifurry?s=21"
+               style="--delay:0.30s" target="_blank" rel="noopener">
+              <div class="social-left">
+                <div class="social-icon-wrap">
+                  <img src="./x_wm.webp" alt="X">
+                </div>
+                <span class="social-name">X</span>
+              </div>
+              <span class="social-handle"></span>
+            </a>
+
+            <!-- 平台 7：YouTube -->
+            <a class="social-item" href="https://youtube.com/@mingshifurry?si=Ift2k0qzA8CdzYqg"
+               style="--delay:0.36s" target="_blank" rel="noopener">
+              <div class="social-left">
+                <div class="social-icon-wrap">
+                  <img src="./YouTube_wm.webp" alt="YouTube">
+                </div>
+                <span class="social-name">YouTube</span>
+              </div>
+              <span class="social-handle"></span>
+            </a>
+
+            <!-- 平台 8：Facebook -->
+            <a class="social-item" href="https://www.facebook.com/share/14fa5Le7wnB/?mibextid=wwXIfr"
+               style="--delay:0.42s" target="_blank" rel="noopener">
+              <div class="social-left">
+                <div class="social-icon-wrap">
+                  <img src="./Facebook_wm.webp" alt="Facebook">
+                </div>
+                <span class="social-name">Facebook</span>
+              </div>
+              <span class="social-handle"></span>
+            </a>
+
+          </div><!-- /social-grid -->
+
+          <div class="contact-note">
+            <p>欢迎随时来找我哦</p>
+          </div>
+        </div><!-- /contact-card -->
+      </div>
+    </section>
+
+  </main>
+
+
+  <!-- 页脚 -->
+  <footer class="footer">
+    <div class="footer-copy">© 2025 MingShi · All rights reserved.</div>
+    <div class="footer-links">
+      <a href="#" class="footer-link">Furry</a>
+      <a href="#" class="footer-link">IN</a>
+      <a href="#contact" class="footer-link">MingShi</a>
+    </div>
+  </footer>
+
+
+  <script>
+    // § JS-1  导航滚动加深
+    const nav = document.getElementById('mainNav');
+    window.addEventListener('scroll', () => {
+      nav.classList.toggle('scrolled', window.scrollY > 60);
+    }, { passive: true });
+
+    // § JS-2  汉堡菜单
+    const hamburgerBtn = document.getElementById('hamburgerBtn');
+    const mobileMenu   = document.getElementById('mobileMenu');
+    hamburgerBtn.addEventListener('click', () => {
+      const isOpen = hamburgerBtn.classList.toggle('open');
+      mobileMenu.classList.toggle('open', isOpen);
+      document.body.style.overflow = isOpen ? 'hidden' : '';
+    });
+    document.querySelectorAll('[data-close]').forEach(el => {
+      el.addEventListener('click', () => {
+        hamburgerBtn.classList.remove('open');
+        mobileMenu.classList.remove('open');
+        document.body.style.overflow = '';
+      });
+    });
+
+    // § JS-3  滚动入场动画
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach(entry => {
+          if (entry.isIntersecting) {
+            entry.target.classList.add('visible');
+            observer.unobserve(entry.target);
+          }
+        });
+      },
+      { threshold: 0.12, rootMargin: '0px 0px -40px 0px' }
+    );
+    document.querySelectorAll('.animate-in, .social-item, .about-body')
+      .forEach(el => observer.observe(el));
+
+    // § JS-4  平滑滚动（手机/桌面偏移分别处理）
+    document.querySelectorAll('a[href^="#"]').forEach(anchor => {
+      anchor.addEventListener('click', (e) => {
+        const target = document.querySelector(anchor.getAttribute('href'));
+        if (!target) return;
+        e.preventDefault();
+        const offset = window.innerWidth <= 768
+          ? nav.offsetHeight - 80
+          : nav.offsetHeight - 150;
+        window.scrollTo({
+          top: target.getBoundingClientRect().top + window.scrollY - offset,
+          behavior: 'smooth'
+        });
+      });
+    });
+
+    // § JS-5  导航激活状态
+    const sections = document.querySelectorAll('section[id]');
+    const navLinks = document.querySelectorAll('.nav-link');
+    const activeObserver = new IntersectionObserver(
+      (entries) => {
+        entries.forEach(entry => {
+          if (entry.isIntersecting) {
+            navLinks.forEach(link => link.classList.remove('active'));
+            const activeLink = document.querySelector(`.nav-link[href="#${entry.target.id}"]`);
+            if (activeLink) activeLink.classList.add('active');
+          }
+        });
+      },
+      { rootMargin: '-40% 0px -40% 0px' }
+    );
+    sections.forEach(s => activeObserver.observe(s));
+  </script>
+
 </body>
 </html>
