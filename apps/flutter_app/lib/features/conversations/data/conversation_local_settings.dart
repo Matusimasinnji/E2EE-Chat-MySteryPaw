@@ -11,6 +11,47 @@ final mailModeEnabledProvider =
   return ref.watch(conversationLocalSettingsProvider).mailModeEnabled(userId);
 });
 
+final chatLinkSettingsProvider =
+    FutureProvider.family<ChatLinkSettings, String>((ref, userId) {
+  return ref.watch(conversationLocalSettingsProvider).chatLinkSettings(userId);
+});
+
+enum ChatLinkOpenMode {
+  externalApplication,
+  inApp,
+  askEveryTime,
+}
+
+extension ChatLinkOpenModeX on ChatLinkOpenMode {
+  String get label {
+    return switch (this) {
+      ChatLinkOpenMode.externalApplication => '选择指定应用打开链接',
+      ChatLinkOpenMode.inApp => '在 App 内打开',
+      ChatLinkOpenMode.askEveryTime => '每次打开前询问我',
+    };
+  }
+}
+
+class ChatLinkSettings {
+  const ChatLinkSettings({
+    this.openMode = ChatLinkOpenMode.askEveryTime,
+    this.forceHttps = true,
+  });
+
+  final ChatLinkOpenMode openMode;
+  final bool forceHttps;
+
+  ChatLinkSettings copyWith({
+    ChatLinkOpenMode? openMode,
+    bool? forceHttps,
+  }) {
+    return ChatLinkSettings(
+      openMode: openMode ?? this.openMode,
+      forceHttps: forceHttps ?? this.forceHttps,
+    );
+  }
+}
+
 class ConversationLocalSettings {
   ConversationLocalSettings({FlutterSecureStorage? storage})
       : _storage = storage ?? const FlutterSecureStorage();
@@ -37,6 +78,10 @@ class ConversationLocalSettings {
       'conversation.$userId.syncCapturedMediaToGallery';
   String _mailModeEnabledKey(String userId) =>
       'conversation.$userId.mailModeEnabled';
+  String _chatLinkOpenModeKey(String userId) =>
+      'conversation.$userId.chatLinkOpenMode';
+  String _chatLinkForceHttpsKey(String userId) =>
+      'conversation.$userId.chatLinkForceHttps';
   String _autoDownloadBytesPerConversationKey(
           String userId, String conversationId) =>
       'conversation.$userId.$conversationId.autoDownloadBytes';
@@ -202,6 +247,37 @@ class ConversationLocalSettings {
     return enabled
         ? _storage.write(key: key, value: '1')
         : _storage.delete(key: key);
+  }
+
+  Future<ChatLinkSettings> chatLinkSettings(String userId) async {
+    final modeRaw = await _storage.read(key: _chatLinkOpenModeKey(userId));
+    final forceHttpsRaw =
+        await _storage.read(key: _chatLinkForceHttpsKey(userId));
+    final mode = ChatLinkOpenMode.values.firstWhere(
+      (item) => item.name == modeRaw,
+      orElse: () => ChatLinkOpenMode.askEveryTime,
+    );
+    return ChatLinkSettings(
+      openMode: mode,
+      forceHttps: forceHttpsRaw != '0',
+    );
+  }
+
+  Future<void> setChatLinkOpenMode(
+    String userId,
+    ChatLinkOpenMode mode,
+  ) {
+    return _storage.write(
+      key: _chatLinkOpenModeKey(userId),
+      value: mode.name,
+    );
+  }
+
+  Future<void> setChatLinkForceHttps(String userId, bool enabled) {
+    final key = _chatLinkForceHttpsKey(userId);
+    return enabled
+        ? _storage.delete(key: key)
+        : _storage.write(key: key, value: '0');
   }
 
   Future<void> setAutoDownloadBytesForConversation(

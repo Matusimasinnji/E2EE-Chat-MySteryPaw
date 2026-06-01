@@ -1,9 +1,12 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../../../core/auth/session_controller.dart';
+import '../../data/conversation_local_settings.dart';
 import '../../data/conversation_dtos.dart';
 import 'swipe_reply_container.dart';
 
@@ -14,7 +17,7 @@ enum MessageBubbleGroupPosition {
   last,
 }
 
-class MessageBubble extends StatefulWidget {
+class MessageBubble extends ConsumerStatefulWidget {
   const MessageBubble({
     required this.message,
     required this.text,
@@ -49,10 +52,10 @@ class MessageBubble extends StatefulWidget {
   final MessageBubbleGroupPosition groupPosition;
 
   @override
-  State<MessageBubble> createState() => _MessageBubbleState();
+  ConsumerState<MessageBubble> createState() => _MessageBubbleState();
 }
 
-class _MessageBubbleState extends State<MessageBubble>
+class _MessageBubbleState extends ConsumerState<MessageBubble>
     with SingleTickerProviderStateMixin {
   late final AnimationController _highlightController = AnimationController(
     vsync: this,
@@ -239,22 +242,57 @@ class _MessageBubbleState extends State<MessageBubble>
   }
 
   List<Uri> _links() {
-    final matches =
-        RegExp(r'''https?://[^\s<>"'，。！？、]+''').allMatches(widget.text).take(3);
+    final matches = RegExp(
+      r'''(?:(?:https?://)?(?:[a-zA-Z0-9-]+\.)+[a-zA-Z]{2,})(?::\d{2,5})?(?:/[^\s<>"'，。！？、]*)?''',
+    ).allMatches(widget.text).take(3);
     return [
       for (final match in matches)
-        if (Uri.tryParse(match.group(0) ?? '') case final uri?)
-          if (uri.hasScheme && uri.host.isNotEmpty) uri,
+        if (_normalizeLink(match.group(0) ?? '') case final uri?) uri,
     ];
   }
 
-  Future<void> _confirmOpenLink(BuildContext context, Uri uri) async {
-    final allowed = await showDialog<bool>(
+  Uri? _normalizeLink(String value) {
+    final trimmed = value.trim();
+    if (trimmed.isEmpty) return null;
+    final raw = trimmed.startsWith(RegExp(r'https?://', caseSensitive: false))
+        ? trimmed
+        : 'https://$trimmed';
+    final uri = Uri.tryParse(raw);
+    if (uri == null || uri.host.isEmpty) return null;
+    if (uri.scheme != 'http' && uri.scheme != 'https') return null;
+    return uri;
+  }
+
+  Future<void> _openLink(BuildContext context, Uri uri) async {
+    final userId = ref.read(sessionControllerProvider).user?.id;
+    final settings = userId == null
+        ? const ChatLinkSettings()
+        : await ref.read(chatLinkSettingsProvider(userId).future);
+    if (!context.mounted) return;
+
+    var target = uri;
+    if (settings.forceHttps && target.scheme != 'https') {
+      target = target.replace(scheme: 'https');
+    }
+    if (target.scheme != 'https') {
+      final allowed = await _confirmNonHttps(context, target);
+      if (!allowed || !context.mounted) return;
+    }
+
+    final mode = settings.openMode == ChatLinkOpenMode.askEveryTime
+        ? await _askOpenMode(context, target)
+        : settings.openMode;
+    if (mode == null || !context.mounted) return;
+    await _launchLink(context, target, mode);
+  }
+
+  Future<bool> _confirmNonHttps(BuildContext context, Uri uri) async {
+    return await showDialog<bool>(
           context: context,
           builder: (context) => AlertDialog(
-            title: const Text('打开外部网页'),
+            title: const Text('非 HTTPS 链接'),
             content: SelectableText(
-              '即将访问：\n$uri\n\n外部网页可能不安全，也可能暴露你的访问行为。是否使用系统浏览器打开？',
+              '即将访问：\n$uri\n\n这个网站不是 HTTPS，传输内容可能被观察或篡改。是否继续打开？',
             ),
             actions: [
               TextButton(
@@ -263,14 +301,53 @@ class _MessageBubbleState extends State<MessageBubble>
               ),
               FilledButton(
                 onPressed: () => Navigator.of(context).pop(true),
-                child: const Text('打开'),
+                child: const Text('继续'),
               ),
             ],
           ),
         ) ??
         false;
-    if (!allowed || !context.mounted) return;
-    final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+  }
+
+  Future<ChatLinkOpenMode?> _askOpenMode(BuildContext context, Uri uri) {
+    return showDialog<ChatLinkOpenMode>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('打开外部网页'),
+        content: SelectableText(
+          '即将访问：\n$uri\n\n外部网页可能不安全，也可能暴露你的访问行为。请选择打开方式。',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('取消'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(ChatLinkOpenMode.inApp),
+            child: const Text('App 内打开'),
+          ),
+          FilledButton(
+            onPressed: () =>
+                Navigator.of(context).pop(ChatLinkOpenMode.externalApplication),
+            child: const Text('选择应用打开'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _launchLink(
+    BuildContext context,
+    Uri uri,
+    ChatLinkOpenMode mode,
+  ) async {
+    final launchMode = switch (mode) {
+      ChatLinkOpenMode.inApp => LaunchMode.inAppBrowserView,
+      ChatLinkOpenMode.externalApplication ||
+      ChatLinkOpenMode.askEveryTime =>
+        LaunchMode.externalApplication,
+    };
+    final ok = await launchUrl(uri, mode: launchMode);
     if (!ok && context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('无法打开链接')),
@@ -423,7 +500,7 @@ class _MessageBubbleState extends State<MessageBubble>
                           _LinkPreviewCard(
                             uri: link,
                             isMine: widget.isMine,
-                            onTap: () => _confirmOpenLink(context, link),
+                            onTap: () => _openLink(context, link),
                           ),
                       ],
                       if (widget.showTimestamp) ...[

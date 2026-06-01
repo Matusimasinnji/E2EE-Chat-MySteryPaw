@@ -937,6 +937,19 @@ class _SecuritySection extends ConsumerWidget {
                   leading: const Icon(Icons.qr_code_scanner),
                   onTap: () => context.push('/safety-code/scan'),
                 ),
+                SettingsRow(
+                  title: '聊天链接打开',
+                  subtitle: '打开方式、打开前确认与强制 HTTPS',
+                  leading: const Icon(Icons.link_outlined),
+                  onTap: userId == null
+                      ? null
+                      : () => Navigator.of(context).push<void>(
+                            MaterialPageRoute(
+                              builder: (_) =>
+                                  _ChatLinkSettingsPage(userId: userId),
+                            ),
+                          ),
+                ),
                 FutureBuilder<int>(
                   future: userId == null
                       ? Future.value(0)
@@ -1026,6 +1039,84 @@ class _SecuritySection extends ConsumerWidget {
         );
       },
     );
+  }
+}
+
+class _ChatLinkSettingsPage extends ConsumerWidget {
+  const _ChatLinkSettingsPage({required this.userId});
+
+  final String userId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final settingsValue = ref.watch(chatLinkSettingsProvider(userId));
+    return _SectionScaffold(
+      title: '聊天链接打开',
+      child: settingsValue.when(
+        loading: () => const Center(child: CircularProgressIndicator()),
+        error: (error, _) => Center(child: Text(error.toString())),
+        data: (settings) => Column(
+          children: [
+            SettingsGroup(
+              title: '',
+              children: [
+                SettingsRow(
+                  title: '打开方式',
+                  subtitle: settings.openMode.label,
+                  leading: const Icon(Icons.open_in_new_outlined),
+                  onTap: () => _chooseOpenMode(context, ref, settings),
+                ),
+                SwitchListTile(
+                  secondary: const Icon(Icons.https_outlined),
+                  title: const Text('强制 HTTPS'),
+                  subtitle: const Text('无协议域名默认补 https；http 链接会提示风险'),
+                  value: settings.forceHttps,
+                  onChanged: (value) async {
+                    await ref
+                        .read(conversationLocalSettingsProvider)
+                        .setChatLinkForceHttps(userId, value);
+                    ref.invalidate(chatLinkSettingsProvider(userId));
+                  },
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _chooseOpenMode(
+    BuildContext context,
+    WidgetRef ref,
+    ChatLinkSettings settings,
+  ) async {
+    final mode = await showModalBottomSheet<ChatLinkOpenMode>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final mode in ChatLinkOpenMode.values)
+              ListTile(
+                leading: Icon(
+                  mode == settings.openMode
+                      ? Icons.check_circle
+                      : Icons.circle_outlined,
+                ),
+                title: Text(mode.label),
+                onTap: () => Navigator.of(context).pop(mode),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (mode == null) return;
+    await ref
+        .read(conversationLocalSettingsProvider)
+        .setChatLinkOpenMode(userId, mode);
+    ref.invalidate(chatLinkSettingsProvider(userId));
   }
 }
 

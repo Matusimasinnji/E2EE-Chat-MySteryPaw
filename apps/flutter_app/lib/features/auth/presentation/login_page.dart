@@ -4,9 +4,6 @@ import 'package:go_router/go_router.dart';
 
 import '../../../config/api_settings_dialog.dart';
 import '../../../core/auth/session_controller.dart';
-import '../../../shared/widgets/primary_button.dart';
-import '../../../shared/widgets/page_header.dart';
-import '../../../shared/widgets/app_card.dart';
 import '../../../core/errors/app_error.dart';
 import '../data/auth_dtos.dart';
 import '../data/auth_repository.dart';
@@ -26,11 +23,6 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   String? _error;
 
   @override
-  void initState() {
-    super.initState();
-  }
-
-  @override
   void dispose() {
     _emailController.dispose();
     _passwordController.dispose();
@@ -38,9 +30,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   }
 
   Future<void> _login() async {
-    if (!_formKey.currentState!.validate()) {
-      return;
-    }
+    if (!_formKey.currentState!.validate()) return;
     setState(() {
       _loading = true;
       _error = null;
@@ -54,23 +44,15 @@ class _LoginPageState extends ConsumerState<LoginPage> {
             ),
           );
       await ref.read(sessionControllerProvider.notifier).setAuthenticated(user);
-      if (mounted) {
-        context.go('/chats');
-      }
+      if (mounted) context.go('/chats');
     } on AppError catch (error) {
-      if (!mounted) {
-        return;
-      }
+      if (!mounted) return;
       setState(() => _error = error.message);
     } catch (_) {
-      if (!mounted) {
-        return;
-      }
+      if (!mounted) return;
       setState(() => _error = '登录失败，请检查网络或稍后重试');
     } finally {
-      if (mounted) {
-        setState(() => _loading = false);
-      }
+      if (mounted) setState(() => _loading = false);
     }
   }
 
@@ -83,9 +65,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     try {
       final user = await ref.read(authRepositoryProvider).continueAsGuest();
       await ref.read(sessionControllerProvider.notifier).setAuthenticated(user);
-      if (mounted) {
-        context.go('/chats');
-      }
+      if (mounted) context.go('/chats');
     } on AppError catch (error) {
       if (!mounted) return;
       setState(() => _error = error.message);
@@ -93,22 +73,17 @@ class _LoginPageState extends ConsumerState<LoginPage> {
       if (!mounted) return;
       setState(() => _error = '无法创建临时身份，请检查网络或 API 地址');
     } finally {
-      if (mounted) {
-        setState(() => _loading = false);
-      }
+      if (mounted) setState(() => _loading = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final background =
-        isDark ? const Color(0xFF0F1115) : const Color(0xFFF3F6FA);
     return Scaffold(
-      backgroundColor: background,
+      backgroundColor: Colors.black,
       appBar: AppBar(
-        backgroundColor: Colors.transparent,
+        backgroundColor: Colors.black,
+        foregroundColor: Colors.white,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         actions: [
@@ -119,115 +94,98 @@ class _LoginPageState extends ConsumerState<LoginPage> {
           ),
         ],
       ),
-      body: DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [
-              isDark ? const Color(0xFF171A21) : const Color(0xFFEFF5FF),
-              background,
-              isDark ? const Color(0xFF0B0D10) : const Color(0xFFF7F8FB),
-            ],
-          ),
-        ),
+      body: Center(
         child: SingleChildScrollView(
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 720),
-              child: Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 24, vertical: 36),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Center(
-                      child: Container(
-                        width: 72,
-                        height: 72,
-                        decoration: BoxDecoration(
-                          color: scheme.primaryContainer,
-                          borderRadius: BorderRadius.circular(24),
+          padding: const EdgeInsets.fromLTRB(24, 12, 24, 32),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: Form(
+              key: _formKey,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    '登录',
+                    style: Theme.of(context).textTheme.displaySmall?.copyWith(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w700,
                         ),
-                        child: Icon(
-                          Icons.lock_outline,
-                          color: scheme.onPrimaryContainer,
-                          size: 34,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 18),
-                    const PageHeader(
-                      sectionLabel: null,
-                      title: '匿爪',
-                      // subtitle intentionally omitted to match compact login header
-                    ),
-                    const SizedBox(height: 24),
-                    AppCard(
-                      padding: const EdgeInsets.all(22),
-                      child: Form(
-                        key: _formKey,
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            TextFormField(
-                              controller: _emailController,
-                              keyboardType: TextInputType.emailAddress,
-                              decoration:
-                                  const InputDecoration(labelText: 'Email'),
-                              validator: (value) =>
-                                  value == null || value.trim().isEmpty
-                                      ? '请输入 email'
-                                      : null,
-                            ),
-                            const SizedBox(height: 12),
-                            TextFormField(
-                              controller: _passwordController,
-                              obscureText: true,
-                              decoration:
-                                  const InputDecoration(labelText: 'Password'),
-                              validator: (value) =>
-                                  value == null || value.length < 8
-                                      ? '密码至少 8 位'
-                                      : null,
-                            ),
-                            if (_error != null) ...[
-                              const SizedBox(height: 12),
-                              Text(
-                                _error!,
-                                style: TextStyle(
-                                    color: Theme.of(context).colorScheme.error),
-                              ),
-                            ],
-                            const SizedBox(height: 18),
-                            PrimaryButton(
-                              onPressed: _loading ? null : _login,
-                              loading: _loading,
-                              child: const Text('登录'),
-                            ),
-                            const SizedBox(height: 10),
-                            OutlinedButton.icon(
-                              onPressed: _loading ? null : _continueAsGuest,
-                              icon: const Icon(Icons.bolt_outlined),
-                              label: const Text('免登录使用'),
-                            ),
-                            const SizedBox(height: 8),
-                            TextButton(
-                              onPressed: () => context.go('/register'),
-                              child: const Text('创建新账号'),
-                            ),
-                          ],
-                        ),
+                  ),
+                  const SizedBox(height: 28),
+                  TextFormField(
+                    controller: _emailController,
+                    keyboardType: TextInputType.emailAddress,
+                    style: const TextStyle(color: Colors.white),
+                    decoration: _inputDecoration('邮箱'),
+                    validator: (value) =>
+                        value == null || value.trim().isEmpty ? '请输入邮箱' : null,
+                  ),
+                  const SizedBox(height: 14),
+                  TextFormField(
+                    controller: _passwordController,
+                    obscureText: true,
+                    style: const TextStyle(color: Colors.white),
+                    decoration: _inputDecoration('密码'),
+                    validator: (value) =>
+                        value == null || value.length < 8 ? '密码至少 8 位' : null,
+                  ),
+                  if (_error != null) ...[
+                    const SizedBox(height: 12),
+                    Text(
+                      _error!,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
                       ),
                     ),
                   ],
-                ),
+                  const SizedBox(height: 22),
+                  FilledButton(
+                    onPressed: _loading ? null : _login,
+                    child: _loading
+                        ? const SizedBox.square(
+                            dimension: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Text('登录'),
+                  ),
+                  const SizedBox(height: 10),
+                  OutlinedButton.icon(
+                    onPressed: _loading ? null : _continueAsGuest,
+                    icon: const Icon(Icons.bolt_outlined),
+                    label: const Text('免登录使用'),
+                  ),
+                  const SizedBox(height: 8),
+                  TextButton(
+                    onPressed: () => context.go('/register'),
+                    child: const Text('创建新账号'),
+                  ),
+                ],
               ),
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  InputDecoration _inputDecoration(String label) {
+    return InputDecoration(
+      labelText: label,
+      labelStyle: const TextStyle(color: Colors.white70),
+      filled: true,
+      fillColor: const Color(0xFF1C1C1E),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: BorderSide.none,
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: BorderSide.none,
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(color: Colors.white),
       ),
     );
   }

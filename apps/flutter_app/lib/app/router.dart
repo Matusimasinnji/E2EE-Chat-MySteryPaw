@@ -11,6 +11,7 @@ import '../features/conversations/presentation/conversation_detail_page.dart';
 import '../features/conversations/presentation/conversation_list_page.dart';
 import '../features/keys/presentation/device_keys_page.dart';
 import '../features/mailbox/presentation/mailbox_page.dart';
+import '../features/onboarding/presentation/onboarding_page.dart';
 import '../features/profile/presentation/app_lock_page.dart';
 import '../features/profile/presentation/my_page.dart';
 import '../features/profile/presentation/notification_settings_page.dart';
@@ -22,10 +23,12 @@ final routerProvider = Provider<GoRouter>((ref) {
   final session = ref.watch(sessionControllerProvider);
 
   return GoRouter(
-    initialLocation: session.isAuthenticated ? '/chats' : '/login',
+    initialLocation: session.isAuthenticated ? '/chats' : '/onboarding',
     redirect: (context, state) {
       final location = state.uri.path;
-      final isAuthRoute = location == '/login' || location == '/register';
+      final isAuthRoute = location == '/login' ||
+          location == '/register' ||
+          location == '/onboarding';
       final protectedRoute = location.startsWith('/chats') ||
           location == '/contacts' ||
           location.startsWith('/contacts/') ||
@@ -46,6 +49,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       return null;
     },
     routes: [
+      GoRoute(
+        path: '/onboarding',
+        builder: (context, state) => const OnboardingPage(),
+      ),
       GoRoute(
         path: '/login',
         builder: (context, state) => const LoginPage(),
