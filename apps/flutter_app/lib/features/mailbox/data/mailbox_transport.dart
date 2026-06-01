@@ -30,6 +30,7 @@ class MailboxMessage {
     required this.to,
     required this.subject,
     required this.body,
+    this.htmlBody,
     required this.date,
     required this.isMine,
     this.attachments = const [],
@@ -42,6 +43,7 @@ class MailboxMessage {
   final String to;
   final String subject;
   final String body;
+  final String? htmlBody;
   final DateTime date;
   final bool isMine;
   final List<MailboxAttachment> attachments;
@@ -130,19 +132,23 @@ class MailboxTransport {
         .send(to: to, subject: subject, body: body, attachment: attachment);
   }
 
-  Future<List<MailboxMessage>> fetchRecent(MailboxAccount account) async {
+  Future<List<MailboxMessage>> fetchRecent(
+    MailboxAccount account, {
+    int limit = 50,
+  }) async {
     if (PlatformInfo.isWeb) {
       throw const MailboxTransportException('网页版不支持直接接收 IMAP 邮件');
     }
-    return _ImapSession(account).fetchRecent();
+    return _ImapSession(account).fetchRecent(limit: limit);
   }
 
   Future<List<MailboxMessage>> fetchRecentForAccounts(
-    List<MailboxAccount> accounts,
-  ) async {
+    List<MailboxAccount> accounts, {
+    int limitPerAccount = 50,
+  }) async {
     final all = <MailboxMessage>[];
     for (final account in accounts) {
-      all.addAll(await fetchRecent(account));
+      all.addAll(await fetchRecent(account, limit: limitPerAccount));
     }
     all.sort((a, b) => b.date.compareTo(a.date));
     return all;
@@ -384,12 +390,14 @@ class _ImapSession extends _LineSession {
     }
   }
 
-  Future<List<MailboxMessage>> fetchRecent() async {
+  Future<List<MailboxMessage>> fetchRecent({int limit = 50}) async {
     try {
       await _connectAndLogin();
       await _commandOk('SELECT INBOX');
       final searchLines = await _commandOk('UID SEARCH ALL');
-      final ids = _parseSearchIds(searchLines);
+      final allIds = _parseSearchIds(searchLines);
+      final start = allIds.length > limit ? allIds.length - limit : 0;
+      final ids = allIds.sublist(start);
       final messages = <MailboxMessage>[];
       for (final uid in ids) {
         final lines = await _commandOk('UID FETCH $uid BODY.PEEK[]');
@@ -455,6 +463,7 @@ class _ImapSession extends _LineSession {
     final dateHeader = _header(raw, 'Date');
     final date = _parseDate(dateHeader);
     final body = _body(raw);
+    final htmlBody = _htmlBody(raw);
     return MailboxMessage(
       id: uid,
       accountId: account.id,
@@ -463,6 +472,7 @@ class _ImapSession extends _LineSession {
       to: to,
       subject: subject,
       body: body,
+      htmlBody: htmlBody,
       date: date,
       isMine: from.toLowerCase().contains(account.emailAddress.toLowerCase()),
       attachments: _attachments(raw),
@@ -492,6 +502,55 @@ class _ImapSession extends _LineSession {
     final index = raw.indexOf(marker);
     if (index < 0) return '';
     return raw.substring(index + marker.length).trim();
+  }
+
+  String? _htmlBody(String raw) {
+    final lower = raw.toLowerCase();
+    if (!lower.contains('content-type: text/html')) return null;
+    final boundary = RegExp(r'boundary="?([^"\r\n;]+)"?', caseSensitive: false)
+        .firstMatch(raw)
+        ?.group(1);
+    final parts = boundary == null ? <String>[raw] : raw.split('--$boundary');
+    for (final part in parts) {
+      if (!part.toLowerCase().contains('content-type: text/html')) continue;
+      final marker = part.contains('\r\n\r\n') ? '\r\n\r\n' : '\n\n';
+      final bodyIndex = part.indexOf(marker);
+      if (bodyIndex < 0) continue;
+      var body = part.substring(bodyIndex + marker.length).trim();
+      final encoding = RegExp(
+            r'content-transfer-encoding:\s*([^\r\n]+)',
+            caseSensitive: false,
+          ).firstMatch(part)?.group(1)?.trim().toLowerCase() ??
+          '';
+      if (encoding == 'base64') {
+        try {
+          body = utf8.decode(base64Decode(body.replaceAll(RegExp(r'\s+'), '')),
+              allowMalformed: true);
+        } catch (_) {}
+      } else if (encoding == 'quoted-printable') {
+        body = _decodeQuotedPrintable(body);
+      }
+      return body;
+    }
+    return null;
+  }
+
+  String _decodeQuotedPrintable(String value) {
+    final compact = value.replaceAll(RegExp(r'=\r?\n'), '');
+    final bytes = <int>[];
+    for (var i = 0; i < compact.length; i++) {
+      if (compact[i] == '=' && i + 2 < compact.length) {
+        final hex = compact.substring(i + 1, i + 3);
+        final byte = int.tryParse(hex, radix: 16);
+        if (byte != null) {
+          bytes.add(byte);
+          i += 2;
+          continue;
+        }
+      }
+      bytes.add(compact.codeUnitAt(i));
+    }
+    return utf8.decode(bytes, allowMalformed: true);
   }
 
   List<MailboxAttachment> _attachments(String raw) {

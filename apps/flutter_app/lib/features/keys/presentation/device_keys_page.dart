@@ -1,5 +1,6 @@
 // ignore_for_file: deprecated_member_use
 
+import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
@@ -10,12 +11,14 @@ import 'package:gal/gal.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../../../core/auth/session_controller.dart';
 import '../../../core/errors/app_error.dart';
 import '../../../core/platform/platform_info.dart';
 import '../../../security/identity_key_manager.dart';
 import '../../../security/key_backup_models.dart';
+import '../../mailbox/data/mailbox_package.dart';
 import '../data/device_key_repository.dart';
 import 'key_backup_helpers.dart';
 
@@ -207,16 +210,126 @@ class _DeviceKeysPageState extends ConsumerState<DeviceKeysPage> {
   }
 
   Future<void> _exportPublicKey(IdentityKeyRecord record) async {
-    final publicKeyText = [
-      'keyId: ${record.keyId}',
-      'fingerprint: ${record.fingerprint}',
-      'ed25519PublicKey: ${record.identityPublicKey}',
-      'x25519PublicKey: ${record.encryptionPublicKey}',
-    ].join('\n');
-    await Clipboard.setData(ClipboardData(text: publicKeyText));
+    final user = ref.read(sessionControllerProvider).user;
+    if (user == null) return;
+    final packageText =
+        ref.read(mailboxPackageServiceProvider).buildPublicKeyPackage(
+              user: user,
+              record: record,
+            );
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('公钥已复制')),
+    await _showPublicKeyExportSheet(record, packageText);
+  }
+
+  Future<void> _showPublicKeyExportSheet(
+    IdentityKeyRecord record,
+    String packageText,
+  ) {
+    return showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (context) {
+        var showQr = false;
+        return StatefulBuilder(
+          builder: (context, setSheetState) => Padding(
+            padding: EdgeInsets.fromLTRB(
+              16,
+              0,
+              16,
+              16 + MediaQuery.viewInsetsOf(context).bottom,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  '导出公钥包',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                const SizedBox(height: 8),
+                Text('指纹：${record.fingerprint}'),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: FilledButton.tonalIcon(
+                        onPressed: () async {
+                          await Clipboard.setData(
+                            ClipboardData(text: packageText),
+                          );
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('公钥包已复制')),
+                            );
+                          }
+                        },
+                        icon: const Icon(Icons.copy_outlined),
+                        label: const Text('复制公钥'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: FilledButton.tonalIcon(
+                        onPressed: () => setSheetState(() => showQr = !showQr),
+                        icon: const Icon(Icons.qr_code_2_outlined),
+                        label: const Text('二维码'),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                FilledButton.icon(
+                  onPressed: PlatformInfo.isWeb
+                      ? null
+                      : () => _sharePublicKeyPackage(record, packageText),
+                  icon: const Icon(Icons.ios_share_outlined),
+                  label: const Text('导出文件'),
+                ),
+                if (showQr) ...[
+                  const SizedBox(height: 14),
+                  Center(
+                    child: QrImageView(
+                      data: packageText,
+                      version: QrVersions.auto,
+                      size: 220,
+                      backgroundColor: Colors.white,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 12),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 160),
+                  child: SingleChildScrollView(
+                    child: SelectableText(packageText),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _sharePublicKeyPackage(
+    IdentityKeyRecord record,
+    String packageText,
+  ) async {
+    final fileName =
+        'mailbox-public-key-${record.keyId}${MailboxPackageService.publicKeyPackageExtension}';
+    await Share.shareXFiles(
+      [
+        XFile.fromData(
+          utf8.encode(packageText),
+          mimeType: 'application/json',
+          name: fileName,
+        ),
+      ],
+      subject: '邮箱公钥包',
     );
   }
 

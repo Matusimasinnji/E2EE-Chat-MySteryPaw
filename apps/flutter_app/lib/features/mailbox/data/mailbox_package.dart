@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../../../core/auth/session_state.dart';
+import '../../../security/identity_key_manager.dart';
 import '../../conversations/data/conversation_cache_repository.dart';
 import '../../conversations/data/conversation_dtos.dart';
 
@@ -24,6 +25,8 @@ class MailboxPackageService {
 
   static const attachmentContentType = 'application/vnd.e2ee.mail-package+json';
   static const attachmentExtension = '.e2eepkg';
+  static const publicKeyPackageType = 'e2ee.mailbox.public-key-package';
+  static const publicKeyPackageExtension = '.e2eepub';
   static const _processedPrefix = 'mailbox.package.processed.';
   static const _devKeyText = 'mailbox-local-development-key-v1';
 
@@ -63,6 +66,60 @@ class MailboxPackageService {
     return MailboxPackageBuildResult(
       packageId: outer['packageId']!.toString(),
       bytes: utf8.encode(jsonEncode(outer)),
+    );
+  }
+
+  String buildPublicKeyPackage({
+    required SessionUser user,
+    required IdentityKeyRecord record,
+  }) {
+    final payload = <String, Object?>{
+      'type': publicKeyPackageType,
+      'version': 1,
+      'packageId':
+          'pub_${DateTime.now().microsecondsSinceEpoch}_${_randomHex(6)}',
+      'userId': user.id,
+      'displayName': user.displayName,
+      'createdAt': DateTime.now().toUtc().toIso8601String(),
+      'identityPublicKey': record.identityPublicKey,
+      'encryptionPublicKey': record.encryptionPublicKey,
+      'publicFingerprint': record.fingerprint,
+      'keyId': record.keyId,
+    };
+    payload['packageHash'] =
+        crypto.sha256.convert(utf8.encode(_canonicalJson(payload))).toString();
+    return const JsonEncoder.withIndent('  ').convert(payload);
+  }
+
+  MailboxPublicKeyPackage parsePublicKeyPackage(String text) {
+    final decoded = jsonDecode(text);
+    if (decoded is! Map<String, dynamic>) {
+      throw const FormatException('公钥包格式错误');
+    }
+    if (decoded['type']?.toString() != publicKeyPackageType) {
+      throw const FormatException('不是受支持的邮箱公钥包');
+    }
+    final version = int.tryParse(decoded['version']?.toString() ?? '');
+    if (version != 1) {
+      throw const FormatException('不支持的公钥包版本');
+    }
+    final identityPublicKey = decoded['identityPublicKey']?.toString() ?? '';
+    final encryptionPublicKey =
+        decoded['encryptionPublicKey']?.toString() ?? '';
+    final fingerprint = decoded['publicFingerprint']?.toString() ?? '';
+    if (!identityPublicKey.startsWith('ed25519:') ||
+        !encryptionPublicKey.startsWith('x25519:') ||
+        fingerprint.isEmpty) {
+      throw const FormatException('公钥包缺少必要公钥字段');
+    }
+    return MailboxPublicKeyPackage(
+      packageId: decoded['packageId']?.toString() ?? '',
+      userId: decoded['userId']?.toString() ?? '',
+      displayName: decoded['displayName']?.toString() ?? '',
+      identityPublicKey: identityPublicKey,
+      encryptionPublicKey: encryptionPublicKey,
+      publicFingerprint: fingerprint,
+      rawJson: const JsonEncoder.withIndent('  ').convert(decoded),
     );
   }
 
@@ -182,11 +239,15 @@ class MailboxPackageService {
 
   String _signature(Map<String, dynamic> outer) {
     final copy = Map<String, Object?>.from(outer)..remove('senderSignature');
-    final canonical = jsonEncode(Map.fromEntries(
-        copy.entries.toList()..sort((a, b) => a.key.compareTo(b.key))));
+    final canonical = _canonicalJson(copy);
     return crypto.Hmac(crypto.sha256, _devKeyBytes())
         .convert(utf8.encode(canonical))
         .toString();
+  }
+
+  String _canonicalJson(Map<String, Object?> data) {
+    return jsonEncode(Map.fromEntries(
+        data.entries.toList()..sort((a, b) => a.key.compareTo(b.key))));
   }
 
   List<int> _randomBytes(int length) =>
@@ -228,4 +289,24 @@ class MailboxPackageParseResult {
   final DateTime generatedAt;
   final String fileType;
   final int sequence;
+}
+
+class MailboxPublicKeyPackage {
+  const MailboxPublicKeyPackage({
+    required this.packageId,
+    required this.userId,
+    required this.displayName,
+    required this.identityPublicKey,
+    required this.encryptionPublicKey,
+    required this.publicFingerprint,
+    required this.rawJson,
+  });
+
+  final String packageId;
+  final String userId;
+  final String displayName;
+  final String identityPublicKey;
+  final String encryptionPublicKey;
+  final String publicFingerprint;
+  final String rawJson;
 }

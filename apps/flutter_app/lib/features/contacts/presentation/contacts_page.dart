@@ -15,6 +15,7 @@ import '../../../security/safety_verification_store.dart';
 import '../../conversations/data/conversation_dtos.dart';
 import '../../conversations/data/conversation_local_settings.dart';
 import '../../conversations/data/conversation_repository.dart';
+import '../../mailbox/presentation/mailbox_contact_page.dart';
 import '../../keys/data/device_key_repository.dart';
 import '../../keys/presentation/key_backup_helpers.dart';
 import '../../settings/presentation/widgets/settings_group.dart';
@@ -540,6 +541,9 @@ class ContactsPage extends ConsumerWidget {
     final contacts = ref.watch(contactsProvider);
     final contactItems = contacts.valueOrNull ?? const <ContactEntry>[];
     final user = ref.watch(sessionControllerProvider).user;
+    final mailModeEnabled = user == null
+        ? false
+        : ref.watch(mailModeEnabledProvider(user.id)).valueOrNull == true;
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Scaffold(
@@ -591,6 +595,17 @@ class ContactsPage extends ConsumerWidget {
                     leading: const Icon(Icons.copy_outlined),
                     onTap: () => _copyMyContactCode(context, ref),
                   ),
+                  if (mailModeEnabled)
+                    SettingsRow(
+                      title: '添加邮箱模式联系人',
+                      subtitle: '创建邮箱聊天，设置邮箱、公钥和发件偏好',
+                      leading: const Icon(Icons.alternate_email),
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => const MailboxContactsPage(),
+                        ),
+                      ),
+                    ),
                 ],
               ),
               if (normalItems.isEmpty)

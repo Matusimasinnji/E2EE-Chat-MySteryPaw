@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/auth/session_controller.dart';
 import '../data/mailbox_package.dart';
@@ -14,7 +16,7 @@ final mailboxInboxProvider =
   final account =
       await ref.watch(mailboxSettingsProvider).defaultAccount(userId);
   if (account == null) return const [];
-  return const MailboxTransport().fetchRecent(account);
+  return const MailboxTransport().fetchRecent(account, limit: 50);
 });
 
 class MailboxPage extends ConsumerStatefulWidget {
@@ -384,13 +386,14 @@ class _MailboxAllInboxPageState extends State<_MailboxAllInboxPage> {
   @override
   void initState() {
     super.initState();
-    _future = const MailboxTransport().fetchRecentForAccounts(widget.accounts);
+    _future = const MailboxTransport()
+        .fetchRecentForAccounts(widget.accounts, limitPerAccount: 50);
   }
 
   Future<void> _refresh() async {
     setState(() {
-      _future =
-          const MailboxTransport().fetchRecentForAccounts(widget.accounts);
+      _future = const MailboxTransport()
+          .fetchRecentForAccounts(widget.accounts, limitPerAccount: 50);
     });
     await _future;
   }
@@ -419,6 +422,11 @@ class _MailboxAllInboxPageState extends State<_MailboxAllInboxPage> {
                 _DarkGroup(
                   title: '邮箱筛选',
                   children: [
+                    const ListTile(
+                      leading: Icon(Icons.sync_outlined),
+                      title: Text('增量读取'),
+                      subtitle: Text('每个账号本次只读取最新 50 封邮件，下拉可再次刷新。'),
+                    ),
                     for (final account in widget.accounts)
                       CheckboxListTile(
                         value: _selectedAccountIds.contains(account.id),
@@ -493,6 +501,15 @@ class _MailboxRawMessageCard extends ConsumerWidget {
             Text('时间：${message.date.toLocal()}'),
             const SizedBox(height: 8),
             SelectableText(message.body.isEmpty ? '(无正文)' : message.body),
+            if (message.htmlBody != null && message.htmlBody!.isNotEmpty)
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton.icon(
+                  onPressed: () => _openHtml(context, message.htmlBody!),
+                  icon: const Icon(Icons.open_in_browser_outlined),
+                  label: const Text('打开 HTML'),
+                ),
+              ),
             if (message.attachments.isNotEmpty) ...[
               const SizedBox(height: 8),
               Text(
@@ -541,6 +558,28 @@ class _MailboxRawMessageCard extends ConsumerWidget {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
             content: Text(imported > 0 ? '已导入 $imported 个加密包' : '没有新的可导入加密包')),
+      );
+    }
+  }
+
+  Future<void> _openHtml(BuildContext context, String html) async {
+    final uri = Uri.dataFromString(
+      html,
+      mimeType: 'text/html',
+      encoding: utf8,
+    );
+    final opened = await launchUrl(uri, mode: LaunchMode.inAppBrowserView);
+    if (!opened && context.mounted) {
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => Scaffold(
+            appBar: AppBar(title: const Text('HTML 邮件')),
+            body: Padding(
+              padding: const EdgeInsets.all(16),
+              child: SelectableText(html),
+            ),
+          ),
+        ),
       );
     }
   }

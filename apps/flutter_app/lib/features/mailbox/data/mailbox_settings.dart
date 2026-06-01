@@ -36,6 +36,11 @@ final mailboxComposeSettingsProvider =
   return ref.watch(mailboxSettingsProvider).readComposeSettings(userId);
 });
 
+final mailboxContactsProvider =
+    FutureProvider.family<List<MailboxContact>, String>((ref, userId) {
+  return ref.watch(mailboxSettingsProvider).listContacts(userId);
+});
+
 class MailboxProviderPreset {
   const MailboxProviderPreset({
     required this.name,
@@ -192,6 +197,103 @@ class MailboxComposeSettings {
       };
 }
 
+enum MailboxContactSendPreference {
+  random,
+  fixed,
+}
+
+extension MailboxContactSendPreferenceX on MailboxContactSendPreference {
+  String get label {
+    return switch (this) {
+      MailboxContactSendPreference.random => '每次随机选择邮箱',
+      MailboxContactSendPreference.fixed => '固定发送到指定邮箱',
+    };
+  }
+}
+
+class MailboxContact {
+  const MailboxContact({
+    required this.id,
+    required this.displayName,
+    required this.emailAddresses,
+    this.sendPreference = MailboxContactSendPreference.random,
+    this.preferredEmail,
+    this.publicKeyPackageJson,
+    this.publicKeyFingerprint,
+    required this.createdAt,
+    required this.updatedAt,
+  });
+
+  final String id;
+  final String displayName;
+  final List<String> emailAddresses;
+  final MailboxContactSendPreference sendPreference;
+  final String? preferredEmail;
+  final String? publicKeyPackageJson;
+  final String? publicKeyFingerprint;
+  final int createdAt;
+  final int updatedAt;
+
+  factory MailboxContact.fromJson(Map<String, dynamic> json) {
+    final emails = json['emailAddresses'];
+    return MailboxContact(
+      id: json['id']?.toString() ?? '',
+      displayName: json['displayName']?.toString() ?? '',
+      emailAddresses: emails is List
+          ? emails
+              .map((item) => item.toString().trim())
+              .where((item) => item.contains('@'))
+              .toList(growable: false)
+          : const [],
+      sendPreference: MailboxContactSendPreference.values.firstWhere(
+        (item) => item.name == json['sendPreference']?.toString(),
+        orElse: () => MailboxContactSendPreference.random,
+      ),
+      preferredEmail: json['preferredEmail']?.toString(),
+      publicKeyPackageJson: json['publicKeyPackageJson']?.toString(),
+      publicKeyFingerprint: json['publicKeyFingerprint']?.toString(),
+      createdAt: int.tryParse(json['createdAt']?.toString() ?? '') ?? 0,
+      updatedAt: int.tryParse(json['updatedAt']?.toString() ?? '') ?? 0,
+    );
+  }
+
+  MailboxContact copyWith({
+    String? id,
+    String? displayName,
+    List<String>? emailAddresses,
+    MailboxContactSendPreference? sendPreference,
+    String? preferredEmail,
+    String? publicKeyPackageJson,
+    String? publicKeyFingerprint,
+    int? createdAt,
+    int? updatedAt,
+  }) {
+    return MailboxContact(
+      id: id ?? this.id,
+      displayName: displayName ?? this.displayName,
+      emailAddresses: emailAddresses ?? this.emailAddresses,
+      sendPreference: sendPreference ?? this.sendPreference,
+      preferredEmail: preferredEmail ?? this.preferredEmail,
+      publicKeyPackageJson: publicKeyPackageJson ?? this.publicKeyPackageJson,
+      publicKeyFingerprint: publicKeyFingerprint ?? this.publicKeyFingerprint,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+    );
+  }
+
+  Map<String, Object?> toJson() => {
+        'id': id,
+        'displayName': displayName,
+        'emailAddresses': emailAddresses,
+        'sendPreference': sendPreference.name,
+        'preferredEmail': preferredEmail,
+        'publicKeyPackageJson': publicKeyPackageJson,
+        'publicKeyFingerprint': publicKeyFingerprint,
+        'createdAt': createdAt,
+        'updatedAt': updatedAt,
+      };
+}
+
 const mailboxProviderPresets = <MailboxProviderPreset>[
   MailboxProviderPreset(
     name: 'QQ邮箱',
@@ -312,6 +414,7 @@ class MailboxSettings {
       'mailbox.$userId.receiveSettings';
   String _composeSettingsKey(String userId) =>
       'mailbox.$userId.composeSettings';
+  String _contactsKey(String userId) => 'mailbox.$userId.contacts';
 
   Future<bool> isConfigured(String userId) async {
     return await _storage.read(key: _configuredKey(userId)) == '1';
@@ -387,6 +490,45 @@ class MailboxSettings {
     await _storage.write(
       key: _composeSettingsKey(userId),
       value: jsonEncode(settings.toJson()),
+    );
+  }
+
+  Future<List<MailboxContact>> listContacts(String userId) async {
+    final raw = await _storage.read(key: _contactsKey(userId));
+    if (raw == null || raw.isEmpty) return const [];
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return const [];
+      return decoded
+          .whereType<Map<String, dynamic>>()
+          .map(MailboxContact.fromJson)
+          .where((contact) => contact.id.isNotEmpty)
+          .toList(growable: false);
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<void> upsertContact(String userId, MailboxContact contact) async {
+    final contacts = [...await listContacts(userId)];
+    final index = contacts.indexWhere((item) => item.id == contact.id);
+    if (index >= 0) {
+      contacts[index] = contact;
+    } else {
+      contacts.add(contact);
+    }
+    await _storage.write(
+      key: _contactsKey(userId),
+      value: jsonEncode(contacts.map((item) => item.toJson()).toList()),
+    );
+  }
+
+  Future<void> deleteContact(String userId, String contactId) async {
+    final contacts = [...await listContacts(userId)]
+      ..removeWhere((item) => item.id == contactId);
+    await _storage.write(
+      key: _contactsKey(userId),
+      value: jsonEncode(contacts.map((item) => item.toJson()).toList()),
     );
   }
 
