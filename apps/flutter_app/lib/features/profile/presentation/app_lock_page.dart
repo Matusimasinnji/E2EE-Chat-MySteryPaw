@@ -22,6 +22,7 @@ class _AppLockPageState extends ConsumerState<AppLockPage> {
 
   bool _biometricEnabled = false;
   bool _wipeEnabled = false;
+  bool _crisisPasswordEnabled = false;
   bool _saving = false;
   String? _error;
 
@@ -133,6 +134,35 @@ class _AppLockPageState extends ConsumerState<AppLockPage> {
               ],
             ),
             SettingsGroup(
+              title: '危机密码',
+              destructive: _crisisPasswordEnabled,
+              children: [
+                SwitchListTile(
+                  secondary: const Icon(Icons.emergency_outlined),
+                  title: const Text('启用危机密码'),
+                  subtitle: const Text('锁屏页输入后会删除设备密钥、本地聊天记录并退出登录'),
+                  value: _crisisPasswordEnabled,
+                  onChanged: _saving
+                      ? null
+                      : (value) {
+                          if (value) {
+                            unawaited(_setCrisisPassword());
+                          } else {
+                            unawaited(_clearCrisisPassword());
+                          }
+                        },
+                ),
+                if (_crisisPasswordEnabled)
+                  SettingsRow(
+                    title: '修改危机密码',
+                    subtitle: '必须使用当前解锁方式，避免锁屏页无法输入',
+                    leading: const Icon(Icons.password_outlined),
+                    onTap:
+                        _saving ? null : () => unawaited(_setCrisisPassword()),
+                  ),
+              ],
+            ),
+            SettingsGroup(
               title: '失败保护',
               destructive: _wipeEnabled,
               children: [
@@ -185,6 +215,7 @@ class _AppLockPageState extends ConsumerState<AppLockPage> {
       _failureThresholdController.text = settings.failureThreshold.toString();
       _biometricEnabled = settings.biometricEnabled;
       _wipeEnabled = settings.wipeOnFailuresEnabled;
+      _crisisPasswordEnabled = settings.crisisPasswordEnabled;
       _error = null;
     });
   }
@@ -216,6 +247,8 @@ class _AppLockPageState extends ConsumerState<AppLockPage> {
   Future<_CredentialDraft?> _showCredentialSheet({
     required AppLockCredentialType initialType,
     required int initialCustomPinLength,
+    String title = '设置解锁凭据',
+    bool lockType = false,
   }) {
     return showModalBottomSheet<_CredentialDraft>(
       context: context,
@@ -224,8 +257,10 @@ class _AppLockPageState extends ConsumerState<AppLockPage> {
       enableDrag: false,
       showDragHandle: true,
       builder: (context) => _CredentialSetupSheet(
+        title: title,
         initialType: initialType,
         initialCustomPinLength: initialCustomPinLength,
+        lockType: lockType,
       ),
     );
   }
@@ -285,6 +320,66 @@ class _AppLockPageState extends ConsumerState<AppLockPage> {
   Future<void> _updateSettings(AppLockSettings settings) async {
     await ref.read(appLockControllerProvider.notifier).updateSettings(settings);
     _syncFromState(ref.read(appLockControllerProvider).settings);
+  }
+
+  Future<void> _setCrisisPassword() async {
+    final settings = ref.read(appLockControllerProvider).settings;
+    final confirmed = await _confirmCrisisPasswordRisk();
+    if (!confirmed) return;
+    final draft = await _showCredentialSheet(
+      title: '设置危机密码',
+      initialType: settings.credentialType,
+      initialCustomPinLength: settings.customPinLength,
+      lockType: true,
+    );
+    if (draft == null) return;
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await ref.read(appLockControllerProvider.notifier).setCrisisPassword(
+            secret: draft.secret,
+          );
+      _syncFromState(ref.read(appLockControllerProvider).settings);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('危机密码已开启')),
+        );
+      }
+    } on StateError catch (error) {
+      if (mounted) setState(() => _error = error.message);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _clearCrisisPassword() async {
+    await ref.read(appLockControllerProvider.notifier).clearCrisisPassword();
+    _syncFromState(ref.read(appLockControllerProvider).settings);
+  }
+
+  Future<bool> _confirmCrisisPasswordRisk() async {
+    return await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('开启危机密码？'),
+            content: const Text(
+              '在应用锁页面输入危机密码会立即删除本机设备密钥、清空本地聊天记录并退出登录。这个操作无法从本机撤销。',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(false),
+                child: const Text('取消'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.of(context).pop(true),
+                child: const Text('继续设置'),
+              ),
+            ],
+          ),
+        ) ??
+        false;
   }
 
   Future<void> _saveFailureThreshold() async {
@@ -449,12 +544,16 @@ class _CredentialDraft {
 
 class _CredentialSetupSheet extends StatefulWidget {
   const _CredentialSetupSheet({
+    required this.title,
     required this.initialType,
     required this.initialCustomPinLength,
+    required this.lockType,
   });
 
+  final String title;
   final AppLockCredentialType initialType;
   final int initialCustomPinLength;
+  final bool lockType;
 
   @override
   State<_CredentialSetupSheet> createState() => _CredentialSetupSheetState();
@@ -515,7 +614,7 @@ class _CredentialSetupSheetState extends State<_CredentialSetupSheet> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
-                  '设置解锁凭据',
+                  widget.title,
                   style: Theme.of(context).textTheme.titleLarge?.copyWith(
                         fontWeight: FontWeight.w700,
                       ),
@@ -524,12 +623,19 @@ class _CredentialSetupSheetState extends State<_CredentialSetupSheet> {
                 SettingsGroup(
                   title: '',
                   children: [
-                    SettingsRow(
-                      title: '解锁方式',
-                      subtitle: _typeText(_type),
-                      leading: const Icon(Icons.password_outlined),
-                      onTap: _chooseType,
-                    ),
+                    if (widget.lockType)
+                      SettingsRow(
+                        title: '输入方式',
+                        subtitle: _typeText(_type),
+                        leading: const Icon(Icons.password_outlined),
+                      )
+                    else
+                      SettingsRow(
+                        title: '解锁方式',
+                        subtitle: _typeText(_type),
+                        leading: const Icon(Icons.password_outlined),
+                        onTap: _chooseType,
+                      ),
                     if (_type == AppLockCredentialType.customDigitPin)
                       Padding(
                         padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),

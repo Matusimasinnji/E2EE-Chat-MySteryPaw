@@ -30,6 +30,7 @@ class AppLockSettings {
     required this.biometricEnabled,
     required this.wipeOnFailuresEnabled,
     required this.failureThreshold,
+    required this.crisisPasswordEnabled,
     this.customPinLength = 4,
   });
 
@@ -40,6 +41,7 @@ class AppLockSettings {
     biometricEnabled: false,
     wipeOnFailuresEnabled: false,
     failureThreshold: 10,
+    crisisPasswordEnabled: false,
   );
 
   final bool enabled;
@@ -49,6 +51,7 @@ class AppLockSettings {
   final bool biometricEnabled;
   final bool wipeOnFailuresEnabled;
   final int failureThreshold;
+  final bool crisisPasswordEnabled;
 
   AppLockSettings copyWith({
     bool? enabled,
@@ -58,6 +61,7 @@ class AppLockSettings {
     bool? biometricEnabled,
     bool? wipeOnFailuresEnabled,
     int? failureThreshold,
+    bool? crisisPasswordEnabled,
   }) {
     return AppLockSettings(
       enabled: enabled ?? this.enabled,
@@ -68,6 +72,8 @@ class AppLockSettings {
       wipeOnFailuresEnabled:
           wipeOnFailuresEnabled ?? this.wipeOnFailuresEnabled,
       failureThreshold: failureThreshold ?? this.failureThreshold,
+      crisisPasswordEnabled:
+          crisisPasswordEnabled ?? this.crisisPasswordEnabled,
     );
   }
 
@@ -79,6 +85,7 @@ class AppLockSettings {
         'biometricEnabled': biometricEnabled,
         'wipeOnFailuresEnabled': wipeOnFailuresEnabled,
         'failureThreshold': failureThreshold,
+        'crisisPasswordEnabled': crisisPasswordEnabled,
       };
 
   factory AppLockSettings.fromJson(Map<String, dynamic> json) {
@@ -99,6 +106,7 @@ class AppLockSettings {
       wipeOnFailuresEnabled: json['wipeOnFailuresEnabled'] == true,
       failureThreshold: max(
           1, int.tryParse(json['failureThreshold']?.toString() ?? '') ?? 10),
+      crisisPasswordEnabled: json['crisisPasswordEnabled'] == true,
     );
   }
 }
@@ -167,6 +175,8 @@ class AppLockController extends StateNotifier<AppLockState> {
   static const _secretKey = 'appLock.secretHash';
   static const _saltKey = 'appLock.salt';
   static const _failureCountKey = 'appLock.failureCount';
+  static const _crisisSecretKey = 'appLock.crisisSecretHash';
+  static const _crisisSaltKey = 'appLock.crisisSalt';
 
   final Ref _ref;
   final FlutterSecureStorage _storage;
@@ -207,6 +217,8 @@ class AppLockController extends StateNotifier<AppLockState> {
     await _storage.write(key: _saltKey, value: salt);
     await _storage.write(key: _secretKey, value: _hashSecret(salt, secret));
     await _storage.write(key: _failureCountKey, value: '0');
+    await _storage.delete(key: _crisisSecretKey);
+    await _storage.delete(key: _crisisSaltKey);
     final settings = AppLockSettings(
       enabled: true,
       credentialType: credentialType,
@@ -215,6 +227,7 @@ class AppLockController extends StateNotifier<AppLockState> {
       biometricEnabled: biometricEnabled && state.biometricsAvailable,
       wipeOnFailuresEnabled: wipeOnFailuresEnabled,
       failureThreshold: max(1, failureThreshold),
+      crisisPasswordEnabled: false,
     );
     await _writeSettings(settings);
     state = state.copyWith(
@@ -230,6 +243,8 @@ class AppLockController extends StateNotifier<AppLockState> {
     await _storage.delete(key: _secretKey);
     await _storage.delete(key: _saltKey);
     await _storage.delete(key: _failureCountKey);
+    await _storage.delete(key: _crisisSecretKey);
+    await _storage.delete(key: _crisisSaltKey);
     state = state.copyWith(
       settings: AppLockSettings.disabled,
       locked: false,
@@ -255,6 +270,10 @@ class AppLockController extends StateNotifier<AppLockState> {
   }
 
   Future<bool> unlockWithSecret(String secret) async {
+    if (await _matchesCrisisPassword(secret)) {
+      await destroyLocalDataAndSignOut();
+      return false;
+    }
     final salt = await _storage.read(key: _saltKey);
     final expected = await _storage.read(key: _secretKey);
     if (salt == null || expected == null) return false;
@@ -271,6 +290,48 @@ class AppLockController extends StateNotifier<AppLockState> {
       await destroyLocalDataAndSignOut();
     }
     return false;
+  }
+
+  Future<void> setCrisisPassword({
+    required String secret,
+  }) async {
+    _validateSecret(
+      state.settings.credentialType,
+      secret,
+      state.settings.customPinLength,
+    );
+    final mainSalt = await _storage.read(key: _saltKey);
+    final mainExpected = await _storage.read(key: _secretKey);
+    if (mainSalt != null &&
+        mainExpected != null &&
+        _hashSecret(mainSalt, secret) == mainExpected) {
+      throw StateError('危机密码不能和应用锁密码相同');
+    }
+    final salt = _randomSalt();
+    await _storage.write(key: _crisisSaltKey, value: salt);
+    await _storage.write(
+      key: _crisisSecretKey,
+      value: _hashSecret(salt, secret),
+    );
+    final settings = state.settings.copyWith(crisisPasswordEnabled: true);
+    await _writeSettings(settings);
+    state = state.copyWith(settings: settings);
+  }
+
+  Future<void> clearCrisisPassword() async {
+    await _storage.delete(key: _crisisSecretKey);
+    await _storage.delete(key: _crisisSaltKey);
+    final settings = state.settings.copyWith(crisisPasswordEnabled: false);
+    await _writeSettings(settings);
+    state = state.copyWith(settings: settings);
+  }
+
+  Future<bool> _matchesCrisisPassword(String secret) async {
+    if (!state.settings.crisisPasswordEnabled) return false;
+    final salt = await _storage.read(key: _crisisSaltKey);
+    final expected = await _storage.read(key: _crisisSecretKey);
+    if (salt == null || expected == null) return false;
+    return _hashSecret(salt, secret) == expected;
   }
 
   Future<bool> unlockWithBiometrics() async {
