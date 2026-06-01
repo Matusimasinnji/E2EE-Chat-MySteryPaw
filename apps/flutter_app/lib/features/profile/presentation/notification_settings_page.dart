@@ -127,7 +127,27 @@ class _NotificationSettingsPageState
   }
 
   Future<void> _testTapNotification() async {
+    final proceed = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('测试通知点击'),
+            content: const Text('请点击确认后返回桌面，App 会等待 3 秒再发送带跳转数据的测试通知。'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(false),
+                child: const Text('取消'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.of(context).pop(true),
+                child: const Text('确认，3 秒后发送'),
+              ),
+            ],
+          ),
+        ) ??
+        false;
+    if (!proceed) return;
     setState(() => _testingTap = true);
+    await Future<void>.delayed(const Duration(seconds: 3));
     String? conversationId;
     try {
       final conversations =

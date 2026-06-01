@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -156,6 +157,7 @@ class _AppLockPageState extends ConsumerState<AppLockPage> {
                     inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                     decoration: const InputDecoration(
                       labelText: '错误阈值',
+                      helperText: '最低 1 次，无上限',
                       prefixIcon: Icon(Icons.format_list_numbered),
                     ),
                     onSubmitted: (_) => unawaited(_saveFailureThreshold()),
@@ -265,8 +267,7 @@ class _AppLockPageState extends ConsumerState<AppLockPage> {
             idleTimeoutSeconds: int.tryParse(_idleSecondsController.text) ?? 60,
             biometricEnabled: biometricEnabled,
             wipeOnFailuresEnabled: _wipeEnabled,
-            failureThreshold:
-                int.tryParse(_failureThresholdController.text) ?? 10,
+            failureThreshold: _failureThresholdValue(),
           );
       _syncFromState(ref.read(appLockControllerProvider).settings);
       if (mounted) {
@@ -290,9 +291,13 @@ class _AppLockPageState extends ConsumerState<AppLockPage> {
     final settings = ref.read(appLockControllerProvider).settings;
     await _updateSettings(
       settings.copyWith(
-        failureThreshold: int.tryParse(_failureThresholdController.text) ?? 10,
+        failureThreshold: _failureThresholdValue(),
       ),
     );
+  }
+
+  int _failureThresholdValue() {
+    return max(1, int.tryParse(_failureThresholdController.text) ?? 10);
   }
 
   Future<void> _testBiometric() async {

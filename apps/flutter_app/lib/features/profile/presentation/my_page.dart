@@ -13,7 +13,6 @@ import '../../../config/api_base_url_controller.dart';
 import '../../../config/api_settings_dialog.dart';
 import '../../../core/auth/session_controller.dart';
 import '../../../core/network/dio_factory.dart';
-import '../../../core/notifications/local_notification_service.dart';
 import '../../../core/platform/platform_info.dart';
 import '../../../core/security/privacy_protection_controller.dart';
 import '../../../core/security/screen_security_provider.dart';
@@ -24,7 +23,6 @@ import '../../conversations/data/conversation_cache_repository.dart';
 import '../../conversations/data/conversation_local_settings.dart';
 import '../../keys/data/device_key_repository.dart';
 import '../../settings/presentation/widgets/settings_group.dart';
-import '../../settings/presentation/widgets/test_action_row.dart';
 import '../../update/update_service.dart';
 import '../data/version_check_provider.dart';
 import '../data/version_check_service.dart';
@@ -661,6 +659,22 @@ class MyPage extends ConsumerWidget {
                     title: '关于',
                     child: _AboutSection(
                       onCheckUpdate: () => _checkUpdate(context, ref),
+                      onOpenRelatedDocuments: () => _openSection(
+                        context,
+                        ref,
+                        const _HtmlAssetPlaceholderPage(
+                          title: '相关文档',
+                          assetPath: 'assets/about/related_documents.html',
+                        ),
+                      ),
+                      onOpenRewardDeveloper: () => _openSection(
+                        context,
+                        ref,
+                        const _HtmlAssetPlaceholderPage(
+                          title: '打赏开发者',
+                          assetPath: 'assets/about/reward_developer.html',
+                        ),
+                      ),
                       onOpenDeveloperInfo: () => _openSection(
                         context,
                         ref,
@@ -887,62 +901,6 @@ class _SecuritySection extends ConsumerWidget {
   final String Function(int bytes) autoDownloadText;
   final VoidCallback onChooseAutoDownload;
 
-  Future<void> _showTestResult(
-    BuildContext context, {
-    required String title,
-    required bool success,
-    required String message,
-    String? detail,
-  }) {
-    return showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(title),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(
-                  success ? Icons.check_circle_outline : Icons.error_outline,
-                  color: success
-                      ? Theme.of(context).colorScheme.primary
-                      : Theme.of(context).colorScheme.error,
-                ),
-                const SizedBox(width: 8),
-                Expanded(child: Text(message)),
-              ],
-            ),
-            if (detail != null && detail.trim().isNotEmpty) ...[
-              const SizedBox(height: 12),
-              Text(detail),
-            ],
-          ],
-        ),
-        actions: [
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('知道了'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Future<void> _testNotification(BuildContext context, WidgetRef ref) async {
-    final ok =
-        await ref.read(localNotificationServiceProvider).showTestNotification();
-    if (!context.mounted) return;
-    await _showTestResult(
-      context,
-      title: '测试通知',
-      success: ok,
-      message: ok ? '已触发本地测试通知' : '测试通知发送失败',
-      detail: ok ? '如果系统通知权限已开启，你应该能在通知中心看到一条测试消息。' : '请检查系统通知权限或设备通知设置。',
-    );
-  }
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final userId = ref.watch(sessionControllerProvider).user?.id;
@@ -978,13 +936,6 @@ class _SecuritySection extends ConsumerWidget {
                   subtitle: '扫描联系人安全码二维码并验证身份指纹',
                   leading: const Icon(Icons.qr_code_scanner),
                   onTap: () => context.push('/safety-code/scan'),
-                ),
-                TestActionRow(
-                  title: '测试通知',
-                  subtitle: '触发一次本地消息通知，不改变通知设置',
-                  icon: Icons.notifications_active_outlined,
-                  buttonLabel: '测试',
-                  onPressed: () => unawaited(_testNotification(context, ref)),
                 ),
                 FutureBuilder<int>(
                   future: userId == null
@@ -1251,10 +1202,14 @@ class _StorageSection extends StatelessWidget {
 class _AboutSection extends StatelessWidget {
   const _AboutSection({
     required this.onCheckUpdate,
+    required this.onOpenRelatedDocuments,
+    required this.onOpenRewardDeveloper,
     required this.onOpenDeveloperInfo,
   });
 
   final VoidCallback onCheckUpdate;
+  final VoidCallback onOpenRelatedDocuments;
+  final VoidCallback onOpenRewardDeveloper;
   final VoidCallback onOpenDeveloperInfo;
 
   @override
@@ -1275,10 +1230,17 @@ class _AboutSection extends StatelessWidget {
               leading: const Icon(Icons.system_update_outlined),
               onTap: onCheckUpdate,
             ),
-            const SettingsRow(
+            SettingsRow(
               title: '相关文档',
-              subtitle: '产品文档（占位）',
-              leading: Icon(Icons.description_outlined),
+              subtitle: 'HTML 预留：assets/about/related_documents.html',
+              leading: const Icon(Icons.description_outlined),
+              onTap: onOpenRelatedDocuments,
+            ),
+            SettingsRow(
+              title: '打赏开发者',
+              subtitle: 'HTML 预留：assets/about/reward_developer.html',
+              leading: const Icon(Icons.volunteer_activism_outlined),
+              onTap: onOpenRewardDeveloper,
             ),
             SettingsRow(
               title: '关于开发者',
@@ -1289,6 +1251,38 @@ class _AboutSection extends StatelessWidget {
           ],
         ),
       ],
+    );
+  }
+}
+
+class _HtmlAssetPlaceholderPage extends StatelessWidget {
+  const _HtmlAssetPlaceholderPage({
+    required this.title,
+    required this.assetPath,
+  });
+
+  final String title;
+  final String assetPath;
+
+  @override
+  Widget build(BuildContext context) {
+    return _SectionScaffold(
+      title: title,
+      child: SettingsGroup(
+        title: '',
+        children: [
+          SettingsRow(
+            title: 'HTML 文件位置',
+            subtitle: assetPath,
+            leading: const Icon(Icons.html_outlined),
+          ),
+          const SettingsRow(
+            title: '状态',
+            subtitle: '已作为 Flutter asset 接入，后续可替换文件内容或接入 HTML 渲染页。',
+            leading: Icon(Icons.inventory_2_outlined),
+          ),
+        ],
+      ),
     );
   }
 }

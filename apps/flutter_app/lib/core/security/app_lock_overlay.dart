@@ -18,8 +18,6 @@ class AppLockOverlay extends ConsumerStatefulWidget {
 class _AppLockOverlayState extends ConsumerState<AppLockOverlay> {
   final _secretController = TextEditingController();
   final _pattern = <int>[];
-  bool _biometricTriedOnce = false;
-  String? _error;
 
   @override
   void dispose() {
@@ -35,70 +33,32 @@ class _AppLockOverlayState extends ConsumerState<AppLockOverlay> {
         !authenticated ||
         !lockState.settings.enabled ||
         !lockState.locked) {
-      _biometricTriedOnce = false;
       return widget.child;
     }
-    if (!_biometricTriedOnce &&
-        lockState.settings.biometricEnabled &&
-        lockState.biometricsAvailable) {
-      _biometricTriedOnce = true;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) {
-          unawaited(_unlockWithBiometrics());
-        }
-      });
-    }
 
-    final scheme = Theme.of(context).colorScheme;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Material(
-      color: Colors.transparent,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [
-              isDark ? const Color(0xFF151820) : const Color(0xFFEFF5FF),
-              isDark ? const Color(0xFF0B0D10) : const Color(0xFFF7F8FB),
-            ],
-          ),
-        ),
-        child: SafeArea(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 420),
-                child: Card(
-                  elevation: 0,
-                  color: scheme.surface,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(28),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.all(22),
-                    child: _UnlockPanel(
-                      controller: _secretController,
-                      pattern: _pattern,
-                      error: _error,
-                      lockState: lockState,
-                      onPatternChanged: (next) {
-                        setState(() {
-                          _pattern
-                            ..clear()
-                            ..addAll(next);
-                          _error = null;
-                        });
-                      },
-                      onAppendDigit: _appendDigit,
-                      onBackspaceDigit: _backspaceDigit,
-                      onClearDigit: _clearDigits,
-                      onUnlock: _unlock,
-                      onBiometricUnlock: _unlockWithBiometrics,
-                    ),
-                  ),
-                ),
+      color: Colors.black,
+      child: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: _UnlockPanel(
+                controller: _secretController,
+                pattern: _pattern,
+                lockState: lockState,
+                onPatternChanged: (next) {
+                  setState(() {
+                    _pattern
+                      ..clear()
+                      ..addAll(next);
+                  });
+                },
+                onAppendDigit: _appendDigit,
+                onBackspaceDigit: _backspaceDigit,
+                onClearDigit: _clearDigits,
+                onUnlock: _unlock,
               ),
             ),
           ),
@@ -121,29 +81,23 @@ class _AppLockOverlayState extends ConsumerState<AppLockOverlay> {
       _secretController.clear();
       setState(() {
         _pattern.clear();
-        _error = null;
       });
       return;
     }
     final nextState = ref.read(appLockControllerProvider);
     if (nextState.destroyed) {
-      setState(() => _error = '本机数据已销毁，并已退出账号');
+      setState(() {
+        _secretController.clear();
+        _pattern.clear();
+      });
       return;
     }
-    setState(() {
-      _error =
-          '解锁失败。已失败 ${nextState.failureCount}/${nextState.settings.failureThreshold} 次';
-    });
-  }
-
-  Future<void> _unlockWithBiometrics() async {
-    final ok = await ref
-        .read(appLockControllerProvider.notifier)
-        .unlockWithBiometrics();
-    if (!mounted) return;
-    setState(() {
-      _error = ok ? null : '生物识别未通过或设备不支持';
-    });
+    if (_isPinType(type)) {
+      _secretController.clear();
+    } else if (type == AppLockCredentialType.pattern) {
+      _pattern.clear();
+    }
+    setState(() {});
   }
 
   void _appendDigit(String digit) {
@@ -157,7 +111,6 @@ class _AppLockOverlayState extends ConsumerState<AppLockOverlay> {
     if (_secretController.text.length >= maxLen) return;
     setState(() {
       _secretController.text = '${_secretController.text}$digit';
-      _error = null;
     });
     if (_secretController.text.length == maxLen &&
         (settings.credentialType == AppLockCredentialType.fourDigitPin ||
@@ -172,7 +125,6 @@ class _AppLockOverlayState extends ConsumerState<AppLockOverlay> {
     setState(() {
       _secretController.text = _secretController.text
           .substring(0, _secretController.text.length - 1);
-      _error = null;
     });
   }
 
@@ -180,8 +132,13 @@ class _AppLockOverlayState extends ConsumerState<AppLockOverlay> {
     if (_secretController.text.isEmpty) return;
     setState(() {
       _secretController.clear();
-      _error = null;
     });
+  }
+
+  bool _isPinType(AppLockCredentialType type) {
+    return type == AppLockCredentialType.fourDigitPin ||
+        type == AppLockCredentialType.sixDigitPin ||
+        type == AppLockCredentialType.customDigitPin;
   }
 }
 
@@ -189,26 +146,22 @@ class _UnlockPanel extends StatelessWidget {
   const _UnlockPanel({
     required this.controller,
     required this.pattern,
-    required this.error,
     required this.lockState,
     required this.onPatternChanged,
     required this.onAppendDigit,
     required this.onBackspaceDigit,
     required this.onClearDigit,
     required this.onUnlock,
-    required this.onBiometricUnlock,
   });
 
   final TextEditingController controller;
   final List<int> pattern;
-  final String? error;
   final AppLockState lockState;
   final ValueChanged<List<int>> onPatternChanged;
   final ValueChanged<String> onAppendDigit;
   final VoidCallback onBackspaceDigit;
   final VoidCallback onClearDigit;
   final Future<void> Function() onUnlock;
-  final Future<void> Function() onBiometricUnlock;
 
   @override
   Widget build(BuildContext context) {
@@ -229,34 +182,21 @@ class _UnlockPanel extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Center(
-          child: Container(
-            width: 68,
-            height: 68,
-            decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.primaryContainer,
-              borderRadius: BorderRadius.circular(22),
-            ),
-            child: Icon(
-              Icons.lock_outline,
-              size: 34,
-              color: Theme.of(context).colorScheme.onPrimaryContainer,
-            ),
+          child: Text(
+            '应用已锁定',
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w700,
+                ),
           ),
-        ),
-        const SizedBox(height: 16),
-        Text(
-          '应用已锁定',
-          textAlign: TextAlign.center,
-          style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                fontWeight: FontWeight.w700,
-              ),
         ),
         const SizedBox(height: 8),
         Text(
-          '请输入应用锁密码继续使用',
+          '请输入应用锁密码以继续使用',
           textAlign: TextAlign.center,
           style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
+                color: Colors.white70,
               ),
         ),
         const SizedBox(height: 24),
@@ -273,9 +213,16 @@ class _UnlockPanel extends StatelessWidget {
             keyboardType: _keyboardType(settings.credentialType),
             textInputAction: TextInputAction.done,
             onSubmitted: (_) => unawaited(onUnlock()),
+            style: const TextStyle(color: Colors.white),
             decoration: InputDecoration(
               labelText: _secretLabel(settings.credentialType),
-              prefixIcon: const Icon(Icons.password_outlined),
+              labelStyle: const TextStyle(color: Colors.white70),
+              enabledBorder: const UnderlineInputBorder(
+                borderSide: BorderSide(color: Colors.white38),
+              ),
+              focusedBorder: const UnderlineInputBorder(
+                borderSide: BorderSide(color: Colors.white),
+              ),
             ),
           ),
         if (isPin) ...[
@@ -290,29 +237,12 @@ class _UnlockPanel extends StatelessWidget {
             onClear: onClearDigit,
           ),
         ],
-        if (error != null) ...[
-          const SizedBox(height: 12),
-          Text(
-            error!,
-            textAlign: TextAlign.center,
-            style: TextStyle(color: Theme.of(context).colorScheme.error),
-          ),
-        ],
         const SizedBox(height: 16),
         if (!isPin)
-          FilledButton.icon(
+          FilledButton(
             onPressed: onUnlock,
-            icon: const Icon(Icons.lock_open_outlined),
-            label: const Text('解锁'),
+            child: const Text('解锁'),
           ),
-        if (settings.biometricEnabled && lockState.biometricsAvailable) ...[
-          const SizedBox(height: 8),
-          OutlinedButton.icon(
-            onPressed: onBiometricUnlock,
-            icon: const Icon(Icons.fingerprint),
-            label: const Text('使用生物识别'),
-          ),
-        ],
       ],
     );
   }

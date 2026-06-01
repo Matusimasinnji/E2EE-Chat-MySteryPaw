@@ -97,9 +97,8 @@ class AppLockSettings {
               .clamp(15, 24 * 60 * 60),
       biometricEnabled: json['biometricEnabled'] == true,
       wipeOnFailuresEnabled: json['wipeOnFailuresEnabled'] == true,
-      failureThreshold:
-          (int.tryParse(json['failureThreshold']?.toString() ?? '') ?? 10)
-              .clamp(3, 50),
+      failureThreshold: max(
+          1, int.tryParse(json['failureThreshold']?.toString() ?? '') ?? 10),
     );
   }
 }
@@ -215,7 +214,7 @@ class AppLockController extends StateNotifier<AppLockState> {
       idleTimeoutSeconds: idleTimeoutSeconds.clamp(15, 24 * 60 * 60),
       biometricEnabled: biometricEnabled && state.biometricsAvailable,
       wipeOnFailuresEnabled: wipeOnFailuresEnabled,
-      failureThreshold: failureThreshold.clamp(3, 50),
+      failureThreshold: max(1, failureThreshold),
     );
     await _writeSettings(settings);
     state = state.copyWith(
@@ -244,7 +243,7 @@ class AppLockController extends StateNotifier<AppLockState> {
       biometricEnabled: settings.biometricEnabled && state.biometricsAvailable,
       customPinLength: settings.customPinLength.clamp(4, 32),
       idleTimeoutSeconds: settings.idleTimeoutSeconds.clamp(15, 24 * 60 * 60),
-      failureThreshold: settings.failureThreshold.clamp(3, 50),
+      failureThreshold: max(1, settings.failureThreshold),
     );
     await _writeSettings(next);
     state = state.copyWith(settings: next);

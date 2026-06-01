@@ -146,6 +146,11 @@
 #### 功能模块 — `features/`
 按功能划分：auth、contacts、conversations、keys、attachments、onboarding、profile、settings、update。每个功能包含 data（repository、DTO）和 presentation（页面、组件）。
 
+#### 内置 HTML 资源预留
+- `apps/flutter_app/assets/about/reward_developer.html` — 我的 > 关于 > 打赏开发者
+- `apps/flutter_app/assets/about/related_documents.html` — 我的 > 关于 > 相关文档
+- 两个文件已在 `apps/flutter_app/pubspec.yaml` 的 `assets/about/` 下接入 Flutter asset。
+
 #### 存储 — `storage/`
 sqflite 本地消息缓存（LocalMessageStore）。
 

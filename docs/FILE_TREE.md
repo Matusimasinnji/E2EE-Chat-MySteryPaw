@@ -187,6 +187,9 @@ apps/flutter_app/
 │
 ├── test/                           # Flutter 测试
 ├── assets/                         # 静态资源 (图标, 引导图)
+│   └── about/                       # 我的 > 关于 HTML 预留资源
+│       ├── reward_developer.html    # 打赏开发者页面 HTML 预留位置
+│       └── related_documents.html   # 相关文档页面 HTML 预留位置
 ├── android/                        # Android 原生配置
 ├── ios/                            # iOS 原生配置
 └── web/                            # Web 配置 (manifest.json)
