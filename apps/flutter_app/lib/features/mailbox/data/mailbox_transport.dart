@@ -41,6 +41,22 @@ class MailboxMessage {
   final bool isMine;
 }
 
+bool mailboxMessageContainsEncryptedPackage(MailboxMessage message) {
+  final text = '${message.subject}\n${message.body}'.toLowerCase();
+  const markers = [
+    '-----begin e2ee mail package-----',
+    '-----begin encrypted mail package-----',
+    'begin e2ee mail package',
+    'e2ee-mail-package',
+    'encrypted mail package',
+    'mailpackageenvelope',
+    '"mailpackage"',
+    '"encryptedpackage"',
+    '加密包',
+  ];
+  return markers.any(text.contains);
+}
+
 class MailboxTransport {
   const MailboxTransport();
 
@@ -413,7 +429,8 @@ class _ImapSession extends _LineSession {
   }
 
   String _quote(String value) {
-    return '"${value.replaceAll(r'\', r'\\').replaceAll('"', r'\"')}"';
+    final escaped = value.replaceAll('\\', '\\\\').replaceAll('"', r'\"');
+    return '"$escaped"';
   }
 }
 

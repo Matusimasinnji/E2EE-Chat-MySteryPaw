@@ -26,6 +26,11 @@ final mailboxAccountsProvider =
   return ref.watch(mailboxSettingsProvider).listAccounts(userId);
 });
 
+final mailboxReceiveSettingsProvider =
+    FutureProvider.family<MailboxReceiveSettings, String>((ref, userId) {
+  return ref.watch(mailboxSettingsProvider).readReceiveSettings(userId);
+});
+
 class MailboxProviderPreset {
   const MailboxProviderPreset({
     required this.name,
@@ -58,6 +63,91 @@ extension MailSocketModeX on MailSocketMode {
       MailSocketMode.startTls => 'STARTTLS',
     };
   }
+}
+
+enum MailRetentionPeriod {
+  oneDay,
+  fiveDays,
+  fifteenDays,
+  thirtyDays,
+  halfYear,
+  forever,
+}
+
+extension MailRetentionPeriodX on MailRetentionPeriod {
+  String get label {
+    return switch (this) {
+      MailRetentionPeriod.oneDay => '1天',
+      MailRetentionPeriod.fiveDays => '5天',
+      MailRetentionPeriod.fifteenDays => '15天',
+      MailRetentionPeriod.thirtyDays => '30天',
+      MailRetentionPeriod.halfYear => '半年',
+      MailRetentionPeriod.forever => '永久',
+    };
+  }
+
+  Duration? get duration {
+    return switch (this) {
+      MailRetentionPeriod.oneDay => const Duration(days: 1),
+      MailRetentionPeriod.fiveDays => const Duration(days: 5),
+      MailRetentionPeriod.fifteenDays => const Duration(days: 15),
+      MailRetentionPeriod.thirtyDays => const Duration(days: 30),
+      MailRetentionPeriod.halfYear => const Duration(days: 183),
+      MailRetentionPeriod.forever => null,
+    };
+  }
+}
+
+class MailboxReceiveSettings {
+  const MailboxReceiveSettings({
+    this.inboxName = 'INBOX',
+    this.receiveAll = false,
+    this.encryptedRetention = MailRetentionPeriod.forever,
+    this.plainRetention = MailRetentionPeriod.forever,
+  });
+
+  final String inboxName;
+  final bool receiveAll;
+  final MailRetentionPeriod encryptedRetention;
+  final MailRetentionPeriod plainRetention;
+
+  factory MailboxReceiveSettings.fromJson(Map<String, dynamic> json) {
+    return MailboxReceiveSettings(
+      inboxName: json['inboxName']?.toString().trim().isNotEmpty == true
+          ? json['inboxName'].toString()
+          : 'INBOX',
+      receiveAll: json['receiveAll'] == true,
+      encryptedRetention: MailRetentionPeriod.values.firstWhere(
+        (period) => period.name == json['encryptedRetention']?.toString(),
+        orElse: () => MailRetentionPeriod.forever,
+      ),
+      plainRetention: MailRetentionPeriod.values.firstWhere(
+        (period) => period.name == json['plainRetention']?.toString(),
+        orElse: () => MailRetentionPeriod.forever,
+      ),
+    );
+  }
+
+  MailboxReceiveSettings copyWith({
+    String? inboxName,
+    bool? receiveAll,
+    MailRetentionPeriod? encryptedRetention,
+    MailRetentionPeriod? plainRetention,
+  }) {
+    return MailboxReceiveSettings(
+      inboxName: inboxName ?? this.inboxName,
+      receiveAll: receiveAll ?? this.receiveAll,
+      encryptedRetention: encryptedRetention ?? this.encryptedRetention,
+      plainRetention: plainRetention ?? this.plainRetention,
+    );
+  }
+
+  Map<String, Object?> toJson() => {
+        'inboxName': inboxName,
+        'receiveAll': receiveAll,
+        'encryptedRetention': encryptedRetention.name,
+        'plainRetention': plainRetention.name,
+      };
 }
 
 const mailboxProviderPresets = <MailboxProviderPreset>[
@@ -176,6 +266,8 @@ class MailboxSettings {
   String _configuredKey(String userId) => 'mailbox.$userId.configured';
   String _accountLabelKey(String userId) => 'mailbox.$userId.accountLabel';
   String _accountsKey(String userId) => 'mailbox.$userId.accounts';
+  String _receiveSettingsKey(String userId) =>
+      'mailbox.$userId.receiveSettings';
 
   Future<bool> isConfigured(String userId) async {
     return await _storage.read(key: _configuredKey(userId)) == '1';
@@ -204,6 +296,30 @@ class MailboxSettings {
   Future<MailboxAccount?> defaultAccount(String userId) async {
     final accounts = await listAccounts(userId);
     return accounts.isEmpty ? null : accounts.first;
+  }
+
+  Future<MailboxReceiveSettings> readReceiveSettings(String userId) async {
+    final raw = await _storage.read(key: _receiveSettingsKey(userId));
+    if (raw == null || raw.isEmpty) return const MailboxReceiveSettings();
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map<String, dynamic>) {
+        return const MailboxReceiveSettings();
+      }
+      return MailboxReceiveSettings.fromJson(decoded);
+    } catch (_) {
+      return const MailboxReceiveSettings();
+    }
+  }
+
+  Future<void> writeReceiveSettings(
+    String userId,
+    MailboxReceiveSettings settings,
+  ) async {
+    await _storage.write(
+      key: _receiveSettingsKey(userId),
+      value: jsonEncode(settings.toJson()),
+    );
   }
 
   Future<void> upsertAccount(String userId, MailboxAccount account) async {

@@ -25,7 +25,7 @@ class MailboxPage extends ConsumerStatefulWidget {
 
 class _MailboxPageState extends ConsumerState<MailboxPage> {
   bool _sheetScheduled = false;
-  MailboxMessage? _selectedMessage;
+  _MailboxThreadSummary? _selectedThread;
 
   @override
   Widget build(BuildContext context) {
@@ -52,16 +52,16 @@ class _MailboxPageState extends ConsumerState<MailboxPage> {
         foregroundColor: Colors.white,
         surfaceTintColor: Colors.transparent,
         title: Text(
-          _selectedMessage == null ? '邮箱' : _selectedMessage!.subject,
+          _selectedThread == null ? '邮箱' : _selectedThread!.sender,
           style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w700),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
         ),
-        leading: _selectedMessage == null
+        leading: _selectedThread == null
             ? null
             : IconButton(
                 tooltip: '返回邮箱列表',
-                onPressed: () => setState(() => _selectedMessage = null),
+                onPressed: () => setState(() => _selectedThread = null),
                 icon: const Icon(Icons.arrow_back),
               ),
         actions: [
@@ -88,18 +88,18 @@ class _MailboxPageState extends ConsumerState<MailboxPage> {
                 if (items.isEmpty) {
                   return const _MailboxEmptyView(text: '完成邮箱配置后，这里会显示邮箱会话。');
                 }
-                if (_selectedMessage != null) {
+                if (_selectedThread != null) {
                   return _MailboxThreadView(
                     account: items.first,
-                    message: _selectedMessage!,
+                    thread: _selectedThread!,
                     onSent: () => ref.invalidate(mailboxInboxProvider(userId)),
                   );
                 }
                 return _MailboxListView(
                   userId: userId,
                   accounts: items,
-                  onSelect: (message) => setState(() {
-                    _selectedMessage = message;
+                  onSelect: (thread) => setState(() {
+                    _selectedThread = thread;
                   }),
                   onRefresh: () =>
                       ref.refresh(mailboxInboxProvider(userId).future),
@@ -194,6 +194,7 @@ class MailboxSettingsPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final accounts = ref.watch(mailboxAccountsProvider(userId));
+    final receiveSettings = ref.watch(mailboxReceiveSettingsProvider(userId));
     return Scaffold(
       backgroundColor: Colors.black,
       appBar: AppBar(
@@ -239,9 +240,73 @@ class MailboxSettingsPage extends ConsumerWidget {
               ),
             ],
           ),
+          const SizedBox(height: 18),
+          receiveSettings.when(
+            loading: () => const _DarkCard(
+              child: ListTile(
+                leading: SizedBox.square(
+                  dimension: 22,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+                title: Text('收件设置'),
+              ),
+            ),
+            error: (error, _) => _DarkCard(
+              child: ListTile(
+                leading: const Icon(Icons.error_outline),
+                title: const Text('收件设置读取失败'),
+                subtitle: Text(error.toString()),
+              ),
+            ),
+            data: (settings) => _DarkGroup(
+              title: '收件设置',
+              children: [
+                ListTile(
+                  leading: const Icon(Icons.inbox_outlined),
+                  title: const Text('收件箱'),
+                  subtitle: Text(settings.inboxName),
+                ),
+                SwitchListTile(
+                  secondary: const Icon(Icons.all_inbox_outlined),
+                  title: const Text('所有邮件全部收取'),
+                  subtitle: const Text('关闭时主界面只展示包含加密包的邮件'),
+                  value: settings.receiveAll,
+                  onChanged: (value) => _saveReceiveSettings(
+                    ref,
+                    settings.copyWith(receiveAll: value),
+                  ),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.schedule_outlined),
+                  title: const Text('邮件保存时间'),
+                  subtitle: Text(
+                    '加密包：${settings.encryptedRetention.label} · 普通邮件：'
+                    '${settings.receiveAll ? settings.plainRetention.label : '不可用'}',
+                  ),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.of(context).push<void>(
+                    MaterialPageRoute(
+                      builder: (_) => _MailboxRetentionPage(userId: userId),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
         ],
       ),
     );
+  }
+
+  Future<void> _saveReceiveSettings(
+    WidgetRef ref,
+    MailboxReceiveSettings settings,
+  ) async {
+    await ref.read(mailboxSettingsProvider).writeReceiveSettings(
+          userId,
+          settings,
+        );
+    ref.invalidate(mailboxReceiveSettingsProvider(userId));
   }
 
   Future<void> _testDefault(BuildContext context, MailboxAccount account) {
@@ -300,6 +365,130 @@ class _MailboxAccountListPage extends ConsumerWidget {
   }
 }
 
+class _MailboxRetentionPage extends ConsumerWidget {
+  const _MailboxRetentionPage({required this.userId});
+
+  final String userId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final settingsValue = ref.watch(mailboxReceiveSettingsProvider(userId));
+    return Scaffold(
+      backgroundColor: Colors.black,
+      appBar: AppBar(
+        backgroundColor: Colors.black,
+        foregroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        title: const Text('邮件保存时间'),
+      ),
+      body: settingsValue.when(
+        loading: () => const Center(child: CircularProgressIndicator()),
+        error: (error, _) => _MailboxEmptyView(text: error.toString()),
+        data: (settings) {
+          final plainEnabled = settings.receiveAll;
+          return ListView(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+            children: [
+              _DarkGroup(
+                title: '保存时间',
+                children: [
+                  ListTile(
+                    leading: const Icon(Icons.lock_outline),
+                    title: const Text('包含加密包的邮件'),
+                    subtitle: Text(settings.encryptedRetention.label),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => _pickRetention(
+                      context: context,
+                      ref: ref,
+                      settings: settings,
+                      encrypted: true,
+                    ),
+                  ),
+                  ListTile(
+                    enabled: plainEnabled,
+                    leading: Icon(
+                      Icons.mail_outline,
+                      color: plainEnabled ? Colors.white70 : Colors.white30,
+                    ),
+                    title: Text(
+                      '不包含加密包的邮件',
+                      style: TextStyle(
+                        color: plainEnabled ? Colors.white : Colors.white38,
+                      ),
+                    ),
+                    subtitle: Text(
+                      plainEnabled
+                          ? settings.plainRetention.label
+                          : '开启所有邮件全部收取后可选择',
+                      style: TextStyle(
+                        color: plainEnabled ? Colors.white70 : Colors.white30,
+                      ),
+                    ),
+                    trailing: Icon(
+                      Icons.chevron_right,
+                      color: plainEnabled ? Colors.white70 : Colors.white30,
+                    ),
+                    onTap: plainEnabled
+                        ? () => _pickRetention(
+                              context: context,
+                              ref: ref,
+                              settings: settings,
+                              encrypted: false,
+                            )
+                        : null,
+                  ),
+                ],
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _pickRetention({
+    required BuildContext context,
+    required WidgetRef ref,
+    required MailboxReceiveSettings settings,
+    required bool encrypted,
+  }) async {
+    final current =
+        encrypted ? settings.encryptedRetention : settings.plainRetention;
+    final selected = await showModalBottomSheet<MailRetentionPeriod>(
+      context: context,
+      showDragHandle: true,
+      backgroundColor: const Color(0xFF1C1C1E),
+      builder: (context) {
+        return SafeArea(
+          top: false,
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              for (final period in MailRetentionPeriod.values)
+                ListTile(
+                  title: Text(
+                    period.label,
+                    style: const TextStyle(color: Colors.white),
+                  ),
+                  trailing: period == current
+                      ? const Icon(Icons.check, color: Colors.white)
+                      : null,
+                  onTap: () => Navigator.of(context).pop(period),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+    if (selected == null) return;
+    final next = encrypted
+        ? settings.copyWith(encryptedRetention: selected)
+        : settings.copyWith(plainRetention: selected);
+    await ref.read(mailboxSettingsProvider).writeReceiveSettings(userId, next);
+    ref.invalidate(mailboxReceiveSettingsProvider(userId));
+  }
+}
+
 class _MailboxListView extends ConsumerWidget {
   const _MailboxListView({
     required this.userId,
@@ -310,12 +499,13 @@ class _MailboxListView extends ConsumerWidget {
 
   final String userId;
   final List<MailboxAccount> accounts;
-  final ValueChanged<MailboxMessage> onSelect;
+  final ValueChanged<_MailboxThreadSummary> onSelect;
   final Future<void> Function() onRefresh;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final inbox = ref.watch(mailboxInboxProvider(userId));
+    final receiveSettings = ref.watch(mailboxReceiveSettingsProvider(userId));
     return RefreshIndicator(
       onRefresh: onRefresh,
       child: ListView(
@@ -326,21 +516,14 @@ class _MailboxListView extends ConsumerWidget {
             style: const TextStyle(color: Colors.white54),
           ),
           const SizedBox(height: 12),
-          _DarkCard(
-            child: ListTile(
-              leading: const CircleAvatar(
-                backgroundColor: Color(0xFF2C2C2E),
-                child: Icon(Icons.chat_bubble_outline, color: Colors.white),
+          if (receiveSettings.valueOrNull?.receiveAll != true)
+            const Padding(
+              padding: EdgeInsets.only(bottom: 12),
+              child: Text(
+                '当前仅展示包含加密包的邮件',
+                style: TextStyle(color: Colors.white54),
               ),
-              title: const Text('聊天卡片'),
-              subtitle: const Text('点开邮件后可用聊天详情页样式回复'),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: inbox.valueOrNull?.isNotEmpty == true
-                  ? () => onSelect(inbox.valueOrNull!.first)
-                  : null,
             ),
-          ),
-          const SizedBox(height: 12),
           inbox.when(
             loading: () => const Padding(
               padding: EdgeInsets.all(32),
@@ -354,23 +537,26 @@ class _MailboxListView extends ConsumerWidget {
               ),
             ),
             data: (messages) {
-              if (messages.isEmpty) {
+              final settings =
+                  receiveSettings.valueOrNull ?? const MailboxReceiveSettings();
+              final threads = _buildThreadSummaries(messages, settings);
+              if (threads.isEmpty) {
                 return const _DarkCard(
                   child: ListTile(
                     leading: Icon(Icons.inbox_outlined, color: Colors.white),
-                    title: Text('收件箱为空'),
+                    title: Text('暂无可展示邮件'),
                     subtitle: Text('下拉刷新可重新通过 IMAP 接收邮件'),
                   ),
                 );
               }
               return Column(
                 children: [
-                  for (final message in messages)
+                  for (final thread in threads)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 10),
-                      child: _MailListTile(
-                        message: message,
-                        onTap: () => onSelect(message),
+                      child: _MailThreadTile(
+                        thread: thread,
+                        onTap: () => onSelect(thread),
                       ),
                     ),
                 ],
@@ -383,15 +569,54 @@ class _MailboxListView extends ConsumerWidget {
   }
 }
 
+class _MailboxThreadSummary {
+  const _MailboxThreadSummary({
+    required this.sender,
+    required this.messages,
+  });
+
+  final String sender;
+  final List<MailboxMessage> messages;
+
+  MailboxMessage get latest => messages.first;
+  int get count => messages.length;
+}
+
+List<_MailboxThreadSummary> _buildThreadSummaries(
+  List<MailboxMessage> messages,
+  MailboxReceiveSettings settings,
+) {
+  final grouped = <String, List<MailboxMessage>>{};
+  final now = DateTime.now();
+  for (final message in messages) {
+    final hasPackage = mailboxMessageContainsEncryptedPackage(message);
+    if (!settings.receiveAll && !hasPackage) continue;
+    final retention =
+        hasPackage ? settings.encryptedRetention : settings.plainRetention;
+    final duration = retention.duration;
+    if (duration != null && message.date.isBefore(now.subtract(duration))) {
+      continue;
+    }
+    final key = _extractEmail(message.from).toLowerCase();
+    grouped.putIfAbsent(key, () => <MailboxMessage>[]).add(message);
+  }
+  final threads = grouped.entries.map((entry) {
+    final items = [...entry.value]..sort((a, b) => b.date.compareTo(a.date));
+    return _MailboxThreadSummary(sender: entry.key, messages: items);
+  }).toList()
+    ..sort((a, b) => b.latest.date.compareTo(a.latest.date));
+  return threads;
+}
+
 class _MailboxThreadView extends StatefulWidget {
   const _MailboxThreadView({
     required this.account,
-    required this.message,
+    required this.thread,
     required this.onSent,
   });
 
   final MailboxAccount account;
-  final MailboxMessage message;
+  final _MailboxThreadSummary thread;
   final VoidCallback onSent;
 
   @override
@@ -407,7 +632,7 @@ class _MailboxThreadViewState extends State<_MailboxThreadView> {
   @override
   void initState() {
     super.initState();
-    _localMessages.add(widget.message);
+    _localMessages.addAll(widget.thread.messages.reversed);
   }
 
   @override
@@ -420,15 +645,16 @@ class _MailboxThreadViewState extends State<_MailboxThreadView> {
   Future<void> _send() async {
     final text = _controller.text.trim();
     if (text.isEmpty) return;
-    final recipient = _replyRecipient(widget.message, widget.account);
+    final latest = widget.thread.latest;
+    final recipient = _replyRecipient(latest, widget.account);
     setState(() => _sending = true);
     try {
       await const MailboxTransport().send(
         account: widget.account,
         to: recipient,
-        subject: widget.message.subject.startsWith('Re:')
-            ? widget.message.subject
-            : 'Re: ${widget.message.subject}',
+        subject: latest.subject.startsWith('Re:')
+            ? latest.subject
+            : 'Re: ${latest.subject}',
         body: text,
       );
       _controller.clear();
@@ -438,7 +664,7 @@ class _MailboxThreadViewState extends State<_MailboxThreadView> {
             id: 'local_${DateTime.now().microsecondsSinceEpoch}',
             from: widget.account.emailAddress,
             to: recipient,
-            subject: widget.message.subject,
+            subject: latest.subject,
             body: text,
             date: DateTime.now(),
             isMine: true,
@@ -1003,31 +1229,44 @@ class _MailboxConnectivitySheetState extends State<_MailboxConnectivitySheet> {
   }
 }
 
-class _MailListTile extends StatelessWidget {
-  const _MailListTile({required this.message, required this.onTap});
+class _MailThreadTile extends StatelessWidget {
+  const _MailThreadTile({required this.thread, required this.onTap});
 
-  final MailboxMessage message;
+  final _MailboxThreadSummary thread;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
+    final latest = thread.latest;
+    final hasPackage = mailboxMessageContainsEncryptedPackage(latest);
     return _DarkCard(
       child: ListTile(
         leading: CircleAvatar(
           backgroundColor: const Color(0xFF2C2C2E),
           child: Text(
-            _senderInitial(message.from),
+            _senderInitial(thread.sender),
             style: const TextStyle(color: Colors.white),
           ),
         ),
-        title: Text(message.subject),
+        title: Text(thread.sender),
         subtitle: Text(
-          '${message.from}\n${message.body}',
+          '${latest.subject}\n${latest.body}',
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
         ),
         isThreeLine: true,
-        trailing: const Icon(Icons.chevron_right),
+        trailing: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            if (hasPackage)
+              const Icon(Icons.lock_outline, size: 18, color: Colors.white70),
+            if (thread.count > 1)
+              Text(
+                '${thread.count}',
+                style: const TextStyle(color: Colors.white54, fontSize: 12),
+              ),
+          ],
+        ),
         onTap: onTap,
       ),
     );
