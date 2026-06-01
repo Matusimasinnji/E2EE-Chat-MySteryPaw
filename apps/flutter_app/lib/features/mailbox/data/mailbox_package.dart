@@ -39,6 +39,7 @@ class MailboxPackageService {
     required String message,
     required String sender,
     required int sequence,
+    String? senderPublicKeyPackageJson,
   }) async {
     final nonce = _randomBytes(12);
     final inner = {
@@ -47,6 +48,8 @@ class MailboxPackageService {
       'generatedAt': DateTime.now().toUtc().toIso8601String(),
       'fileType': 'chatMessage',
       'sequence': sequence,
+      if (senderPublicKeyPackageJson != null)
+        'senderPublicKeyPackage': senderPublicKeyPackageJson,
     };
     final secretBox = await _cipher.encrypt(
       utf8.encode(jsonEncode(inner)),
@@ -56,7 +59,7 @@ class MailboxPackageService {
     final outer = <String, Object?>{
       'packageId':
           'pkg_${DateTime.now().microsecondsSinceEpoch}_${_randomHex(6)}',
-      'version': 1,
+      'version': 2,
       'publicKeyHash': _publicKeyHash(),
       'nonce': _b64(nonce),
       'payloadCiphertext': _b64(secretBox.cipherText),
@@ -100,7 +103,7 @@ class MailboxPackageService {
       throw const FormatException('不是受支持的邮箱公钥包');
     }
     final version = int.tryParse(decoded['version']?.toString() ?? '');
-    if (version != 1) {
+    if (version != 1 && version != 2) {
       throw const FormatException('不支持的公钥包版本');
     }
     final identityPublicKey = decoded['identityPublicKey']?.toString() ?? '';
@@ -174,6 +177,7 @@ class MailboxPackageService {
       generatedAt: generatedAt,
       fileType: fileType,
       sequence: sequence,
+      senderPublicKeyPackageJson: inner['senderPublicKeyPackage']?.toString(),
     );
   }
 
@@ -281,6 +285,7 @@ class MailboxPackageParseResult {
     required this.generatedAt,
     required this.fileType,
     required this.sequence,
+    this.senderPublicKeyPackageJson,
   });
 
   final String packageId;
@@ -289,6 +294,7 @@ class MailboxPackageParseResult {
   final DateTime generatedAt;
   final String fileType;
   final int sequence;
+  final String? senderPublicKeyPackageJson;
 }
 
 class MailboxPublicKeyPackage {

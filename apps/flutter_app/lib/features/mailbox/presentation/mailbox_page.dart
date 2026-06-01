@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/auth/session_controller.dart';
+import '../../keys/data/device_key_repository.dart';
 import '../data/mailbox_package.dart';
 import '../data/mailbox_settings.dart';
 import '../data/mailbox_transport.dart';
@@ -74,18 +75,28 @@ class _MailboxPageState extends ConsumerState<MailboxPage> {
                 icon: const Icon(Icons.arrow_back),
               ),
         actions: [
-          IconButton(
-            tooltip: '向指定邮箱发送',
-            onPressed: userId == null || !hasAccount
-                ? null
-                : () => _sendToAddress(userId),
-            icon: const Icon(Icons.outgoing_mail),
-          ),
-          IconButton(
-            tooltip: '设置',
-            onPressed: userId == null ? null : () => _openSettings(userId),
-            icon: const Icon(Icons.settings_outlined),
-          ),
+          if (_selectedThread == null)
+            IconButton(
+              tooltip: '向指定邮箱发送',
+              onPressed: userId == null || !hasAccount
+                  ? null
+                  : () => _sendToAddress(userId),
+              icon: const Icon(Icons.outgoing_mail),
+            ),
+          if (_selectedThread == null)
+            IconButton(
+              tooltip: '设置',
+              onPressed: userId == null ? null : () => _openSettings(userId),
+              icon: const Icon(Icons.settings_outlined),
+            ),
+          if (_selectedThread != null)
+            IconButton(
+              tooltip: '聊天设置',
+              onPressed: userId == null
+                  ? null
+                  : () => _openThreadSettings(userId, _selectedThread!),
+              icon: const Icon(Icons.tune_outlined),
+            ),
         ],
       ),
       body: userId == null
@@ -99,6 +110,7 @@ class _MailboxPageState extends ConsumerState<MailboxPage> {
                 }
                 if (_selectedThread != null) {
                   return _MailboxThreadView(
+                    userId: userId,
                     account: items.first,
                     thread: _selectedThread!,
                     onSent: () => ref.invalidate(mailboxInboxProvider(userId)),
@@ -193,6 +205,22 @@ class _MailboxPageState extends ConsumerState<MailboxPage> {
         userId: userId,
         account: account,
         onSent: () => ref.invalidate(mailboxInboxProvider(userId)),
+      ),
+    );
+  }
+
+  Future<void> _openThreadSettings(
+    String userId,
+    _MailboxThreadSummary thread,
+  ) {
+    return showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      backgroundColor: Theme.of(context).colorScheme.surface,
+      builder: (context) => _MailboxThreadSettingsSheet(
+        userId: userId,
+        thread: thread,
       ),
     );
   }
@@ -559,6 +587,7 @@ class _MailboxRawMessageCard extends ConsumerWidget {
       }
       final parsed =
           await ref.read(mailboxPackageServiceProvider).parse(attachment.bytes);
+      await _saveSenderPublicKeyIfPresent(ref, user.id, message, parsed);
       final ok =
           await ref.read(mailboxPackageServiceProvider).processIntoLocalChat(
                 userId: user.id,
@@ -869,6 +898,8 @@ class _MailboxListView extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final inbox = ref.watch(mailboxInboxProvider(userId));
     final receiveSettings = ref.watch(mailboxReceiveSettingsProvider(userId));
+    final contacts = ref.watch(mailboxContactsProvider(userId)).valueOrNull ??
+        const <MailboxContact>[];
     return RefreshIndicator(
       onRefresh: onRefresh,
       child: ListView(
@@ -902,7 +933,13 @@ class _MailboxListView extends ConsumerWidget {
             data: (messages) {
               final settings =
                   receiveSettings.valueOrNull ?? const MailboxReceiveSettings();
-              final threads = _buildThreadSummaries(messages, settings);
+              final blockedEmails = contacts
+                  .where((contact) => contact.blocked)
+                  .expand((contact) => contact.emailAddresses)
+                  .map((email) => email.toLowerCase())
+                  .toSet();
+              final threads =
+                  _buildThreadSummaries(messages, settings, blockedEmails);
               if (threads.isEmpty) {
                 return const _DarkCard(
                   child: ListTile(
@@ -948,12 +985,13 @@ class _MailboxThreadSummary {
 List<_MailboxThreadSummary> _buildThreadSummaries(
   List<MailboxMessage> messages,
   MailboxReceiveSettings settings,
+  Set<String> blockedEmails,
 ) {
   final grouped = <String, List<MailboxMessage>>{};
   final now = DateTime.now();
   for (final message in messages) {
     final hasPackage = mailboxMessageContainsEncryptedPackage(message);
-    if (!settings.receiveAll && !hasPackage) continue;
+    if (!hasPackage) continue;
     final retention =
         hasPackage ? settings.encryptedRetention : settings.plainRetention;
     final duration = retention.duration;
@@ -961,6 +999,7 @@ List<_MailboxThreadSummary> _buildThreadSummaries(
       continue;
     }
     final key = _extractEmail(message.from).toLowerCase();
+    if (blockedEmails.contains(key)) continue;
     grouped.putIfAbsent(key, () => <MailboxMessage>[]).add(message);
   }
   final threads = grouped.entries.map((entry) {
@@ -971,22 +1010,93 @@ List<_MailboxThreadSummary> _buildThreadSummaries(
   return threads;
 }
 
-class _MailboxThreadView extends StatefulWidget {
+List<MailboxAttachment> _encryptedPackageAttachments(MailboxMessage message) {
+  return message.attachments
+      .where((attachment) =>
+          attachment.fileName
+              .endsWith(MailboxPackageService.attachmentExtension) ||
+          attachment.contentType == MailboxPackageService.attachmentContentType)
+      .toList(growable: false);
+}
+
+Future<MailboxPackageParseResult?> _tryDecodeMessagePackage(
+  WidgetRef ref,
+  MailboxMessage message, {
+  String? userId,
+}) async {
+  final attachments = _encryptedPackageAttachments(message);
+  if (attachments.isEmpty) return null;
+  for (final attachment in attachments) {
+    try {
+      final parsed =
+          await ref.read(mailboxPackageServiceProvider).parse(attachment.bytes);
+      if (userId != null) {
+        await _saveSenderPublicKeyIfPresent(ref, userId, message, parsed);
+      }
+      return parsed;
+    } catch (_) {
+      // Try the next encrypted package attachment before giving up.
+    }
+  }
+  return null;
+}
+
+Future<void> _saveSenderPublicKeyIfPresent(
+  WidgetRef ref,
+  String userId,
+  MailboxMessage message,
+  MailboxPackageParseResult parsed,
+) async {
+  final raw = parsed.senderPublicKeyPackageJson;
+  if (raw == null || raw.trim().isEmpty) return;
+  final publicKey =
+      ref.read(mailboxPackageServiceProvider).parsePublicKeyPackage(raw);
+  final senderEmail = _extractEmail(message.from).toLowerCase();
+  final settings = ref.read(mailboxSettingsProvider);
+  final contacts = [...await settings.listContacts(userId)];
+  final now = DateTime.now().millisecondsSinceEpoch;
+  final index = contacts.indexWhere((contact) => contact.emailAddresses
+      .map((email) => email.toLowerCase())
+      .contains(senderEmail));
+  final next = index >= 0
+      ? contacts[index].copyWith(
+          publicKeyPackageJson: publicKey.rawJson,
+          publicKeyFingerprint: publicKey.publicFingerprint,
+          updatedAt: now,
+        )
+      : MailboxContact(
+          id: 'mail_contact_${now}_${Random.secure().nextInt(99999)}',
+          displayName: publicKey.displayName.trim().isEmpty
+              ? senderEmail
+              : publicKey.displayName.trim(),
+          emailAddresses: [senderEmail],
+          publicKeyPackageJson: publicKey.rawJson,
+          publicKeyFingerprint: publicKey.publicFingerprint,
+          createdAt: now,
+          updatedAt: now,
+        );
+  await settings.upsertContact(userId, next);
+  ref.invalidate(mailboxContactsProvider(userId));
+}
+
+class _MailboxThreadView extends ConsumerStatefulWidget {
   const _MailboxThreadView({
+    required this.userId,
     required this.account,
     required this.thread,
     required this.onSent,
   });
 
+  final String userId;
   final MailboxAccount account;
   final _MailboxThreadSummary thread;
   final VoidCallback onSent;
 
   @override
-  State<_MailboxThreadView> createState() => _MailboxThreadViewState();
+  ConsumerState<_MailboxThreadView> createState() => _MailboxThreadViewState();
 }
 
-class _MailboxThreadViewState extends State<_MailboxThreadView> {
+class _MailboxThreadViewState extends ConsumerState<_MailboxThreadView> {
   final _controller = TextEditingController();
   final _scrollController = ScrollController();
   final List<MailboxMessage> _localMessages = [];
@@ -1012,13 +1122,37 @@ class _MailboxThreadViewState extends State<_MailboxThreadView> {
     final recipient = _replyRecipient(latest, widget.account);
     setState(() => _sending = true);
     try {
+      final user = ref.read(sessionControllerProvider).user;
+      final record = await ref.read(identityKeyRecordProvider.future);
+      final compose = await ref
+          .read(mailboxSettingsProvider)
+          .readComposeSettings(widget.userId);
+      final publicKeyPackage = user != null && record != null
+          ? ref.read(mailboxPackageServiceProvider).buildPublicKeyPackage(
+                user: user,
+                record: record,
+              )
+          : null;
+      final package =
+          await ref.read(mailboxPackageServiceProvider).buildChatMessagePackage(
+                message: text,
+                sender: widget.account.emailAddress,
+                sequence: _localMessages.length + 1,
+                senderPublicKeyPackageJson: publicKeyPackage,
+              );
       await const MailboxTransport().send(
         account: widget.account,
         to: recipient,
         subject: latest.subject.startsWith('Re:')
             ? latest.subject
             : 'Re: ${latest.subject}',
-        body: text,
+        body: compose.body,
+        attachment: MailboxAttachment(
+          fileName:
+              '${package.packageId}${MailboxPackageService.attachmentExtension}',
+          contentType: MailboxPackageService.attachmentContentType,
+          bytes: package.bytes,
+        ),
       );
       _controller.clear();
       setState(() {
@@ -1068,7 +1202,7 @@ class _MailboxThreadViewState extends State<_MailboxThreadView> {
             itemCount: _localMessages.length,
             itemBuilder: (context, index) {
               final message = _localMessages[index];
-              return _MailBubble(message: message);
+              return _MailBubble(userId: widget.userId, message: message);
             },
           ),
         ),
@@ -1128,6 +1262,218 @@ class _MailboxThreadViewState extends State<_MailboxThreadView> {
   }
 }
 
+class _MailboxThreadSettingsSheet extends ConsumerWidget {
+  const _MailboxThreadSettingsSheet({
+    required this.userId,
+    required this.thread,
+  });
+
+  final String userId;
+  final _MailboxThreadSummary thread;
+
+  String get _senderEmail => thread.sender.toLowerCase();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final contacts = ref.watch(mailboxContactsProvider(userId)).valueOrNull ??
+        const <MailboxContact>[];
+    final contact = _findContact(contacts);
+    return SafeArea(
+      top: false,
+      child: ListView(
+        shrinkWrap: true,
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+        children: [
+          Text('聊天设置', style: Theme.of(context).textTheme.titleLarge),
+          const SizedBox(height: 12),
+          ListTile(
+            leading: const Icon(Icons.vpn_key_outlined),
+            title: const Text('查看对方公钥'),
+            subtitle: Text(contact?.publicKeyFingerprint ?? '尚未保存对方公钥'),
+            onTap: contact?.publicKeyPackageJson == null
+                ? null
+                : () => _showText(context, contact!.publicKeyPackageJson!),
+          ),
+          ListTile(
+            leading: const Icon(Icons.person_add_alt_1_outlined),
+            title: const Text('添加到联系人'),
+            subtitle: const Text('归类为邮箱联系人'),
+            onTap: () => _addToContacts(context, ref, contact),
+          ),
+          ListTile(
+            leading: const Icon(Icons.drive_file_rename_outline),
+            title: const Text('修改备注'),
+            subtitle: Text(
+                contact?.remark?.isNotEmpty == true ? contact!.remark! : '未设置'),
+            onTap: () => _editRemark(context, ref, contact),
+          ),
+          ListTile(
+            leading: const Icon(Icons.alternate_email),
+            title: const Text('新增对方邮箱'),
+            subtitle: Text(contact?.emailAddresses.join('，') ?? _senderEmail),
+            onTap: () => _addEmail(context, ref, contact),
+          ),
+          ListTile(
+            leading: const Icon(Icons.block_outlined),
+            title: Text(contact?.blocked == true ? '取消拉黑' : '拉黑'),
+            subtitle: const Text('拉黑后邮箱主界面不再显示这个发件人的加密包'),
+            onTap: () => _toggleBlocked(context, ref, contact),
+          ),
+        ],
+      ),
+    );
+  }
+
+  MailboxContact? _findContact(List<MailboxContact> contacts) {
+    for (final contact in contacts) {
+      final emails = contact.emailAddresses.map((email) => email.toLowerCase());
+      if (emails.contains(_senderEmail)) return contact;
+    }
+    return null;
+  }
+
+  Future<MailboxContact> _ensureContact(
+    WidgetRef ref,
+    MailboxContact? existing,
+  ) async {
+    if (existing != null) return existing;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final contact = MailboxContact(
+      id: 'mail_contact_${now}_${Random.secure().nextInt(99999)}',
+      displayName: _senderEmail,
+      emailAddresses: [_senderEmail],
+      createdAt: now,
+      updatedAt: now,
+    );
+    await ref.read(mailboxSettingsProvider).upsertContact(userId, contact);
+    ref.invalidate(mailboxContactsProvider(userId));
+    return contact;
+  }
+
+  Future<void> _addToContacts(
+    BuildContext context,
+    WidgetRef ref,
+    MailboxContact? contact,
+  ) async {
+    await _ensureContact(ref, contact);
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('已添加为邮箱联系人')),
+      );
+    }
+  }
+
+  Future<void> _editRemark(
+    BuildContext context,
+    WidgetRef ref,
+    MailboxContact? contact,
+  ) async {
+    final base = await _ensureContact(ref, contact);
+    if (!context.mounted) return;
+    final controller = TextEditingController(text: base.remark ?? '');
+    final remark = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('修改备注'),
+        content: TextField(
+          controller: controller,
+          decoration: const InputDecoration(labelText: '备注'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(controller.text.trim()),
+            child: const Text('保存'),
+          ),
+        ],
+      ),
+    );
+    if (remark == null) return;
+    await ref.read(mailboxSettingsProvider).upsertContact(
+          userId,
+          base.copyWith(
+            remark: remark,
+            displayName: remark.isEmpty ? base.displayName : remark,
+            updatedAt: DateTime.now().millisecondsSinceEpoch,
+          ),
+        );
+    ref.invalidate(mailboxContactsProvider(userId));
+  }
+
+  Future<void> _addEmail(
+    BuildContext context,
+    WidgetRef ref,
+    MailboxContact? contact,
+  ) async {
+    final base = await _ensureContact(ref, contact);
+    if (!context.mounted) return;
+    final controller = TextEditingController();
+    final email = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('新增对方邮箱'),
+        content: TextField(
+          controller: controller,
+          keyboardType: TextInputType.emailAddress,
+          decoration: const InputDecoration(labelText: '邮箱地址'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(controller.text.trim()),
+            child: const Text('保存'),
+          ),
+        ],
+      ),
+    );
+    if (email == null || !email.contains('@')) return;
+    final emails = {...base.emailAddresses, email}.toList();
+    await ref.read(mailboxSettingsProvider).upsertContact(
+          userId,
+          base.copyWith(
+            emailAddresses: emails,
+            updatedAt: DateTime.now().millisecondsSinceEpoch,
+          ),
+        );
+    ref.invalidate(mailboxContactsProvider(userId));
+  }
+
+  Future<void> _toggleBlocked(
+    BuildContext context,
+    WidgetRef ref,
+    MailboxContact? contact,
+  ) async {
+    final base = await _ensureContact(ref, contact);
+    await ref.read(mailboxSettingsProvider).upsertContact(
+          userId,
+          base.copyWith(
+            blocked: !base.blocked,
+            updatedAt: DateTime.now().millisecondsSinceEpoch,
+          ),
+        );
+    ref.invalidate(mailboxContactsProvider(userId));
+    if (context.mounted) Navigator.of(context).pop();
+  }
+
+  Future<void> _showText(BuildContext context, String text) {
+    return showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (context) => Padding(
+        padding: const EdgeInsets.all(16),
+        child: SelectableText(text),
+      ),
+    );
+  }
+}
+
 class _SendToAddressSheet extends ConsumerStatefulWidget {
   const _SendToAddressSheet({
     required this.userId,
@@ -1173,11 +1519,20 @@ class _SendToAddressSheetState extends ConsumerState<_SendToAddressSheet> {
       final compose = await ref
           .read(mailboxSettingsProvider)
           .readComposeSettings(widget.userId);
+      final user = ref.read(sessionControllerProvider).user;
+      final record = await ref.read(identityKeyRecordProvider.future);
+      final publicKeyPackage = user != null && record != null
+          ? ref.read(mailboxPackageServiceProvider).buildPublicKeyPackage(
+                user: user,
+                record: record,
+              )
+          : null;
       final package =
           await ref.read(mailboxPackageServiceProvider).buildChatMessagePackage(
                 message: body,
                 sender: widget.account.emailAddress,
                 sequence: 1,
+                senderPublicKeyPackageJson: publicKeyPackage,
               );
       await const MailboxTransport().send(
         account: widget.account,
@@ -1628,14 +1983,14 @@ class _MailboxConnectivitySheetState extends State<_MailboxConnectivitySheet> {
   }
 }
 
-class _MailThreadTile extends StatelessWidget {
+class _MailThreadTile extends ConsumerWidget {
   const _MailThreadTile({required this.thread, required this.onTap});
 
   final _MailboxThreadSummary thread;
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final latest = thread.latest;
     final hasPackage = mailboxMessageContainsEncryptedPackage(latest);
     return _DarkCard(
@@ -1648,10 +2003,18 @@ class _MailThreadTile extends StatelessWidget {
           ),
         ),
         title: Text(thread.sender),
-        subtitle: Text(
-          '${latest.subject}\n${latest.body}',
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
+        subtitle: FutureBuilder<MailboxPackageParseResult?>(
+          future: _tryDecodeMessagePackage(ref, latest),
+          builder: (context, snapshot) {
+            final text = snapshot.connectionState == ConnectionState.done
+                ? snapshot.data?.message ?? '未成功解密'
+                : '正在解密...';
+            return Text(
+              text,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            );
+          },
         ),
         isThreeLine: true,
         trailing: Column(
@@ -1672,13 +2035,14 @@ class _MailThreadTile extends StatelessWidget {
   }
 }
 
-class _MailBubble extends StatelessWidget {
-  const _MailBubble({required this.message});
+class _MailBubble extends ConsumerWidget {
+  const _MailBubble({required this.userId, required this.message});
 
+  final String userId;
   final MailboxMessage message;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final isMine = message.isMine;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final color = isMine
@@ -1716,9 +2080,17 @@ class _MailBubble extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 4),
-              SelectableText(
-                message.body.isEmpty ? message.subject : message.body,
-                style: TextStyle(color: textColor),
+              FutureBuilder<MailboxPackageParseResult?>(
+                future: _tryDecodeMessagePackage(ref, message, userId: userId),
+                builder: (context, snapshot) {
+                  final text = snapshot.connectionState == ConnectionState.done
+                      ? snapshot.data?.message ?? '未成功解密'
+                      : '正在解密...';
+                  return SelectableText(
+                    text,
+                    style: TextStyle(color: textColor),
+                  );
+                },
               ),
             ],
           ),

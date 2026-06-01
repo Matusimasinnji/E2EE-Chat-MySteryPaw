@@ -112,6 +112,19 @@ bool canSendEncryptedMessage({
       !sending;
 }
 
+const Set<String> _chatTimelineEventTypes = {
+  'screenshot_or_recording_detected',
+  'screenshot_protection_disable_requested',
+  'screenshot_protection_disable_approved',
+  'screenshot_protection_disable_rejected',
+};
+
+int _compareConversationEvents(ConversationEvent a, ConversationEvent b) {
+  final byTime = a.createdAt.compareTo(b.createdAt);
+  if (byTime != 0) return byTime;
+  return a.id.compareTo(b.id);
+}
+
 class ConversationDetailPage extends ConsumerStatefulWidget {
   final String conversationId;
   final String? focusMessageId;
@@ -502,6 +515,41 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
       }
     } finally {
       _syncingPrivacyControls = false;
+    }
+  }
+
+  Future<void> _respondToScreenshotDisableRequest(bool approve) async {
+    final currentUserId = ref.read(sessionControllerProvider).user?.id;
+    try {
+      final repository = ref.read(conversationRepositoryProvider);
+      if (approve) {
+        await repository.setScreenshotProtectionEnabled(
+          widget.conversationId,
+          false,
+          approveDisable: true,
+        );
+      } else {
+        await repository
+            .rejectDisableScreenshotProtection(widget.conversationId);
+      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(approve ? '已同意关闭' : '已拒绝')),
+      );
+    } on AppError catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(error.message)),
+      );
+    } finally {
+      _lastSecureScreenPreference = null;
+      if (mounted) {
+        ref.invalidate(conversationEventsProvider(widget.conversationId));
+        ref.invalidate(conversationDetailProvider(widget.conversationId));
+        if (currentUserId != null) {
+          await _syncPrivacyControls(currentUserId);
+        }
+      }
     }
   }
 
@@ -2538,6 +2586,8 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
                                       const SnackBar(content: Text('已拒绝')));
                                 }
                                 _lastSecureScreenPreference = null;
+                                ref.invalidate(conversationEventsProvider(
+                                    widget.conversationId));
                                 await _syncPrivacyControls(currentUserId);
                               }());
                             },
@@ -2558,6 +2608,10 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
                                       const SnackBar(content: Text('已同意关闭')));
                                 }
                                 _lastSecureScreenPreference = null;
+                                ref.invalidate(conversationEventsProvider(
+                                    widget.conversationId));
+                                ref.invalidate(conversationDetailProvider(
+                                    widget.conversationId));
                                 await _syncPrivacyControls(currentUserId);
                               }());
                             },
@@ -2650,6 +2704,10 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
                                 }
                               }
                               _lastSecureScreenPreference = null;
+                              ref.invalidate(conversationEventsProvider(
+                                  widget.conversationId));
+                              ref.invalidate(conversationDetailProvider(
+                                  widget.conversationId));
                               await _syncPrivacyControls(currentUserId);
                             }());
                           }
@@ -2934,6 +2992,78 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
     );
   }
 
+  List<ConversationEvent> _directChatSecurityEvents({
+    required ConversationSummary? conversation,
+    required List<ConversationEvent> events,
+    required String? currentUserId,
+  }) {
+    if (conversation?.kind != 'direct' || currentUserId == null) {
+      return const [];
+    }
+    final items = events
+        .where((event) => _chatTimelineEventTypes.contains(event.eventType))
+        .toList(growable: false)
+      ..sort(_compareConversationEvents);
+    return items;
+  }
+
+  String? _pendingScreenshotDisableRequestEventId(
+    List<ConversationEvent> events,
+  ) {
+    String? pendingEventId;
+    for (final event in events) {
+      switch (event.eventType) {
+        case 'screenshot_protection_disable_requested':
+          pendingEventId = event.id;
+          break;
+        case 'screenshot_protection_disable_approved':
+        case 'screenshot_protection_disable_rejected':
+          pendingEventId = null;
+          break;
+      }
+    }
+    return pendingEventId;
+  }
+
+  List<_ChatTimelineItem> _buildChatTimelineItems({
+    required List<CiphertextMessage> messages,
+    required List<_PendingOutgoingMessage> pendingOutgoing,
+    required List<int> warningOffsets,
+    required List<ConversationEvent> events,
+  }) {
+    final items = <_ChatTimelineItem>[];
+    final warningAnchors = warningOffsets.toSet();
+    var eventIndex = 0;
+
+    void addEventsThrough(DateTime marker) {
+      while (eventIndex < events.length &&
+          !events[eventIndex].createdAt.isAfter(marker)) {
+        items.add(_EventTimelineItem(events[eventIndex]));
+        eventIndex += 1;
+      }
+    }
+
+    for (var index = 0; index < messages.length; index += 1) {
+      if (warningAnchors.contains(index)) {
+        items.add(const _WarningTimelineItem());
+      }
+      addEventsThrough(messages[index].createdAt);
+      items.add(_MessageTimelineItem(messages[index], index));
+    }
+
+    if (warningAnchors.contains(messages.length)) {
+      items.add(const _WarningTimelineItem());
+    }
+    while (eventIndex < events.length) {
+      items.add(_EventTimelineItem(events[eventIndex]));
+      eventIndex += 1;
+    }
+    for (final pending in pendingOutgoing) {
+      items.add(_PendingTimelineItem(pending));
+    }
+    return items;
+  }
+
   String _memberSubtitle(
     ConversationMemberKeys member,
     List<ConversationMemberKeys> memberProfiles,
@@ -3025,7 +3155,7 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
       case 'screenshot_protection_disable_rejected':
         return '对方拒绝了关闭截图保护请求';
       case 'screenshot_or_recording_detected':
-        return '对方尝试截图/录屏，聊天内容已隐藏';
+        return '对方可能截图';
       default:
         return eventType;
     }
@@ -3036,6 +3166,7 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
     ref.listen(messageSyncControllerProvider, (previous, next) {
       if (previous?.lastSyncedAt != next.lastSyncedAt) {
         ref.invalidate(messagesProvider(widget.conversationId));
+        ref.invalidate(conversationEventsProvider(widget.conversationId));
       }
     });
     ref.listen<PrivacyProtectionState>(privacyProtectionControllerProvider,
@@ -3369,8 +3500,23 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
                               anchor >= 0 && anchor <= displayItems.length)
                           .toList()
                         ..sort();
+                      final securityEvents = _directChatSecurityEvents(
+                        conversation: conversationValue,
+                        events: events,
+                        currentUserId: currentUser?.id,
+                      );
+                      final pendingDisableRequestEventId =
+                          _pendingScreenshotDisableRequestEventId(
+                        securityEvents,
+                      );
+                      final timelineItems = _buildChatTimelineItems(
+                        messages: displayItems,
+                        pendingOutgoing: _pendingOutgoing,
+                        warningOffsets: warningOffsets,
+                        events: securityEvents,
+                      );
                       if (!_hasInitialScrolledToLatest &&
-                          displayItems.isNotEmpty) {
+                          timelineItems.isNotEmpty) {
                         _hasInitialScrolledToLatest = true;
                         _scrollToLatest(animated: false);
                       }
@@ -3379,12 +3525,14 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
                         _scrollToMessage(displayItems);
                         _highlightMessageId = widget.focusMessageId;
                       }
-                      if (displayItems.isEmpty && _pendingOutgoing.isEmpty) {
+                      if (timelineItems.isEmpty) {
                         return RefreshIndicator(
                           onRefresh: () async {
                             if (isGroup && _isRetainedMember) return;
                             ref.invalidate(
                                 messagesProvider(widget.conversationId));
+                            ref.invalidate(conversationEventsProvider(
+                                widget.conversationId));
                             await ref
                                 .read(messageSyncControllerProvider.notifier)
                                 .syncNow();
@@ -3405,6 +3553,8 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
                           if (isGroup && _isRetainedMember) return;
                           ref.invalidate(
                               messagesProvider(widget.conversationId));
+                          ref.invalidate(conversationEventsProvider(
+                              widget.conversationId));
                           await ref
                               .read(messageSyncControllerProvider.notifier)
                               .syncNow();
@@ -3415,9 +3565,7 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
                               ScrollViewKeyboardDismissBehavior.onDrag,
                           physics: const AlwaysScrollableScrollPhysics(),
                           padding: const EdgeInsets.all(16),
-                          itemCount: displayItems.length +
-                              _pendingOutgoing.length +
-                              warningOffsets.length +
+                          itemCount: timelineItems.length +
                               (_isLoadingHistory ? 1 : 0),
                           itemBuilder: (context, index) {
                             if (_isLoadingHistory && index == 0) {
@@ -3432,16 +3580,10 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
                                 ),
                               );
                             }
-                            final adjustedIndex =
+                            final timelineIndex =
                                 _isLoadingHistory ? index - 1 : index;
-                            final warningCountBefore = warningOffsets
-                                .where((offset) => offset <= adjustedIndex)
-                                .length;
-                            final messageIndex =
-                                adjustedIndex - warningCountBefore;
-                            final isWarningRow =
-                                warningOffsets.contains(messageIndex);
-                            if (isWarningRow) {
+                            final timelineItem = timelineItems[timelineIndex];
+                            if (timelineItem is _WarningTimelineItem) {
                               return const Padding(
                                 padding: EdgeInsets.only(bottom: 10),
                                 child: _InlineSecurityNotice(
@@ -3449,9 +3591,29 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
                                 ),
                               );
                             }
-                            if (messageIndex >= displayItems.length) {
-                              final pending = _pendingOutgoing[
-                                  messageIndex - displayItems.length];
+                            if (timelineItem is _EventTimelineItem) {
+                              final event = timelineItem.event;
+                              return _MessageAppear(
+                                key: ValueKey('event_${event.id}'),
+                                child: Padding(
+                                  padding: const EdgeInsets.only(bottom: 10),
+                                  child: _ConversationSecurityEventCard(
+                                    event: event,
+                                    currentUserId: currentUser?.id,
+                                    pendingRequest: event.id ==
+                                        pendingDisableRequestEventId,
+                                    onApprove: () =>
+                                        _respondToScreenshotDisableRequest(
+                                            true),
+                                    onReject: () =>
+                                        _respondToScreenshotDisableRequest(
+                                            false),
+                                  ),
+                                ),
+                              );
+                            }
+                            if (timelineItem is _PendingTimelineItem) {
+                              final pending = timelineItem.message;
                               return _MessageAppear(
                                 key: ValueKey('pending_${pending.id}'),
                                 child: Padding(
@@ -3461,7 +3623,10 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
                                 ),
                               );
                             }
-                            final message = displayItems[messageIndex];
+                            final messageItem =
+                                timelineItem as _MessageTimelineItem;
+                            final messageIndex = messageItem.messageIndex;
+                            final message = messageItem.message;
                             final previousMessage = messageIndex > 0
                                 ? displayItems[messageIndex - 1]
                                 : null;
@@ -4115,6 +4280,202 @@ class _PendingOutgoingMessage {
       failed: failed ?? this.failed,
       onRetry: onRetry,
     );
+  }
+}
+
+abstract class _ChatTimelineItem {
+  const _ChatTimelineItem();
+}
+
+class _MessageTimelineItem extends _ChatTimelineItem {
+  const _MessageTimelineItem(this.message, this.messageIndex);
+
+  final CiphertextMessage message;
+  final int messageIndex;
+}
+
+class _PendingTimelineItem extends _ChatTimelineItem {
+  const _PendingTimelineItem(this.message);
+
+  final _PendingOutgoingMessage message;
+}
+
+class _WarningTimelineItem extends _ChatTimelineItem {
+  const _WarningTimelineItem();
+}
+
+class _EventTimelineItem extends _ChatTimelineItem {
+  const _EventTimelineItem(this.event);
+
+  final ConversationEvent event;
+}
+
+class _ConversationSecurityEventCard extends StatelessWidget {
+  const _ConversationSecurityEventCard({
+    required this.event,
+    required this.currentUserId,
+    required this.pendingRequest,
+    required this.onApprove,
+    required this.onReject,
+  });
+
+  final ConversationEvent event;
+  final String? currentUserId;
+  final bool pendingRequest;
+  final VoidCallback onApprove;
+  final VoidCallback onReject;
+
+  @override
+  Widget build(BuildContext context) {
+    final isMine = currentUserId != null && event.actorUserId == currentUserId;
+    final scheme = Theme.of(context).colorScheme;
+    final isScreenshotRisk =
+        event.eventType == 'screenshot_or_recording_detected';
+    final background = isScreenshotRisk && !isMine
+        ? scheme.errorContainer
+        : isMine
+            ? scheme.primaryContainer
+            : scheme.surfaceContainerHighest;
+    final foreground = isScreenshotRisk && !isMine
+        ? scheme.onErrorContainer
+        : isMine
+            ? scheme.onPrimaryContainer
+            : scheme.onSurface;
+    final maxWidth = MediaQuery.sizeOf(context).width * 0.76;
+    final content = _eventContent(isMine);
+    final showActions =
+        event.eventType == 'screenshot_protection_disable_requested' &&
+            pendingRequest &&
+            !isMine;
+    final cardMaxWidth = maxWidth > 420 ? 420.0 : maxWidth;
+
+    return Align(
+      alignment: isMine ? Alignment.centerRight : Alignment.centerLeft,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: cardMaxWidth),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: background,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color: foreground.withValues(alpha: 0.10),
+            ),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(content.icon, color: foreground, size: 20),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            content.title,
+                            style: Theme.of(context)
+                                .textTheme
+                                .titleSmall
+                                ?.copyWith(
+                                  color: foreground,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            content.subtitle,
+                            style:
+                                Theme.of(context).textTheme.bodySmall?.copyWith(
+                                      color: foreground.withValues(alpha: 0.78),
+                                    ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                if (showActions) ...[
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      OutlinedButton(
+                        onPressed: onReject,
+                        child: const Text('拒绝'),
+                      ),
+                      FilledButton(
+                        onPressed: onApprove,
+                        child: const Text('同意关闭'),
+                      ),
+                    ],
+                  ),
+                ],
+                const SizedBox(height: 6),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: Text(
+                    _timeText(event.createdAt),
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          color: foreground.withValues(alpha: 0.62),
+                        ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  ({IconData icon, String title, String subtitle}) _eventContent(bool isMine) {
+    switch (event.eventType) {
+      case 'screenshot_or_recording_detected':
+        return (
+          icon: Icons.no_photography_outlined,
+          title: isMine ? '已提示对方：你可能截图' : '对方可能截图',
+          subtitle: isMine ? '检测到截图/录屏行为，系统已向对方发送风险提示。' : '系统检测到对方设备可能截图或录屏。'
+        );
+      case 'screenshot_protection_disable_requested':
+        return (
+          icon: Icons.mark_email_unread_outlined,
+          title: isMine ? '已发送关闭阻止截图请求' : '对方申请关闭阻止截图',
+          subtitle: pendingRequest
+              ? (isMine ? '需要对方同意后才会关闭截图/录屏保护。' : '同意后，此聊天将不再阻止截图/录屏。')
+              : '该请求已处理。'
+        );
+      case 'screenshot_protection_disable_approved':
+        return (
+          icon: Icons.verified_user_outlined,
+          title: isMine ? '你已同意关闭阻止截图' : '对方同意关闭阻止截图',
+          subtitle: '此聊天的截图/录屏保护已关闭。'
+        );
+      case 'screenshot_protection_disable_rejected':
+        return (
+          icon: Icons.gpp_bad_outlined,
+          title: isMine ? '你已拒绝关闭阻止截图' : '对方拒绝关闭阻止截图',
+          subtitle: '截图/录屏保护保持开启。'
+        );
+      default:
+        return (
+          icon: Icons.info_outline,
+          title: event.eventType,
+          subtitle: '安全状态已更新。'
+        );
+    }
+  }
+
+  String _timeText(DateTime value) {
+    final local = value.toLocal();
+    final hh = local.hour.toString().padLeft(2, '0');
+    final mm = local.minute.toString().padLeft(2, '0');
+    return '$hh:$mm';
   }
 }
 

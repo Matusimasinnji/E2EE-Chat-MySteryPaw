@@ -218,6 +218,8 @@ class MailboxContact {
     required this.emailAddresses,
     this.sendPreference = MailboxContactSendPreference.random,
     this.preferredEmail,
+    this.remark,
+    this.blocked = false,
     this.publicKeyPackageJson,
     this.publicKeyFingerprint,
     required this.createdAt,
@@ -229,6 +231,8 @@ class MailboxContact {
   final List<String> emailAddresses;
   final MailboxContactSendPreference sendPreference;
   final String? preferredEmail;
+  final String? remark;
+  final bool blocked;
   final String? publicKeyPackageJson;
   final String? publicKeyFingerprint;
   final int createdAt;
@@ -250,6 +254,8 @@ class MailboxContact {
         orElse: () => MailboxContactSendPreference.random,
       ),
       preferredEmail: json['preferredEmail']?.toString(),
+      remark: json['remark']?.toString(),
+      blocked: json['blocked'] == true,
       publicKeyPackageJson: json['publicKeyPackageJson']?.toString(),
       publicKeyFingerprint: json['publicKeyFingerprint']?.toString(),
       createdAt: int.tryParse(json['createdAt']?.toString() ?? '') ?? 0,
@@ -263,6 +269,8 @@ class MailboxContact {
     List<String>? emailAddresses,
     MailboxContactSendPreference? sendPreference,
     String? preferredEmail,
+    String? remark,
+    bool? blocked,
     String? publicKeyPackageJson,
     String? publicKeyFingerprint,
     int? createdAt,
@@ -274,6 +282,8 @@ class MailboxContact {
       emailAddresses: emailAddresses ?? this.emailAddresses,
       sendPreference: sendPreference ?? this.sendPreference,
       preferredEmail: preferredEmail ?? this.preferredEmail,
+      remark: remark ?? this.remark,
+      blocked: blocked ?? this.blocked,
       publicKeyPackageJson: publicKeyPackageJson ?? this.publicKeyPackageJson,
       publicKeyFingerprint: publicKeyFingerprint ?? this.publicKeyFingerprint,
       createdAt: createdAt ?? this.createdAt,
@@ -287,6 +297,8 @@ class MailboxContact {
         'emailAddresses': emailAddresses,
         'sendPreference': sendPreference.name,
         'preferredEmail': preferredEmail,
+        'remark': remark,
+        'blocked': blocked,
         'publicKeyPackageJson': publicKeyPackageJson,
         'publicKeyFingerprint': publicKeyFingerprint,
         'createdAt': createdAt,

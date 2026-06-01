@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:go_router/go_router.dart';
 
 import 'dart:io';
@@ -22,6 +23,7 @@ import '../../auth/data/auth_repository.dart';
 import '../../conversations/data/conversation_cache_repository.dart';
 import '../../conversations/data/conversation_local_settings.dart';
 import '../../keys/data/device_key_repository.dart';
+import '../../mailbox/data/mailbox_package.dart';
 import '../../settings/presentation/widgets/settings_group.dart';
 import '../../update/update_service.dart';
 import '../data/version_check_provider.dart';
@@ -528,6 +530,43 @@ class MyPage extends ConsumerWidget {
     }
   }
 
+  Future<void> _decryptMailPackage(BuildContext context, WidgetRef ref) async {
+    final picked = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      withData: true,
+      allowedExtensions: const ['e2eepkg', 'json', 'txt'],
+    );
+    final bytes = picked?.files.single.bytes;
+    if (bytes == null) return;
+    String title = '加密包解密结果';
+    String body;
+    try {
+      final parsed = await ref.read(mailboxPackageServiceProvider).parse(bytes);
+      body = [
+        '状态：解密成功',
+        '包 ID：${parsed.packageId}',
+        '发送方：${parsed.sender}',
+        '类型：${parsed.fileType}',
+        '序号：${parsed.sequence}',
+        '生成时间：${parsed.generatedAt.toLocal()}',
+        '',
+        parsed.message,
+      ].join('\n');
+    } catch (error) {
+      title = '加密包解密失败';
+      body = '未成功解密\n\n$error';
+    }
+    if (!context.mounted) return;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => _SectionScaffold(
+          title: title,
+          child: SelectableText(body),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final user = ref.watch(sessionControllerProvider).user;
@@ -624,6 +663,8 @@ class MyPage extends ConsumerWidget {
                       onChooseThemeMode: () => _chooseThemeMode(context, ref),
                       onOpenApiSettings: () =>
                           showApiBaseUrlDialog(context, ref),
+                      onDecryptMailPackage: () =>
+                          _decryptMailPackage(context, ref),
                     ),
                   ),
                 ),
@@ -1125,11 +1166,13 @@ class _AppSection extends ConsumerWidget {
     required this.themeModeText,
     required this.onChooseThemeMode,
     required this.onOpenApiSettings,
+    required this.onDecryptMailPackage,
   });
 
   final String Function(ThemeMode mode) themeModeText;
   final VoidCallback onChooseThemeMode;
   final VoidCallback onOpenApiSettings;
+  final VoidCallback onDecryptMailPackage;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1158,6 +1201,12 @@ class _AppSection extends ConsumerWidget {
               subtitle: '通知隐私、测试通知、后台同步与轮询间隔',
               leading: const Icon(Icons.notifications_outlined),
               onTap: () => context.push('/notification-settings'),
+            ),
+            SettingsRow(
+              title: '解密加密包',
+              subtitle: '导入 .e2eepkg 并使用当前客户端密钥尝试解密',
+              leading: const Icon(Icons.lock_open_outlined),
+              onTap: onDecryptMailPackage,
             ),
           ],
         ),

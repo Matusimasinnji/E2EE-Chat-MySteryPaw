@@ -10,8 +10,10 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import '../../../core/auth/session_controller.dart';
 import '../../conversations/data/conversation_cache_repository.dart';
 import '../../conversations/data/conversation_dtos.dart';
+import '../../keys/data/device_key_repository.dart';
 import '../data/mailbox_package.dart';
 import '../data/mailbox_settings.dart';
+import '../data/mailbox_transport.dart';
 
 class MailboxContactsPage extends ConsumerWidget {
   const MailboxContactsPage({super.key});
@@ -61,7 +63,16 @@ class MailboxContactsPage extends ConsumerWidget {
                     title: contact.displayName,
                     subtitle:
                         '${contact.emailAddresses.join('，')}\n${contact.sendPreference.label}',
-                    trailing: const Icon(Icons.chevron_right),
+                    trailing: IconButton(
+                      tooltip: '开启聊天',
+                      onPressed: () => Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) =>
+                              MailboxContactChatPage(contact: contact),
+                        ),
+                      ),
+                      icon: const Icon(Icons.chat_bubble_outline),
+                    ),
                     onTap: () => Navigator.of(context).push(MaterialPageRoute(
                       builder: (_) =>
                           MailboxContactEditorPage(contact: contact),
@@ -154,6 +165,8 @@ class _MailboxContactEditorPageState
         emailAddresses: emails,
         sendPreference: _preference,
         preferredEmail: fixedEmail,
+        remark: widget.contact?.remark,
+        blocked: widget.contact?.blocked ?? false,
         publicKeyPackageJson: _publicKeyJson,
         publicKeyFingerprint: _publicKeyFingerprint,
         createdAt: widget.contact?.createdAt ?? now,
@@ -389,9 +402,59 @@ class _MailboxContactEditorPageState
               ),
             ],
           ),
+          const SizedBox(height: 12),
+          FilledButton.icon(
+            onPressed: _saving ? null : _startChat,
+            icon: const Icon(Icons.chat_bubble_outline),
+            label: const Text('开启聊天'),
+          ),
         ],
       ),
     );
+  }
+
+  Future<void> _startChat() async {
+    final contact = await _saveForChat();
+    if (!mounted || contact == null) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => MailboxContactChatPage(contact: contact),
+      ),
+    );
+  }
+
+  Future<MailboxContact?> _saveForChat() async {
+    final userId = ref.read(sessionControllerProvider).user?.id;
+    if (userId == null) return null;
+    final name = _nameController.text.trim();
+    final emails = _emails;
+    if (name.isEmpty || emails.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('请填写名称和至少一个邮箱地址')),
+      );
+      return null;
+    }
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final id = widget.contact?.id ??
+        'mail_contact_${now}_${Random.secure().nextInt(99999)}';
+    final contact = MailboxContact(
+      id: id,
+      displayName: name,
+      emailAddresses: emails,
+      sendPreference: _preference,
+      preferredEmail:
+          emails.contains(_preferredEmail) ? _preferredEmail : emails.first,
+      remark: widget.contact?.remark,
+      blocked: widget.contact?.blocked ?? false,
+      publicKeyPackageJson: _publicKeyJson,
+      publicKeyFingerprint: _publicKeyFingerprint,
+      createdAt: widget.contact?.createdAt ?? now,
+      updatedAt: now,
+    );
+    await ref.read(mailboxSettingsProvider).upsertContact(userId, contact);
+    await _ensureLocalConversation(userId, contact);
+    ref.invalidate(mailboxContactsProvider(userId));
+    return contact;
   }
 
   Future<void> _showPublicKeyDetail(String json) {
@@ -402,6 +465,174 @@ class _MailboxContactEditorPageState
       builder: (context) => Padding(
         padding: const EdgeInsets.all(16),
         child: SelectableText(json),
+      ),
+    );
+  }
+}
+
+class MailboxContactChatPage extends ConsumerStatefulWidget {
+  const MailboxContactChatPage({super.key, required this.contact});
+
+  final MailboxContact contact;
+
+  @override
+  ConsumerState<MailboxContactChatPage> createState() =>
+      _MailboxContactChatPageState();
+}
+
+class _MailboxContactChatPageState
+    extends ConsumerState<MailboxContactChatPage> {
+  final _controller = TextEditingController();
+  final _messages = <String>[];
+  bool _sending = false;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _send() async {
+    final text = _controller.text.trim();
+    if (text.isEmpty) return;
+    final user = ref.read(sessionControllerProvider).user;
+    if (user == null) return;
+    final account =
+        await ref.read(mailboxSettingsProvider).defaultAccount(user.id);
+    if (account == null) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('请先配置邮箱账号')),
+        );
+      }
+      return;
+    }
+    final to = _pickRecipient();
+    if (to == null) return;
+    setState(() => _sending = true);
+    try {
+      final record = await ref.read(identityKeyRecordProvider.future);
+      final compose =
+          await ref.read(mailboxSettingsProvider).readComposeSettings(user.id);
+      final publicKeyPackage = record == null
+          ? null
+          : ref.read(mailboxPackageServiceProvider).buildPublicKeyPackage(
+                user: user,
+                record: record,
+              );
+      final package =
+          await ref.read(mailboxPackageServiceProvider).buildChatMessagePackage(
+                message: text,
+                sender: account.emailAddress,
+                sequence: _messages.length + 1,
+                senderPublicKeyPackageJson: publicKeyPackage,
+              );
+      await const MailboxTransport().send(
+        account: account,
+        to: to,
+        subject: compose.subject,
+        body: compose.body,
+        attachment: MailboxAttachment(
+          fileName:
+              '${package.packageId}${MailboxPackageService.attachmentExtension}',
+          contentType: MailboxPackageService.attachmentContentType,
+          bytes: package.bytes,
+        ),
+      );
+      setState(() {
+        _messages.add(text);
+        _controller.clear();
+      });
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('发送失败：$error')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
+  String? _pickRecipient() {
+    final emails = widget.contact.emailAddresses;
+    if (emails.isEmpty) return null;
+    if (widget.contact.sendPreference == MailboxContactSendPreference.fixed &&
+        widget.contact.preferredEmail != null &&
+        emails.contains(widget.contact.preferredEmail)) {
+      return widget.contact.preferredEmail;
+    }
+    return emails[Random.secure().nextInt(emails.length)];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final title = widget.contact.remark?.isNotEmpty == true
+        ? widget.contact.remark!
+        : widget.contact.displayName;
+    return Scaffold(
+      backgroundColor: Colors.black,
+      appBar: AppBar(
+        backgroundColor: Colors.black,
+        foregroundColor: Colors.white,
+        title: Text(title),
+      ),
+      body: Column(
+        children: [
+          Expanded(
+            child: ListView.builder(
+              padding: const EdgeInsets.all(12),
+              itemCount: _messages.length,
+              itemBuilder: (context, index) => Align(
+                alignment: Alignment.centerRight,
+                child: Container(
+                  margin: const EdgeInsets.symmetric(vertical: 4),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: Theme.of(context).colorScheme.primaryContainer,
+                    borderRadius: BorderRadius.circular(18),
+                  ),
+                  child: SelectableText(_messages[index]),
+                ),
+              ),
+            ),
+          ),
+          SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _controller,
+                      minLines: 1,
+                      maxLines: 4,
+                      decoration: const InputDecoration(
+                        hintText: '输入邮件内容',
+                        filled: true,
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.all(Radius.circular(22)),
+                          borderSide: BorderSide.none,
+                        ),
+                      ),
+                    ),
+                  ),
+                  IconButton.filled(
+                    onPressed: _sending ? null : _send,
+                    icon: _sending
+                        ? const SizedBox.square(
+                            dimension: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.send),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
