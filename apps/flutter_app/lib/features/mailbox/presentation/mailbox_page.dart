@@ -40,6 +40,10 @@ class _MailboxPageState extends ConsumerState<MailboxPage> {
         ? const AsyncValue<List<MailboxAccount>>.data([])
         : ref.watch(mailboxAccountsProvider(userId));
     final hasAccount = accounts.valueOrNull?.isNotEmpty == true;
+    final mailboxContacts = userId == null
+        ? const <MailboxContact>[]
+        : ref.watch(mailboxContactsProvider(userId)).valueOrNull ??
+            const <MailboxContact>[];
 
     accounts.whenData((items) {
       if (items.isEmpty && !_sheetScheduled && userId != null) {
@@ -62,7 +66,9 @@ class _MailboxPageState extends ConsumerState<MailboxPage> {
         foregroundColor: foregroundColor,
         surfaceTintColor: Colors.transparent,
         title: Text(
-          _selectedThread == null ? '邮箱' : _selectedThread!.sender,
+          _selectedThread == null
+              ? '邮箱'
+              : _threadDisplayTitle(_selectedThread!, mailboxContacts),
           style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w700),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
@@ -938,8 +944,11 @@ class _MailboxListView extends ConsumerWidget {
                   .expand((contact) => contact.emailAddresses)
                   .map((email) => email.toLowerCase())
                   .toSet();
-              final threads =
-                  _buildThreadSummaries(messages, settings, blockedEmails);
+              final threads = _mergeContactThreads(
+                _buildThreadSummaries(messages, settings, blockedEmails),
+                contacts,
+                accounts.first,
+              );
               if (threads.isEmpty) {
                 return const _DarkCard(
                   child: ListTile(
@@ -973,13 +982,40 @@ class _MailboxThreadSummary {
   const _MailboxThreadSummary({
     required this.sender,
     required this.messages,
+    this.contact,
   });
 
   final String sender;
   final List<MailboxMessage> messages;
+  final MailboxContact? contact;
 
   MailboxMessage get latest => messages.first;
   int get count => messages.length;
+}
+
+String _threadDisplayTitle(
+  _MailboxThreadSummary thread,
+  List<MailboxContact> contacts,
+) {
+  final contact =
+      thread.contact ?? _findMailboxContact(contacts, thread.sender);
+  final remark = contact?.remark?.trim();
+  if (remark != null && remark.isNotEmpty) return remark;
+  final name = contact?.displayName.trim();
+  if (name != null && name.isNotEmpty) return name;
+  return thread.sender;
+}
+
+MailboxContact? _findMailboxContact(
+  List<MailboxContact> contacts,
+  String email,
+) {
+  final normalized = email.toLowerCase();
+  for (final contact in contacts) {
+    final emails = contact.emailAddresses.map((item) => item.toLowerCase());
+    if (emails.contains(normalized)) return contact;
+  }
+  return null;
 }
 
 List<_MailboxThreadSummary> _buildThreadSummaries(
@@ -1008,6 +1044,57 @@ List<_MailboxThreadSummary> _buildThreadSummaries(
   }).toList()
     ..sort((a, b) => b.latest.date.compareTo(a.latest.date));
   return threads;
+}
+
+List<_MailboxThreadSummary> _mergeContactThreads(
+  List<_MailboxThreadSummary> threads,
+  List<MailboxContact> contacts,
+  MailboxAccount account,
+) {
+  final result = [...threads];
+  final existing = result.map((thread) => thread.sender.toLowerCase()).toSet();
+  for (final contact in contacts) {
+    if (contact.blocked || contact.emailAddresses.isEmpty) continue;
+    final primary = (contact.preferredEmail?.trim().isNotEmpty == true
+            ? contact.preferredEmail!
+            : contact.emailAddresses.first)
+        .toLowerCase();
+    final existingIndex = result.indexWhere((thread) {
+      final sender = thread.sender.toLowerCase();
+      final emails = contact.emailAddresses.map((email) => email.toLowerCase());
+      return emails.contains(sender);
+    });
+    if (existingIndex >= 0) {
+      result[existingIndex] = _MailboxThreadSummary(
+        sender: result[existingIndex].sender,
+        messages: result[existingIndex].messages,
+        contact: contact,
+      );
+      continue;
+    }
+    if (existing.contains(primary)) continue;
+    result.add(
+      _MailboxThreadSummary(
+        sender: primary,
+        contact: contact,
+        messages: [
+          MailboxMessage(
+            id: 'mailcontact_${contact.id}',
+            accountId: account.id,
+            accountEmail: account.emailAddress,
+            from: primary,
+            to: account.emailAddress,
+            subject: '邮箱联系人',
+            body: '',
+            date: DateTime.fromMillisecondsSinceEpoch(contact.updatedAt),
+            isMine: false,
+          ),
+        ],
+      ),
+    );
+  }
+  result.sort((a, b) => b.latest.date.compareTo(a.latest.date));
+  return result;
 }
 
 List<MailboxAttachment> _encryptedPackageAttachments(MailboxMessage message) {
@@ -1993,6 +2080,10 @@ class _MailThreadTile extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final latest = thread.latest;
     final hasPackage = mailboxMessageContainsEncryptedPackage(latest);
+    final title = _threadDisplayTitle(
+      thread,
+      thread.contact == null ? const [] : [thread.contact!],
+    );
     return _DarkCard(
       child: ListTile(
         leading: CircleAvatar(
@@ -2002,20 +2093,26 @@ class _MailThreadTile extends ConsumerWidget {
             style: const TextStyle(color: Colors.white),
           ),
         ),
-        title: Text(thread.sender),
-        subtitle: FutureBuilder<MailboxPackageParseResult?>(
-          future: _tryDecodeMessagePackage(ref, latest),
-          builder: (context, snapshot) {
-            final text = snapshot.connectionState == ConnectionState.done
-                ? snapshot.data?.message ?? '未成功解密'
-                : '正在解密...';
-            return Text(
-              text,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-            );
-          },
-        ),
+        title: Text(title),
+        subtitle: hasPackage
+            ? FutureBuilder<MailboxPackageParseResult?>(
+                future: _tryDecodeMessagePackage(ref, latest),
+                builder: (context, snapshot) {
+                  final text = snapshot.connectionState == ConnectionState.done
+                      ? snapshot.data?.message ?? '未成功解密'
+                      : '正在解密...';
+                  return Text(
+                    text,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  );
+                },
+              )
+            : Text(
+                '${thread.sender}\n邮箱联系人',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
         isThreeLine: true,
         trailing: Column(
           mainAxisAlignment: MainAxisAlignment.center,

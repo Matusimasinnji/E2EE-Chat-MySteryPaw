@@ -532,9 +532,8 @@ class MyPage extends ConsumerWidget {
 
   Future<void> _decryptMailPackage(BuildContext context, WidgetRef ref) async {
     final picked = await FilePicker.platform.pickFiles(
-      type: FileType.custom,
+      type: FileType.any,
       withData: true,
-      allowedExtensions: const ['e2eepkg', 'json', 'txt'],
     );
     final bytes = picked?.files.single.bytes;
     if (bytes == null) return;
