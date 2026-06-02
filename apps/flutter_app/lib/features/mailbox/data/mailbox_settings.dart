@@ -222,6 +222,8 @@ class MailboxContact {
     this.blocked = false,
     this.publicKeyPackageJson,
     this.publicKeyFingerprint,
+    this.pendingPublicKeyPackageJson,
+    this.pendingPublicKeyFingerprint,
     required this.createdAt,
     required this.updatedAt,
   });
@@ -235,6 +237,8 @@ class MailboxContact {
   final bool blocked;
   final String? publicKeyPackageJson;
   final String? publicKeyFingerprint;
+  final String? pendingPublicKeyPackageJson;
+  final String? pendingPublicKeyFingerprint;
   final int createdAt;
   final int updatedAt;
 
@@ -258,6 +262,10 @@ class MailboxContact {
       blocked: json['blocked'] == true,
       publicKeyPackageJson: json['publicKeyPackageJson']?.toString(),
       publicKeyFingerprint: json['publicKeyFingerprint']?.toString(),
+      pendingPublicKeyPackageJson:
+          json['pendingPublicKeyPackageJson']?.toString(),
+      pendingPublicKeyFingerprint:
+          json['pendingPublicKeyFingerprint']?.toString(),
       createdAt: int.tryParse(json['createdAt']?.toString() ?? '') ?? 0,
       updatedAt: int.tryParse(json['updatedAt']?.toString() ?? '') ?? 0,
     );
@@ -273,6 +281,9 @@ class MailboxContact {
     bool? blocked,
     String? publicKeyPackageJson,
     String? publicKeyFingerprint,
+    String? pendingPublicKeyPackageJson,
+    String? pendingPublicKeyFingerprint,
+    bool clearPendingPublicKey = false,
     int? createdAt,
     int? updatedAt,
   }) {
@@ -286,6 +297,12 @@ class MailboxContact {
       blocked: blocked ?? this.blocked,
       publicKeyPackageJson: publicKeyPackageJson ?? this.publicKeyPackageJson,
       publicKeyFingerprint: publicKeyFingerprint ?? this.publicKeyFingerprint,
+      pendingPublicKeyPackageJson: clearPendingPublicKey
+          ? null
+          : pendingPublicKeyPackageJson ?? this.pendingPublicKeyPackageJson,
+      pendingPublicKeyFingerprint: clearPendingPublicKey
+          ? null
+          : pendingPublicKeyFingerprint ?? this.pendingPublicKeyFingerprint,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
     );
@@ -301,6 +318,8 @@ class MailboxContact {
         'blocked': blocked,
         'publicKeyPackageJson': publicKeyPackageJson,
         'publicKeyFingerprint': publicKeyFingerprint,
+        'pendingPublicKeyPackageJson': pendingPublicKeyPackageJson,
+        'pendingPublicKeyFingerprint': pendingPublicKeyFingerprint,
         'createdAt': createdAt,
         'updatedAt': updatedAt,
       };

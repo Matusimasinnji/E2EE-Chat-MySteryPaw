@@ -477,6 +477,7 @@ class _MailboxContactChatPageState
     extends ConsumerState<MailboxContactChatPage> {
   final _controller = TextEditingController();
   final _messages = <_MailboxLocalMessage>[];
+  final _selectedMessageIds = <String>{};
   late MailboxContact _contact;
   bool _sending = false;
 
@@ -509,6 +510,7 @@ class _MailboxContactChatPageState
         ..addAll(
           sortedMessages.map(
             (message) => _MailboxLocalMessage(
+              id: message.id,
               text: plaintext[message.id] ??
                   _localPlaintextFromHeader(message.headerJson) ??
                   '未成功解密',
@@ -532,6 +534,9 @@ class _MailboxContactChatPageState
           const SnackBar(content: Text('请先配置邮箱账号')),
         );
       }
+      return;
+    }
+    if (!await _ensureKeyBeforeChat(user, account)) {
       return;
     }
     final to = _pickRecipient();
@@ -568,7 +573,11 @@ class _MailboxContactChatPageState
       );
       await _writeLocalSentMessage(user.id, text);
       setState(() {
-        _messages.add(_MailboxLocalMessage(text: text, isMine: true));
+        _messages.add(_MailboxLocalMessage(
+          id: 'mailcontact_local_${DateTime.now().microsecondsSinceEpoch}',
+          text: text,
+          isMine: true,
+        ));
         _controller.clear();
       });
     } catch (error) {
@@ -624,6 +633,130 @@ class _MailboxContactChatPageState
     await cache.writePlaintext(userId, conversationId, messageId, text);
   }
 
+  Future<bool> _ensureKeyBeforeChat(
+    dynamic user,
+    MailboxAccount account,
+  ) async {
+    if (_contact.publicKeyPackageJson?.trim().isNotEmpty == true) {
+      return true;
+    }
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      backgroundColor: const Color(0xFF1C1C1E),
+      builder: (context) => SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('需要对方公钥', style: Theme.of(context).textTheme.titleLarge),
+              const SizedBox(height: 8),
+              const Text(
+                '此邮箱联系人还没有保存公钥。首次交流前需要先导入对方公钥，或主动发送你的公钥给对方。',
+              ),
+              const SizedBox(height: 16),
+              FilledButton.icon(
+                onPressed: () => Navigator.of(context).pop('import'),
+                icon: const Icon(Icons.key_outlined),
+                label: const Text('导入对方公钥'),
+              ),
+              const SizedBox(height: 8),
+              FilledButton.tonalIcon(
+                onPressed: () => Navigator.of(context).pop('sendMine'),
+                icon: const Icon(Icons.outgoing_mail),
+                label: const Text('先发送我的公钥'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (action == 'import') {
+      if (!mounted) return false;
+      await Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => MailboxContactEditorPage(contact: _contact),
+        ),
+      );
+      final updated = await _reloadContact(user.id.toString());
+      return updated?.publicKeyPackageJson?.trim().isNotEmpty == true;
+    }
+    if (action == 'sendMine') {
+      await _sendMyPublicKey(user, account);
+    }
+    return false;
+  }
+
+  Future<MailboxContact?> _reloadContact(String userId) async {
+    final contacts =
+        await ref.read(mailboxSettingsProvider).listContacts(userId);
+    for (final item in contacts) {
+      if (item.id == _contact.id) {
+        if (mounted) setState(() => _contact = item);
+        return item;
+      }
+    }
+    return null;
+  }
+
+  Future<void> _sendMyPublicKey(dynamic user, MailboxAccount account) async {
+    final record = await ref.read(identityKeyRecordProvider.future);
+    final to = _pickRecipient();
+    if (record == null || to == null) return;
+    final publicKeyPackage = ref
+        .read(mailboxPackageServiceProvider)
+        .buildPublicKeyPackage(user: user, record: record);
+    final package =
+        await ref.read(mailboxPackageServiceProvider).buildKeyTransferPackage(
+              sender: account.emailAddress,
+              senderPublicKeyPackageJson: publicKeyPackage,
+              recipientPublicKeyPackageJson: _contact.publicKeyPackageJson,
+            );
+    await const MailboxTransport().send(
+      account: account,
+      to: to,
+      subject: '这是一封使用邮件发送的E2EE密钥交换消息',
+      body: '请使用支持此格式的客户端打开附件中的密钥传输包。',
+      attachment: MailboxAttachment(
+        fileName:
+            '${package.packageId}${MailboxPackageService.attachmentExtension}',
+        contentType: MailboxPackageService.attachmentContentType,
+        bytes: package.bytes,
+      ),
+    );
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('已发送你的公钥，等待对方回传公钥后再开始交流')),
+      );
+    }
+  }
+
+  Future<void> _acceptPendingPublicKey() async {
+    final user = ref.read(sessionControllerProvider).user;
+    if (user == null ||
+        _contact.pendingPublicKeyPackageJson?.trim().isNotEmpty != true) {
+      return;
+    }
+    final account =
+        await ref.read(mailboxSettingsProvider).defaultAccount(user.id);
+    if (account == null) return;
+    final updated = _contact.copyWith(
+      publicKeyPackageJson: _contact.pendingPublicKeyPackageJson,
+      publicKeyFingerprint: _contact.pendingPublicKeyFingerprint,
+      clearPendingPublicKey: true,
+      updatedAt: DateTime.now().millisecondsSinceEpoch,
+    );
+    await ref.read(mailboxSettingsProvider).upsertContact(user.id, updated);
+    ref.invalidate(mailboxContactsProvider(user.id));
+    if (!mounted) return;
+    setState(() => _contact = updated);
+    await _sendMyPublicKey(user, account);
+  }
+
   String? _pickRecipient() {
     final emails = _contact.emailAddresses;
     if (emails.isEmpty) return null;
@@ -669,44 +802,136 @@ class _MailboxContactChatPageState
     await cache.writeConversations(userId, conversations);
   }
 
+  void _toggleMessageSelection(String messageId) {
+    setState(() {
+      if (_selectedMessageIds.contains(messageId)) {
+        _selectedMessageIds.remove(messageId);
+      } else {
+        _selectedMessageIds.add(messageId);
+      }
+    });
+  }
+
+  Future<void> _deleteSelectedMessages() async {
+    final userId = ref.read(sessionControllerProvider).user?.id;
+    if (userId == null || _selectedMessageIds.isEmpty) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('删除聊天记录'),
+        content: Text('确定删除选中的 ${_selectedMessageIds.length} 条聊天记录吗？'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('删除'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    final cache = ref.read(conversationCacheRepositoryProvider);
+    final conversationId = _mailboxContactConversationId(_contact);
+    final selected = {..._selectedMessageIds};
+    final messages = await cache.readMessages(userId, conversationId);
+    await cache.writeMessages(
+      userId,
+      conversationId,
+      messages.where((message) => !selected.contains(message.id)).toList(),
+    );
+    for (final id in selected) {
+      await cache.removePlaintext(userId, conversationId, id);
+    }
+    if (!mounted) return;
+    setState(() {
+      _messages.removeWhere((message) => selected.contains(message.id));
+      _selectedMessageIds.clear();
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final title = _contactTitle(_contact);
+    final selecting = _selectedMessageIds.isNotEmpty;
     return Scaffold(
       backgroundColor: Colors.black,
       appBar: AppBar(
         backgroundColor: Colors.black,
         foregroundColor: Colors.white,
-        title: Text(title),
+        title: Text(selecting ? '已选择 ${_selectedMessageIds.length} 条' : title),
         actions: [
-          IconButton(
-            tooltip: '聊天设置',
-            onPressed: _openChatSettings,
-            icon: const Icon(Icons.tune_outlined),
-          ),
+          if (selecting) ...[
+            IconButton(
+              tooltip: '取消选择',
+              onPressed: () => setState(_selectedMessageIds.clear),
+              icon: const Icon(Icons.close),
+            ),
+            IconButton(
+              tooltip: '删除',
+              onPressed: _deleteSelectedMessages,
+              icon: const Icon(Icons.delete_outline),
+            ),
+          ] else
+            IconButton(
+              tooltip: '聊天设置',
+              onPressed: _openChatSettings,
+              icon: const Icon(Icons.tune_outlined),
+            ),
         ],
       ),
       body: Column(
         children: [
+          if (_contact.pendingPublicKeyPackageJson?.trim().isNotEmpty == true)
+            MaterialBanner(
+              backgroundColor: const Color(0xFF1C1C1E),
+              content: Text(
+                '收到来自此联系人的公钥。是否接受并使用此公钥？',
+                style:
+                    TextStyle(color: Theme.of(context).colorScheme.onSurface),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: _acceptPendingPublicKey,
+                  child: const Text('接受并回发我的公钥'),
+                ),
+              ],
+            ),
           Expanded(
             child: ListView.builder(
               padding: const EdgeInsets.all(12),
               itemCount: _messages.length,
               itemBuilder: (context, index) {
                 final message = _messages[index];
+                final selected = _selectedMessageIds.contains(message.id);
                 return Align(
                   alignment: message.isMine
                       ? Alignment.centerRight
                       : Alignment.centerLeft,
-                  child: Container(
-                    margin: const EdgeInsets.symmetric(vertical: 4),
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 14, vertical: 10),
-                    decoration: BoxDecoration(
-                      color: Theme.of(context).colorScheme.primaryContainer,
-                      borderRadius: BorderRadius.circular(18),
+                  child: GestureDetector(
+                    onTap: _selectedMessageIds.isEmpty
+                        ? null
+                        : () => _toggleMessageSelection(message.id),
+                    onLongPress: () => _toggleMessageSelection(message.id),
+                    child: Container(
+                      margin: const EdgeInsets.symmetric(vertical: 4),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 14, vertical: 10),
+                      decoration: BoxDecoration(
+                        color: selected
+                            ? Theme.of(context).colorScheme.secondaryContainer
+                            : Theme.of(context).colorScheme.primaryContainer,
+                        borderRadius: BorderRadius.circular(18),
+                        border: selected
+                            ? Border.all(
+                                color: Theme.of(context).colorScheme.primary,
+                              )
+                            : null,
+                      ),
+                      child: SelectableText(message.text),
                     ),
-                    child: SelectableText(message.text),
                   ),
                 );
               },
@@ -940,8 +1165,13 @@ String? _localPlaintextFromHeader(String headerJson) {
 }
 
 class _MailboxLocalMessage {
-  const _MailboxLocalMessage({required this.text, required this.isMine});
+  const _MailboxLocalMessage({
+    required this.id,
+    required this.text,
+    required this.isMine,
+  });
 
+  final String id;
   final String text;
   final bool isMine;
 }

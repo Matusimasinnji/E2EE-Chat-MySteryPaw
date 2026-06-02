@@ -59,8 +59,51 @@ class MailboxPackageService {
     final outer = <String, Object?>{
       'packageId':
           'pkg_${DateTime.now().microsecondsSinceEpoch}_${_randomHex(6)}',
-      'version': 2,
+      'version': 3,
       'publicKeyHash': _publicKeyHash(),
+      'nonce': _b64(nonce),
+      'payloadCiphertext': _b64(secretBox.cipherText),
+      'payloadMac': _b64(secretBox.mac.bytes),
+    };
+    outer['senderSignature'] = _signature(outer);
+    return MailboxPackageBuildResult(
+      packageId: outer['packageId']!.toString(),
+      bytes: utf8.encode(jsonEncode(outer)),
+    );
+  }
+
+  Future<MailboxPackageBuildResult> buildKeyTransferPackage({
+    required String sender,
+    required String senderPublicKeyPackageJson,
+    String? recipientPublicKeyPackageJson,
+  }) async {
+    final nonce = _randomBytes(12);
+    final inner = {
+      'message': '',
+      'sender': sender,
+      'generatedAt': DateTime.now().toUtc().toIso8601String(),
+      'fileType': 'keyTransfer',
+      'sequence': 1,
+      'senderPublicKeyPackage': senderPublicKeyPackageJson,
+      if (recipientPublicKeyPackageJson != null)
+        'recipientPublicKeyPackageHash': crypto.sha256
+            .convert(utf8.encode(recipientPublicKeyPackageJson))
+            .toString(),
+    };
+    final secretBox = await _cipher.encrypt(
+      utf8.encode(jsonEncode(inner)),
+      secretKey: SecretKey(_devKeyBytes()),
+      nonce: nonce,
+    );
+    final outer = <String, Object?>{
+      'packageId':
+          'key_${DateTime.now().microsecondsSinceEpoch}_${_randomHex(6)}',
+      'version': 3,
+      'publicKeyHash': _publicKeyHash(),
+      if (recipientPublicKeyPackageJson != null)
+        'recipientPublicKeyPackageHash': crypto.sha256
+            .convert(utf8.encode(recipientPublicKeyPackageJson))
+            .toString(),
       'nonce': _b64(nonce),
       'payloadCiphertext': _b64(secretBox.cipherText),
       'payloadMac': _b64(secretBox.mac.bytes),
@@ -103,7 +146,7 @@ class MailboxPackageService {
       throw const FormatException('不是受支持的邮箱公钥包');
     }
     final version = int.tryParse(decoded['version']?.toString() ?? '');
-    if (version != 1 && version != 2) {
+    if (version != 1 && version != 2 && version != 3) {
       throw const FormatException('不支持的公钥包版本');
     }
     final identityPublicKey = decoded['identityPublicKey']?.toString() ?? '';
@@ -138,7 +181,7 @@ class MailboxPackageService {
     if (packageId == null || packageId.isEmpty) {
       throw const FormatException('加密包缺少包 ID');
     }
-    if (version != 1 && version != 2) {
+    if (version != 1 && version != 2 && version != 3) {
       throw const FormatException('不支持的加密包版本');
     }
     if (publicKeyHash != _publicKeyHash()) {
@@ -188,6 +231,10 @@ class MailboxPackageService {
   }) async {
     final processedKey = '$_processedPrefix$userId.${package.packageId}';
     if (await _storage.read(key: processedKey) == '1') return false;
+    if (package.fileType == 'keyTransfer') {
+      await _storage.write(key: processedKey, value: '1');
+      return false;
+    }
     final conversationId =
         'mailpkg_${crypto.sha1.convert(utf8.encode(package.sender)).toString().substring(0, 16)}';
     final conversations = [...await _cache.readConversations(userId)];

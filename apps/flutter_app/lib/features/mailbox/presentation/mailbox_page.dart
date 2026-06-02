@@ -1167,6 +1167,8 @@ Future<void> _saveSenderPublicKeyIfPresent(
   if (raw == null || raw.trim().isEmpty) return;
   final publicKey =
       ref.read(mailboxPackageServiceProvider).parsePublicKeyPackage(raw);
+  final localRecord = await ref.read(identityKeyRecordProvider.future);
+  if (localRecord?.fingerprint == publicKey.publicFingerprint) return;
   final senderEmail = _extractEmail(message.from).toLowerCase();
   final settings = ref.read(mailboxSettingsProvider);
   final contacts = [...await settings.listContacts(userId)];
@@ -1175,24 +1177,32 @@ Future<void> _saveSenderPublicKeyIfPresent(
       .map((email) => email.toLowerCase())
       .contains(senderEmail));
   final next = index >= 0
-      ? contacts[index].copyWith(
-          publicKeyPackageJson: publicKey.rawJson,
-          publicKeyFingerprint: publicKey.publicFingerprint,
-          updatedAt: now,
-        )
+      ? contacts[index].publicKeyFingerprint == publicKey.publicFingerprint
+          ? contacts[index]
+          : contacts[index].copyWith(
+              pendingPublicKeyPackageJson: publicKey.rawJson,
+              pendingPublicKeyFingerprint: publicKey.publicFingerprint,
+              updatedAt: now,
+            )
       : MailboxContact(
           id: 'mail_contact_${now}_${Random.secure().nextInt(99999)}',
           displayName: publicKey.displayName.trim().isEmpty
               ? senderEmail
               : publicKey.displayName.trim(),
           emailAddresses: [senderEmail],
-          publicKeyPackageJson: publicKey.rawJson,
-          publicKeyFingerprint: publicKey.publicFingerprint,
+          pendingPublicKeyPackageJson: publicKey.rawJson,
+          pendingPublicKeyFingerprint: publicKey.publicFingerprint,
           createdAt: now,
           updatedAt: now,
         );
   await settings.upsertContact(userId, next);
   ref.invalidate(mailboxContactsProvider(userId));
+}
+
+String _packagePreviewText(MailboxPackageParseResult? package) {
+  if (package == null) return '未成功解密';
+  if (package.fileType == 'keyTransfer') return '收到公钥，等待确认';
+  return package.message.isEmpty ? '未成功解密' : package.message;
 }
 
 class _MailboxThreadView extends ConsumerStatefulWidget {
@@ -2224,7 +2234,7 @@ class _MailThreadTile extends ConsumerWidget {
                 future: _tryDecodeMessagePackage(ref, latest),
                 builder: (context, snapshot) {
                   final text = snapshot.connectionState == ConnectionState.done
-                      ? snapshot.data?.message ?? '未成功解密'
+                      ? _packagePreviewText(snapshot.data)
                       : '正在解密...';
                   return Text(
                     text,
@@ -2314,7 +2324,7 @@ class _MailBubble extends ConsumerWidget {
                   builder: (context, snapshot) {
                     final text =
                         snapshot.connectionState == ConnectionState.done
-                            ? snapshot.data?.message ?? '未成功解密'
+                            ? _packagePreviewText(snapshot.data)
                             : '正在解密...';
                     return SelectableText(
                       text,
