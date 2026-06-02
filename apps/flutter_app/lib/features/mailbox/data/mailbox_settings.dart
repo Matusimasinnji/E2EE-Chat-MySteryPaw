@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import 'mailbox_transport.dart';
+
 final mailboxSettingsProvider = Provider<MailboxSettings>((ref) {
   return MailboxSettings();
 });
@@ -446,6 +448,8 @@ class MailboxSettings {
   String _composeSettingsKey(String userId) =>
       'mailbox.$userId.composeSettings';
   String _contactsKey(String userId) => 'mailbox.$userId.contacts';
+  String _cachedMessagesKey(String userId) => 'mailbox.$userId.cachedMessages';
+  String _seenMessageIdsKey(String userId) => 'mailbox.$userId.seenMessageIds';
 
   Future<bool> isConfigured(String userId) async {
     return await _storage.read(key: _configuredKey(userId)) == '1';
@@ -560,6 +564,55 @@ class MailboxSettings {
     await _storage.write(
       key: _contactsKey(userId),
       value: jsonEncode(contacts.map((item) => item.toJson()).toList()),
+    );
+  }
+
+  Future<List<MailboxMessage>> readCachedMessages(String userId) async {
+    final raw = await _storage.read(key: _cachedMessagesKey(userId));
+    if (raw == null || raw.isEmpty) return const [];
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return const [];
+      final messages = decoded
+          .whereType<Map<String, dynamic>>()
+          .map(MailboxMessage.fromJson)
+          .where((message) => message.id.isNotEmpty)
+          .toList(growable: false);
+      messages.sort((a, b) => b.date.compareTo(a.date));
+      return messages;
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<void> writeCachedMessages(
+    String userId,
+    List<MailboxMessage> messages,
+  ) async {
+    final sorted = messages.toList(growable: false)
+      ..sort((a, b) => b.date.compareTo(a.date));
+    await _storage.write(
+      key: _cachedMessagesKey(userId),
+      value: jsonEncode(sorted.take(200).map((item) => item.toJson()).toList()),
+    );
+  }
+
+  Future<Set<String>> readSeenMessageIds(String userId) async {
+    final raw = await _storage.read(key: _seenMessageIdsKey(userId));
+    if (raw == null || raw.isEmpty) return <String>{};
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return <String>{};
+      return decoded.map((item) => item.toString()).toSet();
+    } catch (_) {
+      return <String>{};
+    }
+  }
+
+  Future<void> writeSeenMessageIds(String userId, Set<String> ids) async {
+    await _storage.write(
+      key: _seenMessageIdsKey(userId),
+      value: jsonEncode(ids.take(1000).toList()),
     );
   }
 

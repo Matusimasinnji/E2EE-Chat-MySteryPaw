@@ -17,11 +17,45 @@ import '../data/mailbox_transport.dart';
 
 final mailboxInboxProvider =
     FutureProvider.family<List<MailboxMessage>, String>((ref, userId) async {
-  final account =
-      await ref.watch(mailboxSettingsProvider).defaultAccount(userId);
-  if (account == null) return const [];
-  return const MailboxTransport().fetchRecent(account, limit: 50);
+  return ref.watch(mailboxSettingsProvider).readCachedMessages(userId);
 });
+
+final mailboxFetchingProvider =
+    StateProvider.family<bool, String>((ref, userId) {
+  return false;
+});
+
+Future<void> _pollMailboxInbox(WidgetRef ref, String userId) async {
+  final fetching = mailboxFetchingProvider(userId);
+  if (ref.read(fetching)) return;
+  ref.read(fetching.notifier).state = true;
+  try {
+    final settings = ref.read(mailboxSettingsProvider);
+    final account = await settings.defaultAccount(userId);
+    if (account == null) return;
+    final cached = await settings.readCachedMessages(userId);
+    final seen = await settings.readSeenMessageIds(userId);
+    final fetched =
+        await const MailboxTransport().fetchRecent(account, limit: 50);
+    final nextById = <String, MailboxMessage>{
+      for (final message in cached) message.id: message,
+    };
+    var changed = false;
+    for (final message in fetched) {
+      if (seen.add(message.id)) {
+        nextById[message.id] = message;
+        changed = true;
+      }
+    }
+    if (changed) {
+      await settings.writeSeenMessageIds(userId, seen);
+      await settings.writeCachedMessages(userId, nextById.values.toList());
+      ref.invalidate(mailboxInboxProvider(userId));
+    }
+  } finally {
+    ref.read(fetching.notifier).state = false;
+  }
+}
 
 class MailboxPage extends ConsumerStatefulWidget {
   const MailboxPage({super.key});
@@ -40,10 +74,14 @@ class _MailboxPageState extends ConsumerState<MailboxPage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final userId = ref.read(sessionControllerProvider).user?.id;
+      if (userId != null) unawaited(_pollMailboxInbox(ref, userId));
+    });
     _mailboxPollTimer = Timer.periodic(const Duration(seconds: 3), (_) {
       final userId = ref.read(sessionControllerProvider).user?.id;
       if (userId == null) return;
-      ref.invalidate(mailboxInboxProvider(userId));
+      unawaited(_pollMailboxInbox(ref, userId));
     });
   }
 
@@ -139,7 +177,7 @@ class _MailboxPageState extends ConsumerState<MailboxPage> {
                     userId: userId,
                     account: items.first,
                     thread: _selectedThread!,
-                    onSent: () => ref.invalidate(mailboxInboxProvider(userId)),
+                    onSent: () => unawaited(_pollMailboxInbox(ref, userId)),
                   );
                 }
                 return _MailboxListView(
@@ -155,8 +193,7 @@ class _MailboxPageState extends ConsumerState<MailboxPage> {
                       _selectedThread = thread;
                     });
                   },
-                  onRefresh: () =>
-                      ref.refresh(mailboxInboxProvider(userId).future),
+                  onRefresh: () => _pollMailboxInbox(ref, userId),
                 );
               },
             ),
@@ -237,7 +274,7 @@ class _MailboxPageState extends ConsumerState<MailboxPage> {
       builder: (context) => _SendToAddressSheet(
         userId: userId,
         account: account,
-        onSent: () => ref.invalidate(mailboxInboxProvider(userId)),
+        onSent: () => unawaited(_pollMailboxInbox(ref, userId)),
       ),
     );
   }
@@ -934,11 +971,13 @@ class _MailboxListView extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final colorScheme = Theme.of(context).colorScheme;
     final inbox = ref.watch(mailboxInboxProvider(userId));
+    final isFetching = ref.watch(mailboxFetchingProvider(userId));
     final receiveSettings = ref.watch(mailboxReceiveSettingsProvider(userId));
     final contacts = ref.watch(mailboxContactsProvider(userId)).valueOrNull ??
         const <MailboxContact>[];
     final cachedMessages = inbox.valueOrNull;
-    final isFetching = inbox.isLoading;
+    final showFetching =
+        isFetching && (cachedMessages == null || cachedMessages.isEmpty);
     final settings =
         receiveSettings.valueOrNull ?? const MailboxReceiveSettings();
     return RefreshIndicator(
@@ -959,7 +998,7 @@ class _MailboxListView extends ConsumerWidget {
                 style: TextStyle(color: colorScheme.onSurfaceVariant),
               ),
             ),
-          if (isFetching)
+          if (showFetching)
             Padding(
               padding: const EdgeInsets.only(bottom: 12),
               child: Row(

@@ -47,6 +47,43 @@ class MailboxMessage {
   final DateTime date;
   final bool isMine;
   final List<MailboxAttachment> attachments;
+
+  factory MailboxMessage.fromJson(Map<String, dynamic> json) {
+    final attachments = json['attachments'];
+    return MailboxMessage(
+      id: json['id']?.toString() ?? '',
+      accountId: json['accountId']?.toString() ?? '',
+      accountEmail: json['accountEmail']?.toString() ?? '',
+      from: json['from']?.toString() ?? '',
+      to: json['to']?.toString() ?? '',
+      subject: json['subject']?.toString() ?? '',
+      body: json['body']?.toString() ?? '',
+      htmlBody: json['htmlBody']?.toString(),
+      date: DateTime.tryParse(json['date']?.toString() ?? '') ??
+          DateTime.fromMillisecondsSinceEpoch(0),
+      isMine: json['isMine'] == true,
+      attachments: attachments is List
+          ? attachments
+              .whereType<Map<String, dynamic>>()
+              .map(MailboxAttachment.fromJson)
+              .toList(growable: false)
+          : const [],
+    );
+  }
+
+  Map<String, Object?> toJson() => {
+        'id': id,
+        'accountId': accountId,
+        'accountEmail': accountEmail,
+        'from': from,
+        'to': to,
+        'subject': subject,
+        'body': body,
+        'htmlBody': htmlBody,
+        'date': date.toUtc().toIso8601String(),
+        'isMine': isMine,
+        'attachments': attachments.map((item) => item.toJson()).toList(),
+      };
 }
 
 class MailboxAttachment {
@@ -59,6 +96,20 @@ class MailboxAttachment {
   final String fileName;
   final String contentType;
   final List<int> bytes;
+
+  factory MailboxAttachment.fromJson(Map<String, dynamic> json) {
+    return MailboxAttachment(
+      fileName: json['fileName']?.toString() ?? '',
+      contentType: json['contentType']?.toString() ?? '',
+      bytes: base64Decode(json['bytes']?.toString() ?? ''),
+    );
+  }
+
+  Map<String, Object?> toJson() => {
+        'fileName': fileName,
+        'contentType': contentType,
+        'bytes': base64Encode(bytes),
+      };
 }
 
 bool mailboxMessageContainsEncryptedPackage(MailboxMessage message) {

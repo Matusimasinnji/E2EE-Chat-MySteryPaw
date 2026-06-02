@@ -536,7 +536,9 @@ class _MailboxContactChatPageState
           ..clear()
           ..addAll(localMessages);
       });
-      setState(() => _fetchingInbox = true);
+      if (_messages.isEmpty && localMessages.isEmpty) {
+        setState(() => _fetchingInbox = true);
+      }
       final inboxMessages = await _loadInboxMessages(userId);
       if (!mounted) return;
       setState(() => _fetchingInbox = false);
@@ -557,15 +559,31 @@ class _MailboxContactChatPageState
 
   Future<List<_MailboxLocalMessage>> _loadInboxMessages(String userId) async {
     try {
-      final account =
-          await ref.read(mailboxSettingsProvider).defaultAccount(userId);
+      final settings = ref.read(mailboxSettingsProvider);
+      final account = await settings.defaultAccount(userId);
       if (account == null) return const [];
       final contactEmails =
           _contact.emailAddresses.map((email) => email.toLowerCase()).toSet();
+      final cached = await settings.readCachedMessages(userId);
+      final seen = await settings.readSeenMessageIds(userId);
+      final nextById = <String, MailboxMessage>{
+        for (final message in cached) message.id: message,
+      };
       final recent =
           await const MailboxTransport().fetchRecent(account, limit: 50);
-      final result = <_MailboxLocalMessage>[];
+      var cacheChanged = false;
       for (final message in recent) {
+        if (seen.add(message.id)) {
+          nextById[message.id] = message;
+          cacheChanged = true;
+        }
+      }
+      if (cacheChanged) {
+        await settings.writeSeenMessageIds(userId, seen);
+        await settings.writeCachedMessages(userId, nextById.values.toList());
+      }
+      final result = <_MailboxLocalMessage>[];
+      for (final message in nextById.values) {
         final sender = _extractEmail(message.from).toLowerCase();
         if (!contactEmails.contains(sender)) continue;
         final parsed = await _tryParseMessagePackage(message);
@@ -575,7 +593,7 @@ class _MailboxContactChatPageState
           _MailboxLocalMessage(
             id: 'inbox_${message.id}',
             text:
-                parsed.fileType == 'keyTransfer' ? '收到公钥，等待确认' : parsed.message,
+                parsed.fileType == 'keyTransfer' ? '?????????' : parsed.message,
             isMine: false,
             createdAt: parsed.generatedAt,
             from: message.from,
