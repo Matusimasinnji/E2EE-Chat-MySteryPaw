@@ -19,8 +19,6 @@ import {
   countActiveConversationMembers,
   insertConversation,
   insertConversationEvent,
-  insertConversationKeyEnvelope,
-  insertConversationKeyVersion,
   insertConversationMember,
   insertTemporaryRoom,
   listConversationEventsForUser,
@@ -32,18 +30,11 @@ import {
   selectConversationForUser,
   selectActiveConversationForUser,
   selectConversationMember,
-  selectConversationMemberIncludingRetained,
   listConversationMembersIncludingRetained,
   selectDeviceForUser,
   selectOpenTemporaryRoomByCodeHash,
-  updateConversationCurrentKeyVersion,
-  updateConversationDeletedAt,
-  updateConversationMemberRemovedAt,
-  updateConversationMemberRetainHistory,
-  updateConversationMemberRole,
   updateConversationAllowRetainHistory,
   updateConversationScreenshotProtection,
-  updateConversationTitle,
   upsertScreenshotDisableApproval,
   selectScreenshotDisableApproval,
   deleteScreenshotDisableApproval
@@ -296,32 +287,6 @@ const addEvent = async (
     eventId: id,
     timestamp: event.createdAt
   });
-};
-
-const persistKeyVersion = async (
-  db: D1Database,
-  input: {
-    conversationId: string;
-    keyVersion: number;
-    actorUserId: string;
-    senderDeviceId: string | null;
-    reason: string;
-    currentKeyVersion: number | null;
-    createdAt: number;
-    envelopes: Array<{
-      recipientUserId: string;
-      recipientDeviceId: string;
-      recipientKeyId?: string | undefined;
-      encryptedGroupKey: string;
-      algorithm: string;
-    }>;
-  }
-) => {
-  if (input.keyVersion <= (input.currentKeyVersion ?? 0)) {
-    return false;
-  }
-  await db.batch(keyVersionStatements(db, input));
-  return true;
 };
 
 conversationsRoutes.post("/", async (c) => {

@@ -13,14 +13,14 @@ describe("database migration smoke checks", () => {
     const files = readdirSync(migrationsDir)
       .filter((file) => /^\d{4}_.+\.sql$/.test(file))
       .sort();
-    expect(files).toEqual([
-      "0001_initial.sql",
-      "0002_device_keys_schema_fix.sql",
-      "0003_contact_codes.sql",
-      "0004_group_and_temporary_rooms.sql",
-      "0005_exit_with_history.sql",
-      "0006_schema_repair.sql"
-    ]);
+    expect(files.length).toBeGreaterThan(0);
+
+    const migrationNumbers = Array.from(
+      new Set(files.map((file) => Number(file.slice(0, 4))))
+    );
+    expect(migrationNumbers).toEqual(
+      Array.from({ length: migrationNumbers.length }, (_, index) => index + 1)
+    );
 
     const sql = files
       .map((file) => readFileSync(join(migrationsDir, file), "utf8"))

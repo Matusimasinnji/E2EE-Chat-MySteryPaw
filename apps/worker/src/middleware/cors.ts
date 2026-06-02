@@ -31,8 +31,7 @@ const isSameOriginRequest = (origin: string, requestUrl?: string) => {
 export const isAllowedOrigin = (
   env: Bindings,
   origin: string | null,
-  requestUrl?: string,
-  hostHeader?: string
+  requestUrl?: string
 ) => {
   if (!origin) {
     return false;
@@ -51,7 +50,7 @@ export const corsMiddleware = () =>
     const origin = normalizeOriginHeader(c.req.header("Origin") ?? null);
     const allowed =
       origin == null ||
-      isAllowedOrigin(c.env, origin, c.req.url, c.req.header("Host") ?? undefined);
+      isAllowedOrigin(c.env, origin, c.req.url);
 
     if (origin && allowed) {
       c.header("Access-Control-Allow-Origin", origin);

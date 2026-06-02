@@ -7,12 +7,18 @@ export default tseslint.config(
     ignores: [
       "**/node_modules/**",
       "**/.pnpm-store/**",
+      "**/.corepack/**",
+      "**/.pub-cache/**",
+      "**/.dart_tool/**",
+      "**/.appdata/**",
+      "**/.localappdata/**",
+      "**/.tmp/**",
+      "**/.xdgconfig/**",
       "**/.wrangler/**",
       "**/dist/**",
       "**/coverage/**",
       "**/build/**",
       "**/worker-configuration.d.ts",
-      "**/.dart_tool/**",
       "apps/flutter_app/**"
     ]
   },
