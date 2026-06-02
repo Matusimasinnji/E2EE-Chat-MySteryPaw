@@ -35,6 +35,23 @@ class _MailboxPageState extends ConsumerState<MailboxPage> {
 
   bool _sheetScheduled = false;
   _MailboxThreadSummary? _selectedThread;
+  Timer? _mailboxPollTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _mailboxPollTimer = Timer.periodic(const Duration(seconds: 3), (_) {
+      final userId = ref.read(sessionControllerProvider).user?.id;
+      if (userId == null) return;
+      ref.invalidate(mailboxInboxProvider(userId));
+    });
+  }
+
+  @override
+  void dispose() {
+    _mailboxPollTimer?.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -920,6 +937,10 @@ class _MailboxListView extends ConsumerWidget {
     final receiveSettings = ref.watch(mailboxReceiveSettingsProvider(userId));
     final contacts = ref.watch(mailboxContactsProvider(userId)).valueOrNull ??
         const <MailboxContact>[];
+    final cachedMessages = inbox.valueOrNull;
+    final isFetching = inbox.isLoading;
+    final settings =
+        receiveSettings.valueOrNull ?? const MailboxReceiveSettings();
     return RefreshIndicator(
       onRefresh: onRefresh,
       child: ListView(
@@ -932,17 +953,43 @@ class _MailboxListView extends ConsumerWidget {
           const SizedBox(height: 12),
           if (receiveSettings.valueOrNull?.receiveAll != true)
             Padding(
-              padding: EdgeInsets.only(bottom: 12),
+              padding: const EdgeInsets.only(bottom: 12),
               child: Text(
                 '当前仅展示包含加密包的邮件',
                 style: TextStyle(color: colorScheme.onSurfaceVariant),
               ),
             ),
-          inbox.when(
-            loading: () => const Padding(
-              padding: EdgeInsets.all(32),
-              child: Center(child: CircularProgressIndicator()),
+          if (isFetching)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Row(
+                children: [
+                  const SizedBox.square(
+                    dimension: 14,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    '正在获取新邮件',
+                    style: TextStyle(color: colorScheme.onSurfaceVariant),
+                  ),
+                ],
+              ),
             ),
+          inbox.when(
+            skipLoadingOnRefresh: true,
+            loading: () => cachedMessages == null
+                ? const Padding(
+                    padding: EdgeInsets.all(32),
+                    child: Center(child: CircularProgressIndicator()),
+                  )
+                : _MailboxThreadList(
+                    messages: cachedMessages,
+                    settings: settings,
+                    contacts: contacts,
+                    account: accounts.first,
+                    onSelect: onSelect,
+                  ),
             error: (error, _) => _DarkCard(
               child: ListTile(
                 leading: const Icon(Icons.error_outline),
@@ -950,44 +997,67 @@ class _MailboxListView extends ConsumerWidget {
                 subtitle: Text(error.toString()),
               ),
             ),
-            data: (messages) {
-              final settings =
-                  receiveSettings.valueOrNull ?? const MailboxReceiveSettings();
-              final blockedEmails = contacts
-                  .where((contact) => contact.blocked)
-                  .expand((contact) => contact.emailAddresses)
-                  .map((email) => email.toLowerCase())
-                  .toSet();
-              final threads = _mergeContactThreads(
-                _buildThreadSummaries(messages, settings, blockedEmails),
-                contacts,
-                accounts.first,
-              );
-              if (threads.isEmpty) {
-                return const _DarkCard(
-                  child: ListTile(
-                    leading: Icon(Icons.inbox_outlined),
-                    title: Text('暂无可展示邮件'),
-                    subtitle: Text('下拉刷新可重新通过 IMAP 接收邮件'),
-                  ),
-                );
-              }
-              return Column(
-                children: [
-                  for (final thread in threads)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 10),
-                      child: _MailThreadTile(
-                        thread: thread,
-                        onTap: () => onSelect(thread),
-                      ),
-                    ),
-                ],
-              );
-            },
+            data: (messages) => _MailboxThreadList(
+              messages: messages,
+              settings: settings,
+              contacts: contacts,
+              account: accounts.first,
+              onSelect: onSelect,
+            ),
           ),
         ],
       ),
+    );
+  }
+}
+
+class _MailboxThreadList extends StatelessWidget {
+  const _MailboxThreadList({
+    required this.messages,
+    required this.settings,
+    required this.contacts,
+    required this.account,
+    required this.onSelect,
+  });
+
+  final List<MailboxMessage> messages;
+  final MailboxReceiveSettings settings;
+  final List<MailboxContact> contacts;
+  final MailboxAccount account;
+  final ValueChanged<_MailboxThreadSummary> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final blockedEmails = contacts
+        .where((contact) => contact.blocked)
+        .expand((contact) => contact.emailAddresses)
+        .map((email) => email.toLowerCase())
+        .toSet();
+    final threads = _mergeContactThreads(
+      _buildThreadSummaries(messages, settings, blockedEmails),
+      contacts,
+      account,
+    );
+    if (threads.isEmpty) {
+      return const _DarkCard(
+        child: ListTile(
+          leading: Icon(Icons.inbox_outlined),
+          title: Text('暂无可展示邮件'),
+          subtitle: Text('后台会自动通过 IMAP 获取新邮件'),
+        ),
+      );
+    }
+    return Column(
+      children: [
+        for (final thread in threads)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: _MailThreadTile(
+              thread: thread,
+              onTap: () => onSelect(thread),
+            ),
+          ),
+      ],
     );
   }
 }

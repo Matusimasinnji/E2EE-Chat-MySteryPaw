@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
@@ -479,6 +480,9 @@ class _MailboxContactChatPageState
   final _messages = <_MailboxLocalMessage>[];
   final _selectedMessageIds = <String>{};
   late MailboxContact _contact;
+  Timer? _pollTimer;
+  bool _loadingMessages = false;
+  bool _fetchingInbox = false;
   bool _sending = false;
 
   @override
@@ -486,42 +490,69 @@ class _MailboxContactChatPageState
     super.initState();
     _contact = widget.contact;
     WidgetsBinding.instance.addPostFrameCallback((_) => _loadLocalMessages());
+    _pollTimer = Timer.periodic(
+      const Duration(seconds: 3),
+      (_) => _loadLocalMessages(),
+    );
   }
 
   @override
   void dispose() {
+    _pollTimer?.cancel();
     _controller.dispose();
     super.dispose();
   }
 
   Future<void> _loadLocalMessages() async {
-    final userId = ref.read(sessionControllerProvider).user?.id;
-    if (userId == null) return;
-    final cache = ref.read(conversationCacheRepositoryProvider);
-    final conversationId = _mailboxContactConversationId(_contact);
-    final messages = await cache.readMessages(userId, conversationId);
-    final plaintext = await cache.readPlaintextIndex(userId, conversationId);
-    final inboxMessages = await _loadInboxMessages(userId);
-    if (!mounted) return;
-    final sortedMessages = [...messages]
-      ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
-    final localMessages = sortedMessages.map(
-      (message) => _MailboxLocalMessage(
-        id: message.id,
-        text: plaintext[message.id] ??
-            _localPlaintextFromHeader(message.headerJson) ??
-            '未成功解密',
-        isMine: message.senderUserId == userId,
-        createdAt: message.createdAt,
-      ),
-    );
-    final mergedMessages = [...localMessages, ...inboxMessages]
-      ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
-    setState(() {
-      _messages
-        ..clear()
-        ..addAll(mergedMessages);
-    });
+    if (_loadingMessages) return;
+    _loadingMessages = true;
+    try {
+      final userId = ref.read(sessionControllerProvider).user?.id;
+      if (userId == null) return;
+      final cache = ref.read(conversationCacheRepositoryProvider);
+      final conversationId = _mailboxContactConversationId(_contact);
+      final messages = await cache.readMessages(userId, conversationId);
+      final plaintext = await cache.readPlaintextIndex(userId, conversationId);
+      if (!mounted) return;
+      final localMessages = messages.map(
+        (message) {
+          final header = _localMessageHeader(message.headerJson);
+          return _MailboxLocalMessage(
+            id: message.id,
+            text: plaintext[message.id] ?? header.localPlaintext ?? '未成功解密',
+            isMine: message.senderUserId == userId,
+            createdAt: message.createdAt,
+            from: header.from,
+            to: header.to,
+            keyFingerprint: header.keyFingerprint,
+            packageId: header.packageId,
+            fileType: header.fileType,
+          );
+        },
+      ).toList();
+      localMessages.sort((a, b) => a.createdAt.compareTo(b.createdAt));
+      setState(() {
+        _messages
+          ..clear()
+          ..addAll(localMessages);
+      });
+      setState(() => _fetchingInbox = true);
+      final inboxMessages = await _loadInboxMessages(userId);
+      if (!mounted) return;
+      setState(() => _fetchingInbox = false);
+      final merged = [...localMessages, ...inboxMessages]
+        ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+      setState(() {
+        _messages
+          ..clear()
+          ..addAll(merged);
+      });
+    } finally {
+      if (mounted && _fetchingInbox) {
+        setState(() => _fetchingInbox = false);
+      }
+      _loadingMessages = false;
+    }
   }
 
   Future<List<_MailboxLocalMessage>> _loadInboxMessages(String userId) async {
@@ -544,9 +575,15 @@ class _MailboxContactChatPageState
           _MailboxLocalMessage(
             id: 'inbox_${message.id}',
             text:
-                parsed.fileType == 'keyTransfer' ? '?????????' : parsed.message,
+                parsed.fileType == 'keyTransfer' ? '收到公钥，等待确认' : parsed.message,
             isMine: false,
-            createdAt: message.date,
+            createdAt: parsed.generatedAt,
+            from: message.from,
+            to: message.to,
+            keyFingerprint: _contact.publicKeyFingerprint ??
+                _contact.pendingPublicKeyFingerprint,
+            packageId: parsed.packageId,
+            fileType: parsed.fileType,
             remoteOnly: true,
           ),
         );
@@ -607,14 +644,27 @@ class _MailboxContactChatPageState
           bytes: package.bytes,
         ),
       );
-      await _writeLocalSentMessage(user.id, text);
+      await _writeLocalSentMessage(
+        user.id,
+        text,
+        from: account.emailAddress,
+        to: to,
+        keyFingerprint: _contact.publicKeyFingerprint,
+        packageId: package.packageId,
+      );
       setState(() {
         _messages.add(_MailboxLocalMessage(
           id: 'mailcontact_local_${DateTime.now().microsecondsSinceEpoch}',
           text: text,
           isMine: true,
           createdAt: DateTime.now(),
+          from: account.emailAddress,
+          to: to,
+          keyFingerprint: _contact.publicKeyFingerprint,
+          packageId: package.packageId,
+          fileType: 'chatMessage',
         ));
+        _messages.sort((a, b) => a.createdAt.compareTo(b.createdAt));
         _controller.clear();
       });
     } catch (error) {
@@ -628,7 +678,14 @@ class _MailboxContactChatPageState
     }
   }
 
-  Future<void> _writeLocalSentMessage(String userId, String text) async {
+  Future<void> _writeLocalSentMessage(
+    String userId,
+    String text, {
+    required String from,
+    required String to,
+    String? keyFingerprint,
+    String? packageId,
+  }) async {
     final cache = ref.read(conversationCacheRepositoryProvider);
     final conversationId = _mailboxContactConversationId(_contact);
     final conversations = [...await cache.readConversations(userId)];
@@ -662,6 +719,11 @@ class _MailboxContactChatPageState
           'source': 'mailboxContactLocalSent',
           'contactId': _contact.id,
           'localPlaintext': text,
+          'from': from,
+          'to': to,
+          'keyFingerprint': keyFingerprint,
+          'packageId': packageId,
+          'fileType': 'chatMessage',
         }),
         createdAt: now,
       ),
@@ -934,6 +996,40 @@ class _MailboxContactChatPageState
     });
   }
 
+  Future<void> _showMessageDetails(_MailboxLocalMessage message) {
+    final rows = <(String, String)>[
+      ('发送时间', message.createdAt.toLocal().toString()),
+      ('发件邮箱', message.from ?? (message.isMine ? '本机' : '未知')),
+      ('收件邮箱', message.to ?? '未知'),
+      ('所用密钥', message.keyFingerprint ?? '未记录'),
+      ('加密包 ID', message.packageId ?? message.id),
+      ('文件类别', message.fileType ?? '未知'),
+      ('来源', message.remoteOnly ? '邮箱收件箱' : '本地聊天缓存'),
+    ];
+    return showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      backgroundColor: Theme.of(context).colorScheme.surface,
+      builder: (context) => SafeArea(
+        top: false,
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
+          children: [
+            Text('消息信息', style: Theme.of(context).textTheme.titleLarge),
+            const SizedBox(height: 12),
+            for (final row in rows)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(row.$1),
+                subtitle: SelectableText(row.$2),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final title = _contactTitle(_contact);
@@ -981,6 +1077,25 @@ class _MailboxContactChatPageState
                 ),
               ],
             ),
+          if (_fetchingInbox)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+              child: Row(
+                children: [
+                  const SizedBox.square(
+                    dimension: 14,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    '正在获取新邮件',
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
           Expanded(
             child: ListView.builder(
               padding: const EdgeInsets.all(12),
@@ -996,7 +1111,8 @@ class _MailboxContactChatPageState
                     onTap: _selectedMessageIds.isEmpty
                         ? null
                         : () => _toggleMessageSelection(message.id),
-                    onLongPress: () => _toggleMessageSelection(message.id),
+                    onDoubleTap: () => _toggleMessageSelection(message.id),
+                    onLongPress: () => _showMessageDetails(message),
                     child: Container(
                       margin: const EdgeInsets.symmetric(vertical: 4),
                       padding: const EdgeInsets.symmetric(
@@ -1231,19 +1347,41 @@ String _mailboxContactConversationId(MailboxContact contact) {
   return 'mailcontact_${contact.id}';
 }
 
-String? _localPlaintextFromHeader(String headerJson) {
+_MailboxLocalMessageHeader _localMessageHeader(String headerJson) {
   try {
     final decoded = jsonDecode(headerJson);
-    if (decoded is Map<String, dynamic>) {
-      return decoded['localPlaintext']?.toString();
-    }
     if (decoded is Map) {
-      return decoded['localPlaintext']?.toString();
+      return _MailboxLocalMessageHeader(
+        localPlaintext: decoded['localPlaintext']?.toString(),
+        from: decoded['from']?.toString(),
+        to: decoded['to']?.toString(),
+        keyFingerprint: decoded['keyFingerprint']?.toString(),
+        packageId: decoded['packageId']?.toString(),
+        fileType: decoded['fileType']?.toString(),
+      );
     }
   } catch (_) {
-    return null;
+    return const _MailboxLocalMessageHeader();
   }
-  return null;
+  return const _MailboxLocalMessageHeader();
+}
+
+class _MailboxLocalMessageHeader {
+  const _MailboxLocalMessageHeader({
+    this.localPlaintext,
+    this.from,
+    this.to,
+    this.keyFingerprint,
+    this.packageId,
+    this.fileType,
+  });
+
+  final String? localPlaintext;
+  final String? from;
+  final String? to;
+  final String? keyFingerprint;
+  final String? packageId;
+  final String? fileType;
 }
 
 class _MailboxLocalMessage {
@@ -1252,6 +1390,11 @@ class _MailboxLocalMessage {
     required this.text,
     required this.isMine,
     required this.createdAt,
+    this.from,
+    this.to,
+    this.keyFingerprint,
+    this.packageId,
+    this.fileType,
     this.remoteOnly = false,
   });
 
@@ -1259,6 +1402,11 @@ class _MailboxLocalMessage {
   final String text;
   final bool isMine;
   final DateTime createdAt;
+  final String? from;
+  final String? to;
+  final String? keyFingerprint;
+  final String? packageId;
+  final String? fileType;
   final bool remoteOnly;
 }
 
