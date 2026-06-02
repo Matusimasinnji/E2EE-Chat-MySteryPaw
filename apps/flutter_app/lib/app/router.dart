@@ -10,6 +10,8 @@ import '../features/contacts/presentation/contacts_page.dart';
 import '../features/conversations/presentation/conversation_detail_page.dart';
 import '../features/conversations/presentation/conversation_list_page.dart';
 import '../features/keys/presentation/device_keys_page.dart';
+import '../features/mailbox/data/mailbox_settings.dart';
+import '../features/mailbox/presentation/mailbox_contact_page.dart';
 import '../features/mailbox/presentation/mailbox_page.dart';
 import '../features/onboarding/presentation/onboarding_page.dart';
 import '../features/profile/presentation/app_lock_page.dart';
@@ -37,6 +39,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           location == '/notification-settings' ||
           location == '/safety-code/scan' ||
           location == '/email' ||
+          location == '/email/contact-chat' ||
           location == '/settings' ||
           location == '/device-keys';
 
@@ -121,6 +124,16 @@ final routerProvider = Provider<GoRouter>((ref) {
           focusMessageId: state.uri.queryParameters['messageId'],
           focusKeyword: state.uri.queryParameters['q'],
         ),
+      ),
+      GoRoute(
+        path: '/email/contact-chat',
+        builder: (context, state) {
+          final contact = state.extra;
+          if (contact is! MailboxContact) {
+            return const MailboxContactsPage();
+          }
+          return MailboxContactChatPage(contact: contact);
+        },
       ),
       GoRoute(
         path: '/settings',

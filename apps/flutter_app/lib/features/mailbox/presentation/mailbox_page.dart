@@ -1298,28 +1298,37 @@ class _MailboxThreadViewState extends ConsumerState<_MailboxThreadView> {
     final plaintext =
         await cache.readPlaintextIndex(widget.userId, conversationId);
     if (!mounted || messages.isEmpty) return;
-    setState(() {
-      _localMessages
-        ..clear()
-        ..addAll(
-          messages.map(
-            (message) => MailboxMessage(
-              id: message.id,
-              accountId: widget.account.id,
-              accountEmail: widget.account.emailAddress,
-              from: message.senderUserId == widget.userId
-                  ? widget.account.emailAddress
-                  : widget.thread.sender,
-              to: message.senderUserId == widget.userId
-                  ? widget.thread.sender
-                  : widget.account.emailAddress,
-              subject: '邮箱联系人',
-              body: plaintext[message.id] ?? '未成功解密',
-              date: message.createdAt,
-              isMine: message.senderUserId == widget.userId,
-            ),
+    final cachedMessages = messages
+        .map(
+          (message) => MailboxMessage(
+            id: message.id,
+            accountId: widget.account.id,
+            accountEmail: widget.account.emailAddress,
+            from: message.senderUserId == widget.userId
+                ? widget.account.emailAddress
+                : widget.thread.sender,
+            to: message.senderUserId == widget.userId
+                ? widget.thread.sender
+                : widget.account.emailAddress,
+            subject: '?????',
+            body: plaintext[message.id] ?? '?????',
+            date: message.createdAt,
+            isMine: message.senderUserId == widget.userId,
           ),
-        );
+        )
+        .toList(growable: false);
+    setState(() {
+      final hasOnlyContactPlaceholder = _localMessages.length == 1 &&
+          _localMessages.first.id.startsWith('mailcontact_') &&
+          _encryptedPackageAttachments(_localMessages.first).isEmpty;
+      if (hasOnlyContactPlaceholder) {
+        _localMessages.clear();
+      }
+      final existingIds = _localMessages.map((message) => message.id).toSet();
+      _localMessages.addAll(
+        cachedMessages.where((message) => !existingIds.contains(message.id)),
+      );
+      _localMessages.sort((a, b) => a.date.compareTo(b.date));
     });
   }
 
@@ -2268,18 +2277,26 @@ class _MailBubble extends ConsumerWidget {
                 ),
               ),
               const SizedBox(height: 4),
-              FutureBuilder<MailboxPackageParseResult?>(
-                future: _tryDecodeMessagePackage(ref, message, userId: userId),
-                builder: (context, snapshot) {
-                  final text = snapshot.connectionState == ConnectionState.done
-                      ? snapshot.data?.message ?? '未成功解密'
-                      : '正在解密...';
-                  return SelectableText(
-                    text,
-                    style: TextStyle(color: textColor),
-                  );
-                },
-              ),
+              if (isMine && _encryptedPackageAttachments(message).isEmpty)
+                SelectableText(
+                  message.body,
+                  style: TextStyle(color: textColor),
+                )
+              else
+                FutureBuilder<MailboxPackageParseResult?>(
+                  future:
+                      _tryDecodeMessagePackage(ref, message, userId: userId),
+                  builder: (context, snapshot) {
+                    final text =
+                        snapshot.connectionState == ConnectionState.done
+                            ? snapshot.data?.message ?? '?????'
+                            : '????...';
+                    return SelectableText(
+                      text,
+                      style: TextStyle(color: textColor),
+                    );
+                  },
+                ),
             ],
           ),
         ),

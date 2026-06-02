@@ -5,6 +5,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../../../core/auth/session_controller.dart';
@@ -65,12 +66,8 @@ class MailboxContactsPage extends ConsumerWidget {
                         '${contact.emailAddresses.join('，')}\n${contact.sendPreference.label}',
                     trailing: IconButton(
                       tooltip: '开启聊天',
-                      onPressed: () => Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) =>
-                              MailboxContactChatPage(contact: contact),
-                        ),
-                      ),
+                      onPressed: () =>
+                          context.push('/email/contact-chat', extra: contact),
                       icon: const Icon(Icons.chat_bubble_outline),
                     ),
                     onTap: () => Navigator.of(context).push(MaterialPageRoute(
@@ -416,11 +413,7 @@ class _MailboxContactEditorPageState
   Future<void> _startChat() async {
     final contact = await _saveForChat();
     if (!mounted || contact == null) return;
-    await Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => MailboxContactChatPage(contact: contact),
-      ),
-    );
+    context.push('/email/contact-chat', extra: contact);
   }
 
   Future<MailboxContact?> _saveForChat() async {
