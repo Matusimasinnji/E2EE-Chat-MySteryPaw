@@ -499,13 +499,17 @@ class _MailboxContactChatPageState
     final messages = await cache.readMessages(userId, conversationId);
     final plaintext = await cache.readPlaintextIndex(userId, conversationId);
     if (!mounted) return;
+    final sortedMessages = [...messages]
+      ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
     setState(() {
       _messages
         ..clear()
         ..addAll(
-          messages.map(
+          sortedMessages.map(
             (message) => _MailboxLocalMessage(
-              text: plaintext[message.id] ?? '未成功解密',
+              text: plaintext[message.id] ??
+                  _localPlaintextFromHeader(message.headerJson) ??
+                  '未成功解密',
               isMine: message.senderUserId == userId,
             ),
           ),
@@ -611,6 +615,7 @@ class _MailboxContactChatPageState
         headerJson: jsonEncode({
           'source': 'mailboxContactLocalSent',
           'contactId': widget.contact.id,
+          'localPlaintext': text,
         }),
         createdAt: now,
       ),
@@ -710,6 +715,21 @@ class _MailboxContactChatPageState
 
 String _mailboxContactConversationId(MailboxContact contact) {
   return 'mailcontact_${contact.id}';
+}
+
+String? _localPlaintextFromHeader(String headerJson) {
+  try {
+    final decoded = jsonDecode(headerJson);
+    if (decoded is Map<String, dynamic>) {
+      return decoded['localPlaintext']?.toString();
+    }
+    if (decoded is Map) {
+      return decoded['localPlaintext']?.toString();
+    }
+  } catch (_) {
+    return null;
+  }
+  return null;
 }
 
 class _MailboxLocalMessage {

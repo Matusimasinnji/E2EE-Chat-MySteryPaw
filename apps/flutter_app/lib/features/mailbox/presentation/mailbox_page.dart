@@ -4,6 +4,7 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/auth/session_controller.dart';
@@ -127,9 +128,16 @@ class _MailboxPageState extends ConsumerState<MailboxPage> {
                 return _MailboxListView(
                   userId: userId,
                   accounts: items,
-                  onSelect: (thread) => setState(() {
-                    _selectedThread = thread;
-                  }),
+                  onSelect: (thread) {
+                    final contact = thread.contact;
+                    if (contact != null) {
+                      context.push('/email/contact-chat', extra: contact);
+                      return;
+                    }
+                    setState(() {
+                      _selectedThread = thread;
+                    });
+                  },
                   onRefresh: () =>
                       ref.refresh(mailboxInboxProvider(userId).future),
                 );
@@ -1103,6 +1111,21 @@ List<_MailboxThreadSummary> _mergeContactThreads(
   return result;
 }
 
+String? _localPlaintextFromHeader(String headerJson) {
+  try {
+    final decoded = jsonDecode(headerJson);
+    if (decoded is Map<String, dynamic>) {
+      return decoded['localPlaintext']?.toString();
+    }
+    if (decoded is Map) {
+      return decoded['localPlaintext']?.toString();
+    }
+  } catch (_) {
+    return null;
+  }
+  return null;
+}
+
 List<MailboxAttachment> _encryptedPackageAttachments(MailboxMessage message) {
   return message.attachments
       .where((attachment) =>
@@ -1298,25 +1321,26 @@ class _MailboxThreadViewState extends ConsumerState<_MailboxThreadView> {
     final plaintext =
         await cache.readPlaintextIndex(widget.userId, conversationId);
     if (!mounted || messages.isEmpty) return;
-    final cachedMessages = messages
-        .map(
-          (message) => MailboxMessage(
-            id: message.id,
-            accountId: widget.account.id,
-            accountEmail: widget.account.emailAddress,
-            from: message.senderUserId == widget.userId
-                ? widget.account.emailAddress
-                : widget.thread.sender,
-            to: message.senderUserId == widget.userId
-                ? widget.thread.sender
-                : widget.account.emailAddress,
-            subject: '?????',
-            body: plaintext[message.id] ?? '?????',
-            date: message.createdAt,
-            isMine: message.senderUserId == widget.userId,
-          ),
-        )
-        .toList(growable: false);
+    final sortedMessages = [...messages]
+      ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    final cachedMessages = sortedMessages.map(
+      (message) {
+        final isMine = message.senderUserId == widget.userId;
+        final localText = plaintext[message.id] ??
+            _localPlaintextFromHeader(message.headerJson);
+        return MailboxMessage(
+          id: message.id,
+          accountId: widget.account.id,
+          accountEmail: widget.account.emailAddress,
+          from: isMine ? widget.account.emailAddress : widget.thread.sender,
+          to: isMine ? widget.thread.sender : widget.account.emailAddress,
+          subject: '邮箱联系人',
+          body: localText ?? (isMine ? '' : '未成功解密'),
+          date: message.createdAt,
+          isMine: isMine,
+        );
+      },
+    ).toList(growable: false);
     setState(() {
       final hasOnlyContactPlaceholder = _localMessages.length == 1 &&
           _localMessages.first.id.startsWith('mailcontact_') &&
@@ -1369,6 +1393,7 @@ class _MailboxThreadViewState extends ConsumerState<_MailboxThreadView> {
         headerJson: jsonEncode({
           'source': 'mailboxContactLocalSent',
           'contactId': contact.id,
+          'localPlaintext': text,
         }),
         createdAt: now,
       ),
@@ -2289,8 +2314,8 @@ class _MailBubble extends ConsumerWidget {
                   builder: (context, snapshot) {
                     final text =
                         snapshot.connectionState == ConnectionState.done
-                            ? snapshot.data?.message ?? '?????'
-                            : '????...';
+                            ? snapshot.data?.message ?? '未成功解密'
+                            : '正在解密...';
                     return SelectableText(
                       text,
                       style: TextStyle(color: textColor),
