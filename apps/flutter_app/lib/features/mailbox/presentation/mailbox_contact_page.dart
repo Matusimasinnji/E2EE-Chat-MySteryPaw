@@ -187,7 +187,7 @@ class _MailboxContactEditorPageState
   ) async {
     final cache = ref.read(conversationCacheRepositoryProvider);
     final conversations = [...await cache.readConversations(userId)];
-    final conversationId = 'mailcontact_${contact.id}';
+    final conversationId = _mailboxContactConversationId(contact);
     final index = conversations.indexWhere((item) => item.id == conversationId);
     final summary = ConversationSummary(
       id: conversationId,
@@ -483,13 +483,41 @@ class MailboxContactChatPage extends ConsumerStatefulWidget {
 class _MailboxContactChatPageState
     extends ConsumerState<MailboxContactChatPage> {
   final _controller = TextEditingController();
-  final _messages = <String>[];
+  final _messages = <_MailboxLocalMessage>[];
   bool _sending = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _loadLocalMessages());
+  }
 
   @override
   void dispose() {
     _controller.dispose();
     super.dispose();
+  }
+
+  Future<void> _loadLocalMessages() async {
+    final userId = ref.read(sessionControllerProvider).user?.id;
+    if (userId == null) return;
+    final cache = ref.read(conversationCacheRepositoryProvider);
+    final conversationId = _mailboxContactConversationId(widget.contact);
+    final messages = await cache.readMessages(userId, conversationId);
+    final plaintext = await cache.readPlaintextIndex(userId, conversationId);
+    if (!mounted) return;
+    setState(() {
+      _messages
+        ..clear()
+        ..addAll(
+          messages.map(
+            (message) => _MailboxLocalMessage(
+              text: plaintext[message.id] ?? '未成功解密',
+              isMine: message.senderUserId == userId,
+            ),
+          ),
+        );
+    });
   }
 
   Future<void> _send() async {
@@ -539,8 +567,9 @@ class _MailboxContactChatPageState
           bytes: package.bytes,
         ),
       );
+      await _writeLocalSentMessage(user.id, text);
       setState(() {
-        _messages.add(text);
+        _messages.add(_MailboxLocalMessage(text: text, isMine: true));
         _controller.clear();
       });
     } catch (error) {
@@ -552,6 +581,49 @@ class _MailboxContactChatPageState
     } finally {
       if (mounted) setState(() => _sending = false);
     }
+  }
+
+  Future<void> _writeLocalSentMessage(String userId, String text) async {
+    final cache = ref.read(conversationCacheRepositoryProvider);
+    final conversationId = _mailboxContactConversationId(widget.contact);
+    final conversations = [...await cache.readConversations(userId)];
+    final title = widget.contact.remark?.isNotEmpty == true
+        ? widget.contact.remark!
+        : widget.contact.displayName;
+    final now = DateTime.now();
+    final summary = ConversationSummary(
+      id: conversationId,
+      title: title,
+      createdByUserId: userId,
+      kind: 'mailbox',
+      updatedAt: now,
+    );
+    final index = conversations.indexWhere((item) => item.id == conversationId);
+    if (index >= 0) {
+      conversations[index] = summary;
+    } else {
+      conversations.add(summary);
+    }
+    await cache.writeConversations(userId, conversations);
+    final messageId = 'mailcontact_msg_${now.microsecondsSinceEpoch}';
+    final messages = [
+      ...await cache.readMessages(userId, conversationId),
+      CiphertextMessage(
+        id: messageId,
+        conversationId: conversationId,
+        senderUserId: userId,
+        senderDeviceId: 'mailbox-local-sent',
+        ciphertext: 'mailbox-local-sent',
+        nonce: '',
+        headerJson: jsonEncode({
+          'source': 'mailboxContactLocalSent',
+          'contactId': widget.contact.id,
+        }),
+        createdAt: now,
+      ),
+    ];
+    await cache.writeMessages(userId, conversationId, messages);
+    await cache.writePlaintext(userId, conversationId, messageId, text);
   }
 
   String? _pickRecipient() {
@@ -583,19 +655,24 @@ class _MailboxContactChatPageState
             child: ListView.builder(
               padding: const EdgeInsets.all(12),
               itemCount: _messages.length,
-              itemBuilder: (context, index) => Align(
-                alignment: Alignment.centerRight,
-                child: Container(
-                  margin: const EdgeInsets.symmetric(vertical: 4),
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                  decoration: BoxDecoration(
-                    color: Theme.of(context).colorScheme.primaryContainer,
-                    borderRadius: BorderRadius.circular(18),
+              itemBuilder: (context, index) {
+                final message = _messages[index];
+                return Align(
+                  alignment: message.isMine
+                      ? Alignment.centerRight
+                      : Alignment.centerLeft,
+                  child: Container(
+                    margin: const EdgeInsets.symmetric(vertical: 4),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 14, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).colorScheme.primaryContainer,
+                      borderRadius: BorderRadius.circular(18),
+                    ),
+                    child: SelectableText(message.text),
                   ),
-                  child: SelectableText(_messages[index]),
-                ),
-              ),
+                );
+              },
             ),
           ),
           SafeArea(
@@ -636,6 +713,17 @@ class _MailboxContactChatPageState
       ),
     );
   }
+}
+
+String _mailboxContactConversationId(MailboxContact contact) {
+  return 'mailcontact_${contact.id}';
+}
+
+class _MailboxLocalMessage {
+  const _MailboxLocalMessage({required this.text, required this.isMine});
+
+  final String text;
+  final bool isMine;
 }
 
 class _PublicKeyScanPage extends StatelessWidget {

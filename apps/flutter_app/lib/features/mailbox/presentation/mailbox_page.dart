@@ -7,6 +7,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/auth/session_controller.dart';
+import '../../conversations/data/conversation_cache_repository.dart';
+import '../../conversations/data/conversation_dtos.dart';
 import '../../keys/data/device_key_repository.dart';
 import '../data/mailbox_package.dart';
 import '../data/mailbox_settings.dart';
@@ -1018,6 +1020,10 @@ MailboxContact? _findMailboxContact(
   return null;
 }
 
+String _mailboxContactConversationId(MailboxContact contact) {
+  return 'mailcontact_${contact.id}';
+}
+
 List<_MailboxThreadSummary> _buildThreadSummaries(
   List<MailboxMessage> messages,
   MailboxReceiveSettings settings,
@@ -1193,6 +1199,9 @@ class _MailboxThreadViewState extends ConsumerState<_MailboxThreadView> {
   void initState() {
     super.initState();
     _localMessages.addAll(widget.thread.messages.reversed);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (widget.thread.contact != null) _loadCachedContactMessages();
+    });
   }
 
   @override
@@ -1241,6 +1250,9 @@ class _MailboxThreadViewState extends ConsumerState<_MailboxThreadView> {
           bytes: package.bytes,
         ),
       );
+      if (widget.thread.contact != null) {
+        await _writeLocalSentMessage(text);
+      }
       _controller.clear();
       setState(() {
         _localMessages.add(
@@ -1275,6 +1287,85 @@ class _MailboxThreadViewState extends ConsumerState<_MailboxThreadView> {
     } finally {
       if (mounted) setState(() => _sending = false);
     }
+  }
+
+  Future<void> _loadCachedContactMessages() async {
+    final contact = widget.thread.contact;
+    if (contact == null) return;
+    final cache = ref.read(conversationCacheRepositoryProvider);
+    final conversationId = _mailboxContactConversationId(contact);
+    final messages = await cache.readMessages(widget.userId, conversationId);
+    final plaintext =
+        await cache.readPlaintextIndex(widget.userId, conversationId);
+    if (!mounted || messages.isEmpty) return;
+    setState(() {
+      _localMessages
+        ..clear()
+        ..addAll(
+          messages.map(
+            (message) => MailboxMessage(
+              id: message.id,
+              accountId: widget.account.id,
+              accountEmail: widget.account.emailAddress,
+              from: message.senderUserId == widget.userId
+                  ? widget.account.emailAddress
+                  : widget.thread.sender,
+              to: message.senderUserId == widget.userId
+                  ? widget.thread.sender
+                  : widget.account.emailAddress,
+              subject: '邮箱联系人',
+              body: plaintext[message.id] ?? '未成功解密',
+              date: message.createdAt,
+              isMine: message.senderUserId == widget.userId,
+            ),
+          ),
+        );
+    });
+  }
+
+  Future<void> _writeLocalSentMessage(String text) async {
+    final contact = widget.thread.contact;
+    if (contact == null) return;
+    final cache = ref.read(conversationCacheRepositoryProvider);
+    final conversationId = _mailboxContactConversationId(contact);
+    final now = DateTime.now();
+    final title = contact.remark?.isNotEmpty == true
+        ? contact.remark!
+        : contact.displayName;
+    final conversations = [...await cache.readConversations(widget.userId)];
+    final summary = ConversationSummary(
+      id: conversationId,
+      title: title,
+      createdByUserId: widget.userId,
+      kind: 'mailbox',
+      updatedAt: now,
+    );
+    final index = conversations.indexWhere((item) => item.id == conversationId);
+    if (index >= 0) {
+      conversations[index] = summary;
+    } else {
+      conversations.add(summary);
+    }
+    await cache.writeConversations(widget.userId, conversations);
+    final messageId = 'mailcontact_msg_${now.microsecondsSinceEpoch}';
+    final messages = [
+      ...await cache.readMessages(widget.userId, conversationId),
+      CiphertextMessage(
+        id: messageId,
+        conversationId: conversationId,
+        senderUserId: widget.userId,
+        senderDeviceId: 'mailbox-local-sent',
+        ciphertext: 'mailbox-local-sent',
+        nonce: '',
+        headerJson: jsonEncode({
+          'source': 'mailboxContactLocalSent',
+          'contactId': contact.id,
+        }),
+        createdAt: now,
+      ),
+    ];
+    await cache.writeMessages(widget.userId, conversationId, messages);
+    await cache.writePlaintext(widget.userId, conversationId, messageId, text);
   }
 
   @override

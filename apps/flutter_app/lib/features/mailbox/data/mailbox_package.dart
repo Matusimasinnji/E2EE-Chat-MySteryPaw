@@ -138,7 +138,7 @@ class MailboxPackageService {
     if (packageId == null || packageId.isEmpty) {
       throw const FormatException('加密包缺少包 ID');
     }
-    if (version != 1) {
+    if (version != 1 && version != 2) {
       throw const FormatException('不支持的加密包版本');
     }
     if (publicKeyHash != _publicKeyHash()) {
