@@ -258,10 +258,10 @@ class MailboxSettingsPage extends ConsumerWidget {
     final receiveSettings = ref.watch(mailboxReceiveSettingsProvider(userId));
     final composeSettings = ref.watch(mailboxComposeSettingsProvider(userId));
     return Scaffold(
-      backgroundColor: Colors.black,
+      backgroundColor: _mailboxBackground(context),
       appBar: AppBar(
-        backgroundColor: Colors.black,
-        foregroundColor: Colors.white,
+        backgroundColor: _mailboxBackground(context),
+        foregroundColor: Theme.of(context).colorScheme.onSurface,
         surfaceTintColor: Colors.transparent,
         title: const Text('设置'),
       ),
@@ -272,14 +272,13 @@ class MailboxSettingsPage extends ConsumerWidget {
             title: '邮箱账号',
             children: [
               ListTile(
-                leading: const Icon(Icons.add, color: Colors.white),
+                leading: const Icon(Icons.add),
                 title: const Text('添加邮箱账号'),
                 subtitle: const Text('添加后会立即测试 SMTP 和 IMAP 登录'),
                 onTap: () => onAddAccount(context),
               ),
               ListTile(
-                leading:
-                    const Icon(Icons.inventory_2_outlined, color: Colors.white),
+                leading: const Icon(Icons.inventory_2_outlined),
                 title: const Text('现有邮箱账号'),
                 subtitle: Text(
                   accounts.valueOrNull?.isEmpty == false
@@ -293,7 +292,7 @@ class MailboxSettingsPage extends ConsumerWidget {
                 ),
               ),
               ListTile(
-                leading: const Icon(Icons.network_check, color: Colors.white),
+                leading: const Icon(Icons.network_check),
                 title: const Text('测试连接状态'),
                 subtitle: const Text('测试当前默认账号的 SMTP / IMAP 登录'),
                 onTap: accounts.valueOrNull?.isNotEmpty == true
@@ -420,7 +419,7 @@ class MailboxSettingsPage extends ConsumerWidget {
       context: context,
       isScrollControlled: true,
       showDragHandle: false,
-      backgroundColor: const Color(0xFF1C1C1E),
+      backgroundColor: Theme.of(context).colorScheme.surface,
       builder: (context) => _MailboxConnectivitySheet(account: account),
     );
   }
@@ -458,10 +457,10 @@ class _MailboxAllInboxPageState extends State<_MailboxAllInboxPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.black,
+      backgroundColor: _mailboxBackground(context),
       appBar: AppBar(
-        backgroundColor: Colors.black,
-        foregroundColor: Colors.white,
+        backgroundColor: _mailboxBackground(context),
+        foregroundColor: Theme.of(context).colorScheme.onSurface,
         title: const Text('收件箱'),
       ),
       body: RefreshIndicator(
@@ -669,10 +668,10 @@ class _MailboxComposeSettingsPageState
   Widget build(BuildContext context) {
     final settings = ref.watch(mailboxComposeSettingsProvider(widget.userId));
     return Scaffold(
-      backgroundColor: Colors.black,
+      backgroundColor: _mailboxBackground(context),
       appBar: AppBar(
-        backgroundColor: Colors.black,
-        foregroundColor: Colors.white,
+        backgroundColor: _mailboxBackground(context),
+        foregroundColor: Theme.of(context).colorScheme.onSurface,
         title: const Text('邮件主题、正文'),
       ),
       body: settings.when(
@@ -737,10 +736,10 @@ class _MailboxAccountListPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final accounts = ref.watch(mailboxAccountsProvider(userId));
     return Scaffold(
-      backgroundColor: Colors.black,
+      backgroundColor: _mailboxBackground(context),
       appBar: AppBar(
-        backgroundColor: Colors.black,
-        foregroundColor: Colors.white,
+        backgroundColor: _mailboxBackground(context),
+        foregroundColor: Theme.of(context).colorScheme.onSurface,
         title: const Text('现有邮箱账号'),
       ),
       body: accounts.when(
@@ -756,8 +755,7 @@ class _MailboxAccountListPage extends ConsumerWidget {
               final account = items[index];
               return _DarkCard(
                 child: ListTile(
-                  leading:
-                      const Icon(Icons.alternate_email, color: Colors.white),
+                  leading: const Icon(Icons.alternate_email),
                   title: Text(account.emailAddress),
                   subtitle: Text(
                     '${account.provider}\nSMTP ${account.smtpHost}:${account.smtpPort} · IMAP ${account.imapHost}:${account.imapPort}',
@@ -782,10 +780,10 @@ class _MailboxRetentionPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final settingsValue = ref.watch(mailboxReceiveSettingsProvider(userId));
     return Scaffold(
-      backgroundColor: Colors.black,
+      backgroundColor: _mailboxBackground(context),
       appBar: AppBar(
-        backgroundColor: Colors.black,
-        foregroundColor: Colors.white,
+        backgroundColor: _mailboxBackground(context),
+        foregroundColor: Theme.of(context).colorScheme.onSurface,
         surfaceTintColor: Colors.transparent,
         title: const Text('邮件保存时间'),
       ),
@@ -794,6 +792,7 @@ class _MailboxRetentionPage extends ConsumerWidget {
         error: (error, _) => _MailboxEmptyView(text: error.toString()),
         data: (settings) {
           final plainEnabled = settings.receiveAll;
+          final colorScheme = Theme.of(context).colorScheme;
           return ListView(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
             children: [
@@ -816,12 +815,16 @@ class _MailboxRetentionPage extends ConsumerWidget {
                     enabled: plainEnabled,
                     leading: Icon(
                       Icons.mail_outline,
-                      color: plainEnabled ? Colors.white70 : Colors.white30,
+                      color: plainEnabled
+                          ? colorScheme.onSurfaceVariant
+                          : colorScheme.onSurfaceVariant.withValues(alpha: 0.4),
                     ),
                     title: Text(
                       '不包含加密包的邮件',
                       style: TextStyle(
-                        color: plainEnabled ? Colors.white : Colors.white38,
+                        color: plainEnabled
+                            ? colorScheme.onSurface
+                            : colorScheme.onSurface.withValues(alpha: 0.45),
                       ),
                     ),
                     subtitle: Text(
@@ -829,12 +832,17 @@ class _MailboxRetentionPage extends ConsumerWidget {
                           ? settings.plainRetention.label
                           : '开启所有邮件全部收取后可选择',
                       style: TextStyle(
-                        color: plainEnabled ? Colors.white70 : Colors.white30,
+                        color: plainEnabled
+                            ? colorScheme.onSurfaceVariant
+                            : colorScheme.onSurfaceVariant
+                                .withValues(alpha: 0.4),
                       ),
                     ),
                     trailing: Icon(
                       Icons.chevron_right,
-                      color: plainEnabled ? Colors.white70 : Colors.white30,
+                      color: plainEnabled
+                          ? colorScheme.onSurfaceVariant
+                          : colorScheme.onSurfaceVariant.withValues(alpha: 0.4),
                     ),
                     onTap: plainEnabled
                         ? () => _pickRetention(
@@ -865,7 +873,7 @@ class _MailboxRetentionPage extends ConsumerWidget {
     final selected = await showModalBottomSheet<MailRetentionPeriod>(
       context: context,
       showDragHandle: true,
-      backgroundColor: const Color(0xFF1C1C1E),
+      backgroundColor: Theme.of(context).colorScheme.surface,
       builder: (context) {
         return SafeArea(
           top: false,
@@ -874,13 +882,8 @@ class _MailboxRetentionPage extends ConsumerWidget {
             children: [
               for (final period in MailRetentionPeriod.values)
                 ListTile(
-                  title: Text(
-                    period.label,
-                    style: const TextStyle(color: Colors.white),
-                  ),
-                  trailing: period == current
-                      ? const Icon(Icons.check, color: Colors.white)
-                      : null,
+                  title: Text(period.label),
+                  trailing: period == current ? const Icon(Icons.check) : null,
                   onTap: () => Navigator.of(context).pop(period),
                 ),
             ],
@@ -912,6 +915,7 @@ class _MailboxListView extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final colorScheme = Theme.of(context).colorScheme;
     final inbox = ref.watch(mailboxInboxProvider(userId));
     final receiveSettings = ref.watch(mailboxReceiveSettingsProvider(userId));
     final contacts = ref.watch(mailboxContactsProvider(userId)).valueOrNull ??
@@ -923,15 +927,15 @@ class _MailboxListView extends ConsumerWidget {
         children: [
           Text(
             accounts.first.emailAddress,
-            style: const TextStyle(color: Colors.white54),
+            style: TextStyle(color: colorScheme.onSurfaceVariant),
           ),
           const SizedBox(height: 12),
           if (receiveSettings.valueOrNull?.receiveAll != true)
-            const Padding(
+            Padding(
               padding: EdgeInsets.only(bottom: 12),
               child: Text(
                 '当前仅展示包含加密包的邮件',
-                style: TextStyle(color: Colors.white54),
+                style: TextStyle(color: colorScheme.onSurfaceVariant),
               ),
             ),
           inbox.when(
@@ -941,7 +945,7 @@ class _MailboxListView extends ConsumerWidget {
             ),
             error: (error, _) => _DarkCard(
               child: ListTile(
-                leading: const Icon(Icons.error_outline, color: Colors.white),
+                leading: const Icon(Icons.error_outline),
                 title: const Text('接收邮件失败'),
                 subtitle: Text(error.toString()),
               ),
@@ -962,7 +966,7 @@ class _MailboxListView extends ConsumerWidget {
               if (threads.isEmpty) {
                 return const _DarkCard(
                   child: ListTile(
-                    leading: Icon(Icons.inbox_outlined, color: Colors.white),
+                    leading: Icon(Icons.inbox_outlined),
                     title: Text('暂无可展示邮件'),
                     subtitle: Text('下拉刷新可重新通过 IMAP 接收邮件'),
                   ),
@@ -2213,6 +2217,7 @@ class _MailThreadTile extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final colorScheme = Theme.of(context).colorScheme;
     final latest = thread.latest;
     final hasPackage = mailboxMessageContainsEncryptedPackage(latest);
     final title = _threadDisplayTitle(
@@ -2222,10 +2227,10 @@ class _MailThreadTile extends ConsumerWidget {
     return _DarkCard(
       child: ListTile(
         leading: CircleAvatar(
-          backgroundColor: const Color(0xFF2C2C2E),
+          backgroundColor: colorScheme.secondaryContainer,
           child: Text(
             _senderInitial(thread.sender),
-            style: const TextStyle(color: Colors.white),
+            style: TextStyle(color: colorScheme.onSecondaryContainer),
           ),
         ),
         title: Text(title),
@@ -2253,11 +2258,18 @@ class _MailThreadTile extends ConsumerWidget {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             if (hasPackage)
-              const Icon(Icons.lock_outline, size: 18, color: Colors.white70),
+              Icon(
+                Icons.lock_outline,
+                size: 18,
+                color: colorScheme.onSurfaceVariant,
+              ),
             if (thread.count > 1)
               Text(
                 '${thread.count}',
-                style: const TextStyle(color: Colors.white54, fontSize: 12),
+                style: TextStyle(
+                  color: colorScheme.onSurfaceVariant,
+                  fontSize: 12,
+                ),
               ),
           ],
         ),
@@ -2408,6 +2420,12 @@ class _MailboxEmptyView extends StatelessWidget {
       ),
     );
   }
+}
+
+Color _mailboxBackground(BuildContext context) {
+  return Theme.of(context).brightness == Brightness.dark
+      ? Colors.black
+      : const Color(0xFFF2F2F7);
 }
 
 String _extractEmail(String value) {

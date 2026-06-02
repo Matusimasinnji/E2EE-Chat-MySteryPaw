@@ -26,10 +26,10 @@ class MailboxContactsPage extends ConsumerWidget {
         ? const AsyncValue<List<MailboxContact>>.data([])
         : ref.watch(mailboxContactsProvider(userId));
     return Scaffold(
-      backgroundColor: Colors.black,
+      backgroundColor: _mailboxBackground(context),
       appBar: AppBar(
-        backgroundColor: Colors.black,
-        foregroundColor: Colors.white,
+        backgroundColor: _mailboxBackground(context),
+        foregroundColor: Theme.of(context).colorScheme.onSurface,
         title: const Text('邮箱模式联系人'),
         actions: [
           IconButton(
@@ -225,22 +225,22 @@ class _MailboxContactEditorPageState
     await showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
-      backgroundColor: const Color(0xFF1C1C1E),
+      backgroundColor: Theme.of(context).colorScheme.surface,
       builder: (context) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             ListTile(
-              leading: const Icon(Icons.content_paste, color: Colors.white),
-              title: const Text('粘贴公钥', style: TextStyle(color: Colors.white)),
+              leading: const Icon(Icons.content_paste),
+              title: const Text('粘贴公钥'),
               onTap: () async {
                 Navigator.of(context).pop();
                 await _pastePublicKey();
               },
             ),
             ListTile(
-              leading: const Icon(Icons.upload_file, color: Colors.white),
-              title: const Text('选择文件', style: TextStyle(color: Colors.white)),
+              leading: const Icon(Icons.upload_file),
+              title: const Text('选择文件'),
               onTap: () async {
                 Navigator.of(context).pop();
                 final picked = await FilePicker.platform.pickFiles(
@@ -254,8 +254,8 @@ class _MailboxContactEditorPageState
               },
             ),
             ListTile(
-              leading: const Icon(Icons.qr_code_scanner, color: Colors.white),
-              title: const Text('扫描二维码', style: TextStyle(color: Colors.white)),
+              leading: const Icon(Icons.qr_code_scanner),
+              title: const Text('扫描二维码'),
               onTap: () async {
                 Navigator.of(context).pop();
                 final scanned = await Navigator.of(context).push<String>(
@@ -322,10 +322,10 @@ class _MailboxContactEditorPageState
       _preferredEmail = emails.isEmpty ? null : emails.first;
     }
     return Scaffold(
-      backgroundColor: Colors.black,
+      backgroundColor: _mailboxBackground(context),
       appBar: AppBar(
-        backgroundColor: Colors.black,
-        foregroundColor: Colors.white,
+        backgroundColor: _mailboxBackground(context),
+        foregroundColor: Theme.of(context).colorScheme.onSurface,
         title: Text(widget.contact == null ? '添加邮箱联系人' : '邮箱联系人设置'),
         actions: [
           TextButton(
@@ -501,24 +501,60 @@ class _MailboxContactChatPageState
     final conversationId = _mailboxContactConversationId(_contact);
     final messages = await cache.readMessages(userId, conversationId);
     final plaintext = await cache.readPlaintextIndex(userId, conversationId);
+    final inboxMessages = await _loadInboxMessages(userId);
     if (!mounted) return;
     final sortedMessages = [...messages]
+      ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    final localMessages = sortedMessages.map(
+      (message) => _MailboxLocalMessage(
+        id: message.id,
+        text: plaintext[message.id] ??
+            _localPlaintextFromHeader(message.headerJson) ??
+            '未成功解密',
+        isMine: message.senderUserId == userId,
+        createdAt: message.createdAt,
+      ),
+    );
+    final mergedMessages = [...localMessages, ...inboxMessages]
       ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
     setState(() {
       _messages
         ..clear()
-        ..addAll(
-          sortedMessages.map(
-            (message) => _MailboxLocalMessage(
-              id: message.id,
-              text: plaintext[message.id] ??
-                  _localPlaintextFromHeader(message.headerJson) ??
-                  '未成功解密',
-              isMine: message.senderUserId == userId,
-            ),
+        ..addAll(mergedMessages);
+    });
+  }
+
+  Future<List<_MailboxLocalMessage>> _loadInboxMessages(String userId) async {
+    try {
+      final account =
+          await ref.read(mailboxSettingsProvider).defaultAccount(userId);
+      if (account == null) return const [];
+      final contactEmails =
+          _contact.emailAddresses.map((email) => email.toLowerCase()).toSet();
+      final recent =
+          await const MailboxTransport().fetchRecent(account, limit: 50);
+      final result = <_MailboxLocalMessage>[];
+      for (final message in recent) {
+        final sender = _extractEmail(message.from).toLowerCase();
+        if (!contactEmails.contains(sender)) continue;
+        final parsed = await _tryParseMessagePackage(message);
+        if (parsed == null) continue;
+        await _savePendingPublicKeyIfPresent(userId, parsed);
+        result.add(
+          _MailboxLocalMessage(
+            id: 'inbox_${message.id}',
+            text:
+                parsed.fileType == 'keyTransfer' ? '?????????' : parsed.message,
+            isMine: false,
+            createdAt: message.date,
+            remoteOnly: true,
           ),
         );
-    });
+      }
+      return result;
+    } catch (_) {
+      return const [];
+    }
   }
 
   Future<void> _send() async {
@@ -577,6 +613,7 @@ class _MailboxContactChatPageState
           id: 'mailcontact_local_${DateTime.now().microsecondsSinceEpoch}',
           text: text,
           isMine: true,
+          createdAt: DateTime.now(),
         ));
         _controller.clear();
       });
@@ -633,6 +670,51 @@ class _MailboxContactChatPageState
     await cache.writePlaintext(userId, conversationId, messageId, text);
   }
 
+  Future<MailboxPackageParseResult?> _tryParseMessagePackage(
+    MailboxMessage message,
+  ) async {
+    for (final attachment in message.attachments) {
+      if (!attachment.fileName
+              .endsWith(MailboxPackageService.attachmentExtension) &&
+          attachment.contentType !=
+              MailboxPackageService.attachmentContentType) {
+        continue;
+      }
+      try {
+        return await ref
+            .read(mailboxPackageServiceProvider)
+            .parse(attachment.bytes);
+      } catch (_) {
+        // Try the next attachment.
+      }
+    }
+    return null;
+  }
+
+  Future<void> _savePendingPublicKeyIfPresent(
+    String userId,
+    MailboxPackageParseResult parsed,
+  ) async {
+    final raw = parsed.senderPublicKeyPackageJson;
+    if (raw == null || raw.trim().isEmpty) return;
+    final publicKey =
+        ref.read(mailboxPackageServiceProvider).parsePublicKeyPackage(raw);
+    final localRecord = await ref.read(identityKeyRecordProvider.future);
+    if (localRecord?.fingerprint == publicKey.publicFingerprint) return;
+    if (_contact.publicKeyFingerprint == publicKey.publicFingerprint ||
+        _contact.pendingPublicKeyFingerprint == publicKey.publicFingerprint) {
+      return;
+    }
+    final updated = _contact.copyWith(
+      pendingPublicKeyPackageJson: publicKey.rawJson,
+      pendingPublicKeyFingerprint: publicKey.publicFingerprint,
+      updatedAt: DateTime.now().millisecondsSinceEpoch,
+    );
+    await ref.read(mailboxSettingsProvider).upsertContact(userId, updated);
+    ref.invalidate(mailboxContactsProvider(userId));
+    if (mounted) setState(() => _contact = updated);
+  }
+
   Future<bool> _ensureKeyBeforeChat(
     dynamic user,
     MailboxAccount account,
@@ -644,7 +726,7 @@ class _MailboxContactChatPageState
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      backgroundColor: const Color(0xFF1C1C1E),
+      backgroundColor: Theme.of(context).colorScheme.surface,
       builder: (context) => SafeArea(
         top: false,
         child: Padding(
@@ -773,7 +855,7 @@ class _MailboxContactChatPageState
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      backgroundColor: const Color(0xFF1C1C1E),
+      backgroundColor: Theme.of(context).colorScheme.surface,
       builder: (sheetContext) => _MailboxContactChatSettingsSheet(
         contact: _contact,
         onContactUpdated: (contact) {
@@ -857,10 +939,10 @@ class _MailboxContactChatPageState
     final title = _contactTitle(_contact);
     final selecting = _selectedMessageIds.isNotEmpty;
     return Scaffold(
-      backgroundColor: Colors.black,
+      backgroundColor: _mailboxBackground(context),
       appBar: AppBar(
-        backgroundColor: Colors.black,
-        foregroundColor: Colors.white,
+        backgroundColor: _mailboxBackground(context),
+        foregroundColor: Theme.of(context).colorScheme.onSurface,
         title: Text(selecting ? '已选择 ${_selectedMessageIds.length} 条' : title),
         actions: [
           if (selecting) ...[
@@ -886,7 +968,7 @@ class _MailboxContactChatPageState
         children: [
           if (_contact.pendingPublicKeyPackageJson?.trim().isNotEmpty == true)
             MaterialBanner(
-              backgroundColor: const Color(0xFF1C1C1E),
+              backgroundColor: Theme.of(context).colorScheme.surface,
               content: Text(
                 '收到来自此联系人的公钥。是否接受并使用此公钥？',
                 style:
@@ -1169,11 +1251,15 @@ class _MailboxLocalMessage {
     required this.id,
     required this.text,
     required this.isMine,
+    required this.createdAt,
+    this.remoteOnly = false,
   });
 
   final String id;
   final String text;
   final bool isMine;
+  final DateTime createdAt;
+  final bool remoteOnly;
 }
 
 class _PublicKeyScanPage extends StatelessWidget {
@@ -1182,7 +1268,7 @@ class _PublicKeyScanPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.black,
+      backgroundColor: _mailboxBackground(context),
       appBar: AppBar(title: const Text('扫描公钥二维码')),
       body: MobileScanner(
         onDetect: (capture) {
@@ -1214,12 +1300,16 @@ class _DarkTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
     return Card(
-      color: const Color(0xFF1C1C1E),
+      color: colorScheme.surface,
       child: ListTile(
-        leading: Icon(icon, color: Colors.white),
-        title: Text(title, style: const TextStyle(color: Colors.white)),
-        subtitle: Text(subtitle, style: const TextStyle(color: Colors.white70)),
+        leading: Icon(icon, color: colorScheme.onSurfaceVariant),
+        title: Text(title, style: TextStyle(color: colorScheme.onSurface)),
+        subtitle: Text(
+          subtitle,
+          style: TextStyle(color: colorScheme.onSurfaceVariant),
+        ),
         trailing: trailing,
         onTap: onTap,
       ),
@@ -1234,12 +1324,32 @@ class _DarkPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
     return Card(
-      color: const Color(0xFF1C1C1E),
+      color: colorScheme.surface,
       child: Padding(
         padding: const EdgeInsets.all(14),
-        child: Column(children: children),
+        child: DefaultTextStyle.merge(
+          style: TextStyle(color: colorScheme.onSurface),
+          child: IconTheme.merge(
+            data: IconThemeData(color: colorScheme.onSurfaceVariant),
+            child: Column(children: children),
+          ),
+        ),
       ),
     );
   }
+}
+
+Color _mailboxBackground(BuildContext context) {
+  return Theme.of(context).brightness == Brightness.dark
+      ? Colors.black
+      : const Color(0xFFF2F2F7);
+}
+
+String _extractEmail(String value) {
+  final match =
+      RegExp(r'[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}', caseSensitive: false)
+          .firstMatch(value);
+  return match?.group(0) ?? value.trim();
 }
