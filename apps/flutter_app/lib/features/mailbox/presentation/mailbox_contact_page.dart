@@ -477,11 +477,13 @@ class _MailboxContactChatPageState
     extends ConsumerState<MailboxContactChatPage> {
   final _controller = TextEditingController();
   final _messages = <_MailboxLocalMessage>[];
+  late MailboxContact _contact;
   bool _sending = false;
 
   @override
   void initState() {
     super.initState();
+    _contact = widget.contact;
     WidgetsBinding.instance.addPostFrameCallback((_) => _loadLocalMessages());
   }
 
@@ -495,7 +497,7 @@ class _MailboxContactChatPageState
     final userId = ref.read(sessionControllerProvider).user?.id;
     if (userId == null) return;
     final cache = ref.read(conversationCacheRepositoryProvider);
-    final conversationId = _mailboxContactConversationId(widget.contact);
+    final conversationId = _mailboxContactConversationId(_contact);
     final messages = await cache.readMessages(userId, conversationId);
     final plaintext = await cache.readPlaintextIndex(userId, conversationId);
     if (!mounted) return;
@@ -582,11 +584,9 @@ class _MailboxContactChatPageState
 
   Future<void> _writeLocalSentMessage(String userId, String text) async {
     final cache = ref.read(conversationCacheRepositoryProvider);
-    final conversationId = _mailboxContactConversationId(widget.contact);
+    final conversationId = _mailboxContactConversationId(_contact);
     final conversations = [...await cache.readConversations(userId)];
-    final title = widget.contact.remark?.isNotEmpty == true
-        ? widget.contact.remark!
-        : widget.contact.displayName;
+    final title = _contactTitle(_contact);
     final now = DateTime.now();
     final summary = ConversationSummary(
       id: conversationId,
@@ -614,7 +614,7 @@ class _MailboxContactChatPageState
         nonce: '',
         headerJson: jsonEncode({
           'source': 'mailboxContactLocalSent',
-          'contactId': widget.contact.id,
+          'contactId': _contact.id,
           'localPlaintext': text,
         }),
         createdAt: now,
@@ -625,27 +625,66 @@ class _MailboxContactChatPageState
   }
 
   String? _pickRecipient() {
-    final emails = widget.contact.emailAddresses;
+    final emails = _contact.emailAddresses;
     if (emails.isEmpty) return null;
-    if (widget.contact.sendPreference == MailboxContactSendPreference.fixed &&
-        widget.contact.preferredEmail != null &&
-        emails.contains(widget.contact.preferredEmail)) {
-      return widget.contact.preferredEmail;
+    if (_contact.sendPreference == MailboxContactSendPreference.fixed &&
+        _contact.preferredEmail != null &&
+        emails.contains(_contact.preferredEmail)) {
+      return _contact.preferredEmail;
     }
     return emails[Random.secure().nextInt(emails.length)];
   }
 
+  Future<void> _openChatSettings() {
+    return showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      backgroundColor: const Color(0xFF1C1C1E),
+      builder: (sheetContext) => _MailboxContactChatSettingsSheet(
+        contact: _contact,
+        onContactUpdated: (contact) {
+          setState(() => _contact = contact);
+          _updateLocalConversationTitle(contact);
+        },
+      ),
+    );
+  }
+
+  Future<void> _updateLocalConversationTitle(MailboxContact contact) async {
+    final userId = ref.read(sessionControllerProvider).user?.id;
+    if (userId == null) return;
+    final cache = ref.read(conversationCacheRepositoryProvider);
+    final conversationId = _mailboxContactConversationId(contact);
+    final conversations = [...await cache.readConversations(userId)];
+    final index = conversations.indexWhere((item) => item.id == conversationId);
+    if (index < 0) return;
+    conversations[index] = ConversationSummary(
+      id: conversations[index].id,
+      title: _contactTitle(contact),
+      createdByUserId: conversations[index].createdByUserId,
+      kind: conversations[index].kind,
+      updatedAt: DateTime.now(),
+    );
+    await cache.writeConversations(userId, conversations);
+  }
+
   @override
   Widget build(BuildContext context) {
-    final title = widget.contact.remark?.isNotEmpty == true
-        ? widget.contact.remark!
-        : widget.contact.displayName;
+    final title = _contactTitle(_contact);
     return Scaffold(
       backgroundColor: Colors.black,
       appBar: AppBar(
         backgroundColor: Colors.black,
         foregroundColor: Colors.white,
         title: Text(title),
+        actions: [
+          IconButton(
+            tooltip: '聊天设置',
+            onPressed: _openChatSettings,
+            icon: const Icon(Icons.tune_outlined),
+          ),
+        ],
       ),
       body: Column(
         children: [
@@ -711,6 +750,174 @@ class _MailboxContactChatPageState
       ),
     );
   }
+}
+
+class _MailboxContactChatSettingsSheet extends ConsumerWidget {
+  const _MailboxContactChatSettingsSheet({
+    required this.contact,
+    required this.onContactUpdated,
+  });
+
+  final MailboxContact contact;
+  final ValueChanged<MailboxContact> onContactUpdated;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final userId = ref.watch(sessionControllerProvider).user?.id;
+    return SafeArea(
+      top: false,
+      child: ListView(
+        shrinkWrap: true,
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
+        children: [
+          Text('聊天设置', style: Theme.of(context).textTheme.titleLarge),
+          const SizedBox(height: 12),
+          _DarkPanel(
+            children: [
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.drive_file_rename_outline),
+                title: const Text('修改备注'),
+                subtitle: Text(
+                  contact.remark?.trim().isNotEmpty == true
+                      ? contact.remark!
+                      : '未设置',
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: userId == null
+                    ? null
+                    : () => _editRemark(context, ref, userId),
+              ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.alternate_email),
+                title: const Text('对方邮箱'),
+                subtitle: Text(contact.emailAddresses.join('，')),
+              ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.send_outlined),
+                title: const Text('发件偏好'),
+                subtitle: Text(contact.sendPreference.label),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          _DarkPanel(
+            children: [
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.vpn_key_outlined),
+                title: const Text('查看对方公钥'),
+                subtitle: Text(contact.publicKeyFingerprint ?? '尚未导入公钥包'),
+                trailing: contact.publicKeyPackageJson == null
+                    ? null
+                    : const Icon(Icons.chevron_right),
+                onTap: contact.publicKeyPackageJson == null
+                    ? null
+                    : () => _showText(context, contact.publicKeyPackageJson!),
+              ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.manage_accounts_outlined),
+                title: const Text('邮箱联系人设置'),
+                subtitle: const Text('邮箱地址、公钥、发件偏好'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: userId == null
+                    ? null
+                    : () async {
+                        final navigator = Navigator.of(context);
+                        navigator.pop();
+                        await navigator.push(
+                          MaterialPageRoute(
+                            builder: (_) => MailboxContactEditorPage(
+                              contact: contact,
+                            ),
+                          ),
+                        );
+                        final contacts = await ref
+                            .read(mailboxSettingsProvider)
+                            .listContacts(userId);
+                        MailboxContact? updated;
+                        for (final item in contacts) {
+                          if (item.id == contact.id) {
+                            updated = item;
+                            break;
+                          }
+                        }
+                        if (updated != null) {
+                          onContactUpdated(updated);
+                        }
+                      },
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _editRemark(
+    BuildContext context,
+    WidgetRef ref,
+    String userId,
+  ) async {
+    final controller = TextEditingController(text: contact.remark ?? '');
+    final remark = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('修改备注'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          decoration: const InputDecoration(labelText: '备注'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(controller.text.trim()),
+            child: const Text('保存'),
+          ),
+        ],
+      ),
+    );
+    if (remark == null) return;
+    final updated = contact.copyWith(
+      remark: remark,
+      displayName: remark.isEmpty ? contact.displayName : remark,
+      updatedAt: DateTime.now().millisecondsSinceEpoch,
+    );
+    await ref.read(mailboxSettingsProvider).upsertContact(userId, updated);
+    ref.invalidate(mailboxContactsProvider(userId));
+    onContactUpdated(updated);
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('备注已更新')),
+      );
+      Navigator.of(context).pop();
+    }
+  }
+
+  Future<void> _showText(BuildContext context, String text) {
+    return showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (context) => Padding(
+        padding: const EdgeInsets.all(16),
+        child: SelectableText(text),
+      ),
+    );
+  }
+}
+
+String _contactTitle(MailboxContact contact) {
+  final remark = contact.remark?.trim();
+  if (remark != null && remark.isNotEmpty) return remark;
+  return contact.displayName;
 }
 
 String _mailboxContactConversationId(MailboxContact contact) {
