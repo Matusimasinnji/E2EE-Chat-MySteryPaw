@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-class AppBottomNav extends StatelessWidget {
+import '../i18n/app_language_controller.dart';
+
+class AppBottomNav extends ConsumerWidget {
   const AppBottomNav({
     required this.currentIndex,
     required this.mailModeEnabled,
@@ -14,28 +17,29 @@ class AppBottomNav extends StatelessWidget {
   final ValueChanged<int>? onDestinationSelected;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final strings = ref.watch(appStringsProvider);
     final destinations = <NavigationDestination>[
-      const NavigationDestination(
-        icon: Icon(Icons.chat_bubble_outline),
-        selectedIcon: Icon(Icons.chat_bubble),
-        label: '聊天',
+      NavigationDestination(
+        icon: const Icon(Icons.chat_bubble_outline),
+        selectedIcon: const Icon(Icons.chat_bubble),
+        label: strings.navChats,
       ),
-      const NavigationDestination(
-        icon: Icon(Icons.contacts_outlined),
-        selectedIcon: Icon(Icons.contacts),
-        label: '联系人',
+      NavigationDestination(
+        icon: const Icon(Icons.contacts_outlined),
+        selectedIcon: const Icon(Icons.contacts),
+        label: strings.navContacts,
       ),
       if (mailModeEnabled)
-        const NavigationDestination(
-          icon: Icon(Icons.alternate_email_outlined),
-          selectedIcon: Icon(Icons.alternate_email),
-          label: '邮箱',
+        NavigationDestination(
+          icon: const Icon(Icons.alternate_email_outlined),
+          selectedIcon: const Icon(Icons.alternate_email),
+          label: strings.navMail,
         ),
-      const NavigationDestination(
-        icon: Icon(Icons.person_outline),
-        selectedIcon: Icon(Icons.person),
-        label: '我的',
+      NavigationDestination(
+        icon: const Icon(Icons.person_outline),
+        selectedIcon: const Icon(Icons.person),
+        label: strings.navProfile,
       ),
     ];
     final selectedIndex =

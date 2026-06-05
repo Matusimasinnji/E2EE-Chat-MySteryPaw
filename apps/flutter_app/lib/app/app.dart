@@ -1,4 +1,4 @@
-﻿import 'dart:async';
+import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -13,6 +13,8 @@ import '../core/sync/message_sync_controller.dart';
 import '../config/api_base_url_controller.dart';
 import '../features/auth/data/auth_repository.dart';
 import '../features/keys/data/device_key_repository.dart';
+import '../i18n/app_language.dart';
+import '../i18n/app_language_controller.dart';
 import 'router.dart';
 import 'theme.dart';
 import 'theme_mode_controller.dart';
@@ -221,6 +223,8 @@ class _E2EEChatAppState extends ConsumerState<E2EEChatApp>
   Widget build(BuildContext context) {
     final router = ref.watch(routerProvider);
     final themeMode = ref.watch(themeModeProvider);
+    final language = ref.watch(appLanguageControllerProvider);
+    final strings = ref.watch(appStringsProvider);
     final privacyState = ref.watch(privacyProtectionControllerProvider);
 
     return Listener(
@@ -228,11 +232,13 @@ class _E2EEChatAppState extends ConsumerState<E2EEChatApp>
       onPointerDown: (_) => _recordInteraction(),
       onPointerSignal: (_) => _recordInteraction(),
       child: MaterialApp.router(
-        title: '\u533F\u722A',
+        title: strings.appTitle,
         debugShowCheckedModeBanner: false,
         theme: buildAppTheme(brightness: Brightness.light),
         darkTheme: buildAppTheme(brightness: Brightness.dark),
         themeMode: themeMode,
+        locale: language.locale,
+        supportedLocales: AppLanguage.supportedLocales,
         routerConfig: router,
         builder: (context, child) {
           final content = child ?? const SizedBox.shrink();

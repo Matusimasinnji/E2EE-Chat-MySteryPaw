@@ -20,6 +20,9 @@ import '../../../core/platform/platform_info.dart';
 import '../../../core/security/privacy_protection_controller.dart';
 import '../../../core/security/screen_security_provider.dart';
 import '../../../core/sync/message_sync_controller.dart';
+import '../../../i18n/app_language_controller.dart';
+import '../../../i18n/app_strings.dart';
+import '../../../i18n/language_settings_dialog.dart';
 import '../../auth/data/auth_repository.dart';
 import '../../conversations/data/conversation_cache_repository.dart';
 import '../../conversations/data/conversation_local_settings.dart';
@@ -438,12 +441,8 @@ class MyPage extends ConsumerWidget {
     }
   }
 
-  String _themeModeText(ThemeMode mode) {
-    return switch (mode) {
-      ThemeMode.system => '跟随系统',
-      ThemeMode.light => '浅色模式',
-      ThemeMode.dark => '深色模式',
-    };
+  String _themeModeText(AppStrings strings, ThemeMode mode) {
+    return strings.themeModeLabel(mode);
   }
 
   String _formatAutoDownload(int bytes) {
@@ -514,6 +513,7 @@ class MyPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final user = ref.watch(sessionControllerProvider).user;
+    final strings = ref.watch(appStringsProvider);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final backgroundColor = isDark ? Colors.black : const Color(0xFFF2F2F7);
 
@@ -524,24 +524,24 @@ class MyPage extends ConsumerWidget {
         backgroundColor: backgroundColor,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
-        title: const Text(
-          '我的',
-          style: TextStyle(fontSize: 30, fontWeight: FontWeight.w700),
+        title: Text(
+          strings.myPageTitle,
+          style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w700),
         ),
       ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
         children: [
           _ProfileOverviewCard(
-            displayName: user?.displayName ?? '未登录用户',
-            email: user?.email ?? '临时身份',
+            displayName: user?.displayName ?? strings.loginGuestDisplayName,
+            email: user?.email ?? strings.loginGuestEmail,
             contactCode: user?.contactCode,
             isGuest: user?.isGuest ?? true,
             onTap: () => _openSection(
               context,
               ref,
               _SectionScaffold(
-                title: '账号',
+                title: strings.accountTitle,
                 child: _AccountSection(
                   onEditDisplayName: () => _editDisplayName(context, ref),
                   onEditEmail: () => _editEmail(context, ref),
@@ -556,14 +556,14 @@ class MyPage extends ConsumerWidget {
             title: '',
             children: [
               SettingsRow(
-                title: '账号',
-                subtitle: '昵称、邮箱与登录安全',
+                title: strings.accountTitle,
+                subtitle: strings.accountSubtitle,
                 leading: const Icon(Icons.person_outline),
                 onTap: () => _openSection(
                   context,
                   ref,
                   _SectionScaffold(
-                    title: '账号',
+                    title: strings.accountTitle,
                     child: _AccountSection(
                       onEditDisplayName: () => _editDisplayName(context, ref),
                       onEditEmail: () => _editEmail(context, ref),
@@ -574,14 +574,14 @@ class MyPage extends ConsumerWidget {
                 ),
               ),
               SettingsRow(
-                title: '安全',
-                subtitle: '密钥、备份与隐私保护',
+                title: strings.securityTitle,
+                subtitle: strings.securitySubtitle,
                 leading: const Icon(Icons.shield_outlined),
                 onTap: () => _openSection(
                   context,
                   ref,
                   _SectionScaffold(
-                    title: '安全',
+                    title: strings.securityTitle,
                     child: _SecuritySection(
                       autoDownloadText: _formatAutoDownload,
                       onChooseAutoDownload: () =>
@@ -591,16 +591,17 @@ class MyPage extends ConsumerWidget {
                 ),
               ),
               SettingsRow(
-                title: '应用',
-                subtitle: '外观、服务器、邮件模式与更新',
+                title: strings.appSectionTitle,
+                subtitle: strings.appSectionSubtitle,
                 leading: const Icon(Icons.app_settings_alt_outlined),
                 onTap: () => _openSection(
                   context,
                   ref,
                   _SectionScaffold(
-                    title: '应用',
+                    title: strings.appSectionTitle,
                     child: _AppSection(
-                      themeModeText: _themeModeText,
+                      themeModeText: (mode) => _themeModeText(strings, mode),
+                      strings: strings,
                       onChooseThemeMode: () => _chooseThemeMode(context, ref),
                       onOpenApiSettings: () =>
                           showApiBaseUrlDialog(context, ref),
@@ -613,14 +614,14 @@ class MyPage extends ConsumerWidget {
                 ),
               ),
               SettingsRow(
-                title: '存储',
-                subtitle: '缓存与本机数据',
+                title: strings.storageTitle,
+                subtitle: strings.storageSubtitle,
                 leading: const Icon(Icons.storage_outlined),
                 onTap: () => _openSection(
                   context,
                   ref,
                   _SectionScaffold(
-                    title: '存储',
+                    title: strings.storageTitle,
                     child: _StorageSection(
                       onOpenStorageDetails: () => _openSection(
                         context,
@@ -633,14 +634,14 @@ class MyPage extends ConsumerWidget {
                 ),
               ),
               SettingsRow(
-                title: '关于',
-                subtitle: '项目状态与安全边界',
+                title: strings.aboutTitle,
+                subtitle: strings.aboutSubtitle,
                 leading: const Icon(Icons.info_outline),
                 onTap: () => _openSection(
                   context,
                   ref,
                   _SectionScaffold(
-                    title: '关于',
+                    title: strings.aboutTitle,
                     child: _AboutSection(
                       onCheckUpdate: () => _checkUpdate(context, ref),
                       onOpenRelatedDocuments: () => _openSection(
@@ -1080,6 +1081,7 @@ class _ChatLinkSettingsPage extends ConsumerWidget {
 class _AppSection extends ConsumerWidget {
   const _AppSection({
     required this.themeModeText,
+    required this.strings,
     required this.onChooseThemeMode,
     required this.onOpenApiSettings,
     required this.onCreateMailPackage,
@@ -1087,6 +1089,7 @@ class _AppSection extends ConsumerWidget {
   });
 
   final String Function(ThemeMode mode) themeModeText;
+  final AppStrings strings;
   final VoidCallback onChooseThemeMode;
   final VoidCallback onOpenApiSettings;
   final VoidCallback onCreateMailPackage;
@@ -1103,32 +1106,40 @@ class _AppSection extends ConsumerWidget {
           title: '',
           children: [
             SettingsRow(
-              title: '主题模式',
+              title: strings.themeModeTitle,
               subtitle: themeModeText(themeMode),
               leading: const Icon(Icons.palette_outlined),
               onTap: onChooseThemeMode,
             ),
             SettingsRow(
-              title: '后端 API',
+              title: strings.backendApiSettings,
               subtitle: apiBaseUrl,
               leading: const Icon(Icons.cloud_outlined),
               onTap: onOpenApiSettings,
             ),
             SettingsRow(
-              title: '消息通知设置',
-              subtitle: '通知隐私、测试通知、后台同步与轮询间隔',
+              title: strings.languageSettings,
+              subtitle: strings.languageOptionLabel(
+                ref.watch(appLanguageControllerProvider),
+              ),
+              leading: const Icon(Icons.language_outlined),
+              onTap: () => showAppLanguageDialog(context, ref),
+            ),
+            SettingsRow(
+              title: strings.notificationsTitle,
+              subtitle: strings.notificationsSubtitle,
               leading: const Icon(Icons.notifications_outlined),
               onTap: () => context.push('/notification-settings'),
             ),
             SettingsRow(
-              title: '创建加密包',
-              subtitle: '导入收件人公钥后生成 v4 邮箱加密包',
+              title: strings.createMailPackageTitle,
+              subtitle: strings.createMailPackageSubtitle,
               leading: const Icon(Icons.lock_outline),
               onTap: onCreateMailPackage,
             ),
             SettingsRow(
-              title: '解密加密包',
-              subtitle: '导入 .e2eepkg 并使用当前客户端密钥尝试解密',
+              title: strings.decryptMailPackageTitle,
+              subtitle: strings.decryptMailPackageSubtitle,
               leading: const Icon(Icons.lock_open_outlined),
               onTap: onDecryptMailPackage,
             ),

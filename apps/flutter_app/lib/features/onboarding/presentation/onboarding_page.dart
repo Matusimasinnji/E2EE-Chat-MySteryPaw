@@ -1,40 +1,25 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-class OnboardingPage extends StatefulWidget {
+import '../../../i18n/app_language_controller.dart';
+
+class OnboardingPage extends ConsumerStatefulWidget {
   const OnboardingPage({super.key});
 
   @override
-  State<OnboardingPage> createState() => _OnboardingPageState();
+  ConsumerState<OnboardingPage> createState() => _OnboardingPageState();
 }
 
-class _OnboardingPageState extends State<OnboardingPage> {
+class _OnboardingPageState extends ConsumerState<OnboardingPage> {
   static const _seenKey = 'onboarding.seen.v1';
   static const _drawerHeightFactor = 0.97;
 
   final _controller = PageController();
   var _index = 0;
   var _checking = true;
-
-  static const _items = [
-    _OnboardingItem(
-      title: '端到端加密聊天',
-      body: '消息以密文同步，服务端不保存明文消息和用户私钥。',
-      asset: 'assets/onboarding/user_shield.svg',
-    ),
-    _OnboardingItem(
-      title: '跨设备使用',
-      body: '每台设备都有自己的密钥，首次使用后可在设备密钥中查看和管理。',
-      asset: 'assets/onboarding/device_mobile_question.svg',
-    ),
-    _OnboardingItem(
-      title: '谨慎选择服务端',
-      body: '修改后端 API 可能影响账号、同步和元数据暴露，请只连接你信任的服务端。',
-      asset: 'assets/onboarding/world_x.svg',
-    ),
-  ];
 
   @override
   void initState() {
@@ -65,8 +50,8 @@ class _OnboardingPageState extends State<OnboardingPage> {
     if (mounted) context.go('/login');
   }
 
-  void _next() {
-    if (_index == _items.length - 1) {
+  void _next(int itemCount) {
+    if (_index == itemCount - 1) {
       _finish();
       return;
     }
@@ -78,6 +63,25 @@ class _OnboardingPageState extends State<OnboardingPage> {
 
   @override
   Widget build(BuildContext context) {
+    final strings = ref.watch(appStringsProvider);
+    final items = <_OnboardingItem>[
+      _OnboardingItem(
+        title: strings.onboardingTitle1,
+        body: strings.onboardingBody1,
+        asset: 'assets/onboarding/user_shield.svg',
+      ),
+      _OnboardingItem(
+        title: strings.onboardingTitle2,
+        body: strings.onboardingBody2,
+        asset: 'assets/onboarding/device_mobile_question.svg',
+      ),
+      _OnboardingItem(
+        title: strings.onboardingTitle3,
+        body: strings.onboardingBody3,
+        asset: 'assets/onboarding/world_x.svg',
+      ),
+    ];
+
     if (_checking) {
       return const Scaffold(
         backgroundColor: Colors.black,
@@ -108,18 +112,18 @@ class _OnboardingPageState extends State<OnboardingPage> {
                       alignment: Alignment.centerRight,
                       child: TextButton(
                         onPressed: _finish,
-                        child: const Text('跳过'),
+                        child: Text(strings.onboardingSkip),
                       ),
                     ),
                     Expanded(
                       child: PageView.builder(
                         controller: _controller,
                         physics: const NeverScrollableScrollPhysics(),
-                        itemCount: _items.length,
+                        itemCount: items.length,
                         onPageChanged: (value) =>
                             setState(() => _index = value),
                         itemBuilder: (context, index) {
-                          final item = _items[index];
+                          final item = items[index];
                           return Column(
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
@@ -161,7 +165,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        for (var i = 0; i < _items.length; i += 1)
+                        for (var i = 0; i < items.length; i += 1)
                           AnimatedContainer(
                             duration: const Duration(milliseconds: 180),
                             width: i == _index ? 22 : 7,
@@ -182,9 +186,12 @@ class _OnboardingPageState extends State<OnboardingPage> {
                     SizedBox(
                       width: double.infinity,
                       child: FilledButton(
-                        onPressed: _next,
-                        child:
-                            Text(_index == _items.length - 1 ? '开始使用' : '继续'),
+                        onPressed: () => _next(items.length),
+                        child: Text(
+                          _index == items.length - 1
+                              ? strings.onboardingStart
+                              : strings.apiContinue,
+                        ),
                       ),
                     ),
                   ],

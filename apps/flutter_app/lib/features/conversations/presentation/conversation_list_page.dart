@@ -31,7 +31,7 @@ class ConversationListPage extends ConsumerStatefulWidget {
 }
 
 class _ConversationListPageState extends ConsumerState<ConversationListPage> {
-  static const double _newConversationSheetHeightFactor = 0.5;
+  static const double _newConversationSheetHeightFactor = 0.85;
   static const double _searchSheetHeightFactor = 0.97;
   bool _selecting = false;
   final Set<String> _selectedConversationIds = <String>{};

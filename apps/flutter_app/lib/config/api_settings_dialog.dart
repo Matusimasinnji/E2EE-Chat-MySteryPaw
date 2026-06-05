@@ -9,15 +9,17 @@ import '../core/sync/message_sync_controller.dart';
 import '../features/auth/data/auth_repository.dart';
 import '../features/conversations/data/conversation_cache_repository.dart';
 import '../features/keys/data/device_key_repository.dart';
+import '../i18n/app_language_controller.dart';
+import '../i18n/app_strings.dart';
 import 'api_base_url_controller.dart';
 
-const _apiConfirmText = '我确认修改API';
 const _apiDrawerHeightFactor = 0.97;
 
 Future<void> showApiBaseUrlDialog(
   BuildContext context,
   WidgetRef ref,
 ) async {
+  final strings = ref.read(appStringsProvider);
   final draft = await showModalBottomSheet<_ApiChangeDraft>(
     context: context,
     useRootNavigator: true,
@@ -38,7 +40,7 @@ Future<void> showApiBaseUrlDialog(
           .setBaseUrl(draft.url);
     }
     if (!context.mounted) return;
-    await _logoutAfterApiChange(context, ref);
+    await _logoutAfterApiChange(context, ref, strings);
   } catch (error) {
     if (!context.mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -47,16 +49,17 @@ Future<void> showApiBaseUrlDialog(
   }
 }
 
-class _ApiChangeDrawerPanel extends StatefulWidget {
+class _ApiChangeDrawerPanel extends ConsumerStatefulWidget {
   const _ApiChangeDrawerPanel({required this.initialUrl});
 
   final String initialUrl;
 
   @override
-  State<_ApiChangeDrawerPanel> createState() => _ApiChangeDrawerPanelState();
+  ConsumerState<_ApiChangeDrawerPanel> createState() =>
+      _ApiChangeDrawerPanelState();
 }
 
-class _ApiChangeDrawerPanelState extends State<_ApiChangeDrawerPanel> {
+class _ApiChangeDrawerPanelState extends ConsumerState<_ApiChangeDrawerPanel> {
   final _pageController = PageController();
   final _urlController = TextEditingController();
   final _confirmController = TextEditingController();
@@ -87,9 +90,10 @@ class _ApiChangeDrawerPanelState extends State<_ApiChangeDrawerPanel> {
   }
 
   void _continueFromEdit({required bool resetToDefault}) {
+    final strings = ref.read(appStringsProvider);
     final trimmed = _urlController.text.trim();
     if (!resetToDefault && trimmed.isEmpty) {
-      setState(() => _urlError = '请输入新的 API 地址');
+      setState(() => _urlError = strings.apiEnterUrlError);
       return;
     }
     setState(() {
@@ -100,7 +104,8 @@ class _ApiChangeDrawerPanelState extends State<_ApiChangeDrawerPanel> {
   }
 
   void _finish() {
-    final valid = _confirmController.text.trim() == _apiConfirmText;
+    final strings = ref.read(appStringsProvider);
+    final valid = _confirmController.text.trim() == strings.apiConfirmValue;
     if (!valid) return;
     Navigator.of(context).pop(
       _ApiChangeDraft(
@@ -112,6 +117,7 @@ class _ApiChangeDrawerPanelState extends State<_ApiChangeDrawerPanel> {
 
   @override
   Widget build(BuildContext context) {
+    final strings = ref.watch(appStringsProvider);
     final height = MediaQuery.sizeOf(context).height * _apiDrawerHeightFactor;
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
     final theme = Theme.of(context);
@@ -120,7 +126,8 @@ class _ApiChangeDrawerPanelState extends State<_ApiChangeDrawerPanel> {
     final titleColor = isDark ? Colors.white : const Color(0xFF1F2937);
     final bodyColor =
         isDark ? const Color(0xFFCBD5E1) : const Color(0xFF52606D);
-    final confirmValid = _confirmController.text.trim() == _apiConfirmText;
+    final confirmValid =
+        _confirmController.text.trim() == strings.apiConfirmValue;
 
     return SafeArea(
       top: false,
@@ -154,9 +161,8 @@ class _ApiChangeDrawerPanelState extends State<_ApiChangeDrawerPanel> {
                       children: [
                         _ApiDrawerPage(
                           iconAsset: 'assets/onboarding/world_x.svg',
-                          title: '修改后端 API',
-                          body:
-                              '非官方 API 可能记录你的登录状态、设备公钥、联络查询和网络请求元数据。它不能直接读取端到端加密消息明文，但仍可能影响账号与同步结果。\n\n这是你自己的选择，请只在确认信任新服务端时继续。',
+                          title: strings.apiChangeStep1Title,
+                          body: strings.apiChangeStep1Body,
                           titleColor: titleColor,
                           bodyColor: bodyColor,
                           iconColor: titleColor,
@@ -164,8 +170,8 @@ class _ApiChangeDrawerPanelState extends State<_ApiChangeDrawerPanel> {
                         ),
                         _ApiDrawerPage(
                           iconAsset: 'assets/onboarding/screen_share.svg',
-                          title: '输入新的 API 地址',
-                          body: '修改后会退出当前登录。你可以恢复默认地址，也可以输入你确认可信的 HTTPS API。',
+                          title: strings.apiChangeStep2Title,
+                          body: strings.apiChangeStep2Body,
                           titleColor: titleColor,
                           bodyColor: bodyColor,
                           iconColor: titleColor,
@@ -178,25 +184,24 @@ class _ApiChangeDrawerPanelState extends State<_ApiChangeDrawerPanel> {
                               }
                             },
                             decoration: InputDecoration(
-                              labelText: 'API URL',
-                              helperText:
-                                  '例如：https://api.mysterypawapi.dpdns.org',
+                              labelText: strings.apiUrlLabel,
+                              helperText: strings.apiUrlHelper,
                               errorText: _urlError,
                             ),
                           ),
                         ),
                         _ApiDrawerPage(
                           iconAsset: 'assets/onboarding/user_shield.svg',
-                          title: '最后确认',
-                          body: '修改 API 后，当前设备会退出登录。请输入“$_apiConfirmText”继续。',
+                          title: strings.apiChangeStep3Title,
+                          body: strings.apiChangeStep3Body,
                           titleColor: titleColor,
                           bodyColor: bodyColor,
                           iconColor: titleColor,
                           child: TextField(
                             controller: _confirmController,
                             onChanged: (_) => setState(() {}),
-                            decoration: const InputDecoration(
-                              labelText: '确认文本',
+                            decoration: InputDecoration(
+                              labelText: strings.apiConfirmLabel,
                             ),
                           ),
                         ),
@@ -223,9 +228,9 @@ class _ApiChangeDrawerPanelState extends State<_ApiChangeDrawerPanel> {
                           ),
                           child: Text(
                             switch (_pageIndex) {
-                              0 => '继续',
-                              1 => '继续确认',
-                              _ => '确认修改并退出登录',
+                              0 => strings.apiContinue,
+                              1 => strings.apiContinueConfirm,
+                              _ => strings.apiConfirmChangeAndLogout,
                             },
                           ),
                         ),
@@ -237,7 +242,7 @@ class _ApiChangeDrawerPanelState extends State<_ApiChangeDrawerPanel> {
                                 child: TextButton(
                                   onPressed: () => Navigator.of(context).pop(),
                                   child: Text(
-                                    '取消',
+                                    strings.apiCancel,
                                     style: theme.textTheme.bodyLarge?.copyWith(
                                       color: theme.colorScheme.primary,
                                       fontWeight: FontWeight.w700,
@@ -250,7 +255,7 @@ class _ApiChangeDrawerPanelState extends State<_ApiChangeDrawerPanel> {
                                   onPressed: () =>
                                       _continueFromEdit(resetToDefault: true),
                                   child: Text(
-                                    '恢复官方默认 API',
+                                    strings.apiRestoreDefault,
                                     style: theme.textTheme.bodyLarge?.copyWith(
                                       color: theme.colorScheme.primary,
                                       fontWeight: FontWeight.w700,
@@ -270,7 +275,9 @@ class _ApiChangeDrawerPanelState extends State<_ApiChangeDrawerPanel> {
                               }
                             },
                             child: Text(
-                              _pageIndex == 0 ? '取消' : '返回上一页',
+                              _pageIndex == 0
+                                  ? strings.apiCancel
+                                  : strings.apiBack,
                               style: theme.textTheme.bodyLarge?.copyWith(
                                 color: theme.colorScheme.primary,
                                 fontWeight: FontWeight.w700,
@@ -355,7 +362,11 @@ class _ApiDrawerPage extends StatelessWidget {
   }
 }
 
-Future<void> _logoutAfterApiChange(BuildContext context, WidgetRef ref) async {
+Future<void> _logoutAfterApiChange(
+  BuildContext context,
+  WidgetRef ref,
+  AppStrings strings,
+) async {
   final userId = ref.read(sessionControllerProvider).user?.id;
   final isAuthenticated = ref.read(sessionControllerProvider).isAuthenticated;
   var deleteLocalKeys = false;
@@ -363,18 +374,16 @@ Future<void> _logoutAfterApiChange(BuildContext context, WidgetRef ref) async {
     final choice = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('退出登录'),
-        content: const Text(
-          '是否同时删除本地缓存记录和本地设备密钥？不删除时，本地密钥会保留在此设备。',
-        ),
+        title: Text(strings.apiLogoutTitle),
+        content: Text(strings.apiLogoutBody),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('仅退出'),
+            child: Text(strings.apiLogoutKeep),
           ),
           FilledButton(
             onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('删除并退出'),
+            child: Text(strings.apiLogoutDelete),
           ),
         ],
       ),

@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../config/api_settings_dialog.dart';
 import '../../../core/auth/session_controller.dart';
 import '../../../core/errors/app_error.dart';
+import '../../../i18n/app_language_controller.dart';
 import '../data/auth_dtos.dart';
 import '../data/auth_repository.dart';
 
@@ -19,10 +20,17 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
   final _formKey = GlobalKey<FormState>();
   final _emailController = TextEditingController();
   final _displayNameController = TextEditingController();
-  final _deviceNameController = TextEditingController(text: 'Primary device');
+  final _deviceNameController = TextEditingController();
   final _passwordController = TextEditingController();
   bool _loading = false;
   String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _deviceNameController.text =
+        ref.read(appStringsProvider).registerDeviceNameDefault;
+  }
 
   @override
   void dispose() {
@@ -41,6 +49,8 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
       _loading = true;
       _error = null;
     });
+
+    final strings = ref.read(appStringsProvider);
 
     try {
       final user = await ref.read(authRepositoryProvider).register(
@@ -64,7 +74,7 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
       if (!mounted) {
         return;
       }
-      setState(() => _error = '注册失败，请检查网络或稍后重试');
+      setState(() => _error = strings.registerFailed);
     } finally {
       if (mounted) {
         setState(() => _loading = false);
@@ -74,13 +84,14 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
 
   @override
   Widget build(BuildContext context) {
+    final strings = ref.watch(appStringsProvider);
     return Scaffold(
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
         actions: [
           IconButton(
-            tooltip: '后端 API 设置',
+            tooltip: strings.loginApiTooltip,
             onPressed: () => showApiBaseUrlDialog(context, ref),
             icon: const Icon(Icons.settings_outlined),
           ),
@@ -97,37 +108,45 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
                 shrinkWrap: true,
                 children: [
                   Text(
-                    '创建账号',
+                    strings.registerTitle,
                     style: Theme.of(context).textTheme.headlineMedium,
                   ),
                   const SizedBox(height: 24),
                   TextFormField(
                     controller: _emailController,
-                    decoration: const InputDecoration(labelText: 'Email'),
+                    decoration:
+                        InputDecoration(labelText: strings.registerEmailLabel),
                     validator: (value) => value == null || value.trim().isEmpty
-                        ? '请输入 email'
+                        ? strings.registerEmailRequired
                         : null,
                   ),
                   const SizedBox(height: 12),
                   TextFormField(
                     controller: _displayNameController,
-                    decoration:
-                        const InputDecoration(labelText: 'Display name'),
-                    validator: (value) =>
-                        value == null || value.trim().isEmpty ? '请输入显示名' : null,
+                    decoration: InputDecoration(
+                      labelText: strings.registerDisplayNameLabel,
+                    ),
+                    validator: (value) => value == null || value.trim().isEmpty
+                        ? strings.registerDisplayNameRequired
+                        : null,
                   ),
                   const SizedBox(height: 12),
                   TextFormField(
                     controller: _deviceNameController,
-                    decoration: const InputDecoration(labelText: 'Device name'),
+                    decoration: InputDecoration(
+                      labelText: strings.registerDeviceNameLabel,
+                    ),
                   ),
                   const SizedBox(height: 12),
                   TextFormField(
                     controller: _passwordController,
                     obscureText: true,
-                    decoration: const InputDecoration(labelText: 'Password'),
-                    validator: (value) =>
-                        value == null || value.length < 8 ? '密码至少 8 位' : null,
+                    decoration: InputDecoration(
+                      labelText: strings.registerPasswordLabel,
+                    ),
+                    validator: (value) => value == null || value.length < 8
+                        ? strings.registerPasswordTooShort
+                        : null,
                   ),
                   if (_error != null) ...[
                     const SizedBox(height: 12),
@@ -145,11 +164,11 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
                             dimension: 18,
                             child: CircularProgressIndicator(strokeWidth: 2),
                           )
-                        : const Text('注册'),
+                        : Text(strings.registerButton),
                   ),
                   TextButton(
                     onPressed: () => context.go('/login'),
-                    child: const Text('已有账号，去登录'),
+                    child: Text(strings.registerAlreadyHaveAccount),
                   ),
                 ],
               ),

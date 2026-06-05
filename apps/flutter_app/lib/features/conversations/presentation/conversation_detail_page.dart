@@ -146,6 +146,7 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
     with WidgetsBindingObserver {
   final ScrollController _scrollController = ScrollController();
   final TextEditingController _messageController = TextEditingController();
+  final Map<String, GlobalKey> _messageAnchorKeys = <String, GlobalKey>{};
   Timer? _detailRefreshTimer;
   Timer? _wsHeartbeatTimer;
   Timer? _wsPongTimeoutTimer;
@@ -158,6 +159,7 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
   bool _wsReconnectScheduled = false;
   DateTime? _lastWsInvalidateAt;
   bool _didScrollToInitialMessage = false;
+  int _initialMessageScrollAttempts = 0;
   bool _hasInitialScrolledToLatest = false;
   bool _sending = false;
   bool _showAttachmentPanel = false;
@@ -671,17 +673,40 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
     if (messageId == null || _didScrollToInitialMessage) return;
     final index = messages.indexWhere((message) => message.id == messageId);
     if (index < 0 || !_scrollController.hasClients) return;
-    _didScrollToInitialMessage = true;
+    final anchorKey = _messageAnchorKeys.putIfAbsent(
+      messageId,
+      () => GlobalKey(debugLabel: 'message_$messageId'),
+    );
+    final targetContext = anchorKey.currentContext;
+    if (targetContext != null) {
+      _didScrollToInitialMessage = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_scrollController.hasClients) return;
+        final latestContext = anchorKey.currentContext;
+        if (latestContext == null) return;
+        Scrollable.ensureVisible(
+          latestContext,
+          alignment: 0.25,
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOut,
+        );
+      });
+      return;
+    }
+    if (_initialMessageScrollAttempts > 0) {
+      _didScrollToInitialMessage = true;
+      return;
+    }
+    _initialMessageScrollAttempts += 1;
+    final estimatedOffset = (index * 128.0).clamp(
+      0.0,
+      _scrollController.position.maxScrollExtent,
+    );
+    _scrollController.jumpTo(estimatedOffset);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_scrollController.hasClients) return;
-      _scrollController.animateTo(
-        (index * 96.0).clamp(
-          0,
-          _scrollController.position.maxScrollExtent,
-        ),
-        duration: const Duration(milliseconds: 220),
-        curve: Curves.easeOut,
-      );
+      if (mounted) {
+        _scrollToMessage(messages);
+      }
     });
   }
 
@@ -3482,7 +3507,8 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
                         warningOffsets: warningOffsets,
                         events: securityEvents,
                       );
-                      if (!_hasInitialScrolledToLatest &&
+                      if (widget.focusMessageId == null &&
+                          !_hasInitialScrolledToLatest &&
                           timelineItems.isNotEmpty) {
                         _hasInitialScrolledToLatest = true;
                         _scrollToLatest(animated: false);
@@ -3615,7 +3641,12 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
                                         ? MessageBubbleGroupPosition.middle
                                         : MessageBubbleGroupPosition.last;
                             return _MessageAppear(
-                              key: ValueKey(message.id),
+                              key: _messageAnchorKeys.putIfAbsent(
+                                message.id,
+                                () => GlobalKey(
+                                  debugLabel: 'message_${message.id}',
+                                ),
+                              ),
                               child: Padding(
                                 padding: const EdgeInsets.only(bottom: 10),
                                 child: _DecryptingMessageBubble(
