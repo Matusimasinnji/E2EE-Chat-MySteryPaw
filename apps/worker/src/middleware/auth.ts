@@ -14,20 +14,12 @@ const readBearerToken = (authorization: string | undefined): string | null => {
   return token;
 };
 
-const readWebSocketQueryToken = (url: string): string | null => {
-  const parsed = new URL(url);
-  if (!parsed.pathname.startsWith("/ws/")) {
-    return null;
-  }
-  return parsed.searchParams.get("token");
-};
-
 export const requireSessionMiddleware = () =>
   createMiddleware<AppEnv>(async (c, next) => {
     const current = await readCurrentSession(
       c.env,
       c.req.header("Cookie"),
-      readBearerToken(c.req.header("Authorization")) ?? readWebSocketQueryToken(c.req.url)
+      readBearerToken(c.req.header("Authorization"))
     );
     if (!current) {
       return fail(c, 401, "UNAUTHORIZED", "Authentication required.");

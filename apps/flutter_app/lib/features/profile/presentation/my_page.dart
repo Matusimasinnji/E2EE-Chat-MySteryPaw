@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:go_router/go_router.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'dart:io';
 import 'package:path_provider/path_provider.dart';
@@ -18,7 +19,6 @@ import '../../../core/platform/platform_info.dart';
 import '../../../core/security/privacy_protection_controller.dart';
 import '../../../core/security/screen_security_provider.dart';
 import '../../../core/sync/message_sync_controller.dart';
-import '../../../core/sync/sync_settings.dart';
 import '../../auth/data/auth_repository.dart';
 import '../../conversations/data/conversation_cache_repository.dart';
 import '../../conversations/data/conversation_local_settings.dart';
@@ -237,10 +237,8 @@ class MyPage extends ConsumerWidget {
   }
 
   Future<void> _chooseAutoDownload(BuildContext context, WidgetRef ref) async {
-    final userId = ref.read(sessionControllerProvider).user?.id;
-    if (userId == null) return;
-
-    final next = await showModalBottomSheet<int>(
+    final _ = ref;
+    await showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
       builder: (context) => SafeArea(
@@ -248,73 +246,15 @@ class MyPage extends ConsumerWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             ListTile(
-              title: const Text('不自动下载'),
-              onTap: () => Navigator.of(context).pop(0),
-            ),
-            ListTile(
-              title: const Text('小于 1 MB'),
-              onTap: () => Navigator.of(context).pop(1024 * 1024),
-            ),
-            ListTile(
-              title: const Text('小于 10 MB'),
-              onTap: () => Navigator.of(context).pop(10 * 1024 * 1024),
-            ),
-            ListTile(
-              title: const Text('小于 50 MB'),
-              onTap: () => Navigator.of(context).pop(50 * 1024 * 1024),
+              leading: const Icon(Icons.download_done_outlined),
+              title: const Text('附件本机缓存已开启'),
+              subtitle: const Text('图片、视频、表情包和文件会下载后保存在本机缓存。'),
+              onTap: () => Navigator.of(context).pop(),
             ),
           ],
         ),
       ),
     );
-
-    if (next != null) {
-      await ref
-          .read(conversationLocalSettingsProvider)
-          .setAutoDownloadBytes(userId, next);
-    }
-  }
-
-  String _formatPlaintextMode(PlaintextCacheMode mode) {
-    return switch (mode) {
-      PlaintextCacheMode.none => '不保存明文缓存',
-      PlaintextCacheMode.fifteenMinutes => '缓存 15 分钟',
-      PlaintextCacheMode.session => '本次打开期间缓存',
-    };
-  }
-
-  Future<void> _choosePlaintextMode(BuildContext context, WidgetRef ref) async {
-    final next = await showModalBottomSheet<PlaintextCacheMode>(
-      context: context,
-      showDragHandle: true,
-      builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              title: const Text('不保存明文缓存'),
-              onTap: () => Navigator.of(context).pop(PlaintextCacheMode.none),
-            ),
-            ListTile(
-              title: const Text('缓存 15 分钟'),
-              onTap: () =>
-                  Navigator.of(context).pop(PlaintextCacheMode.fifteenMinutes),
-            ),
-            ListTile(
-              title: const Text('本次打开期间缓存'),
-              onTap: () =>
-                  Navigator.of(context).pop(PlaintextCacheMode.session),
-            ),
-          ],
-        ),
-      ),
-    );
-
-    if (next != null) {
-      await ref
-          .read(messageSyncControllerProvider.notifier)
-          .setPlaintextCacheMode(next);
-    }
   }
 
   Future<void> _clearCache(BuildContext context, WidgetRef ref) async {
@@ -505,11 +445,8 @@ class MyPage extends ConsumerWidget {
   }
 
   String _formatAutoDownload(int bytes) {
-    if (bytes <= 0) return '不自动下载';
-    if (bytes < 1024 * 1024) {
-      return '小于 ${(bytes / 1024).toStringAsFixed(0)} KB';
-    }
-    return '小于 ${(bytes / 1024 / 1024).toStringAsFixed(0)} MB';
+    final _ = bytes;
+    return '已开启，附件会保存到本机缓存';
   }
 
   Future<void> _openSection(
@@ -563,6 +500,12 @@ class MyPage extends ConsumerWidget {
           child: SelectableText(body),
         ),
       ),
+    );
+  }
+
+  Future<void> _createMailPackage(BuildContext context, WidgetRef ref) {
+    return Navigator.of(context).push<void>(
+      MaterialPageRoute(builder: (_) => const _CreateMailPackagePage()),
     );
   }
 
@@ -638,9 +581,6 @@ class MyPage extends ConsumerWidget {
                   _SectionScaffold(
                     title: '安全',
                     child: _SecuritySection(
-                      plaintextModeText: _formatPlaintextMode,
-                      onChoosePlaintextMode: () =>
-                          _choosePlaintextMode(context, ref),
                       autoDownloadText: _formatAutoDownload,
                       onChooseAutoDownload: () =>
                           _chooseAutoDownload(context, ref),
@@ -662,6 +602,8 @@ class MyPage extends ConsumerWidget {
                       onChooseThemeMode: () => _chooseThemeMode(context, ref),
                       onOpenApiSettings: () =>
                           showApiBaseUrlDialog(context, ref),
+                      onCreateMailPackage: () =>
+                          _createMailPackage(context, ref),
                       onDecryptMailPackage: () =>
                           _decryptMailPackage(context, ref),
                     ),
@@ -930,34 +872,28 @@ class _AccountSection extends StatelessWidget {
 
 class _SecuritySection extends ConsumerWidget {
   const _SecuritySection({
-    required this.plaintextModeText,
-    required this.onChoosePlaintextMode,
     required this.autoDownloadText,
     required this.onChooseAutoDownload,
   });
 
-  final String Function(PlaintextCacheMode mode) plaintextModeText;
-  final VoidCallback onChoosePlaintextMode;
   final String Function(int bytes) autoDownloadText;
   final VoidCallback onChooseAutoDownload;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final userId = ref.watch(sessionControllerProvider).user?.id;
-    return FutureBuilder<SyncSettings>(
-      future: ref.watch(syncSettingsRepositoryProvider).load(),
-      builder: (context, snapshot) {
-        final settings = snapshot.data ?? SyncSettings.defaultSettings;
-        return FutureBuilder<bool>(
-          future: userId == null
-              ? Future.value(true)
-              : ref
-                  .watch(conversationLocalSettingsProvider)
-                  .globalPrivacyBlurEnabled(userId),
-          builder: (context, blurSnapshot) {
-            final globalBlurEnabled = blurSnapshot.data ?? true;
-            return SettingsGroup(
-              title: '',
+    return FutureBuilder<bool>(
+      future: userId == null
+          ? Future.value(true)
+          : ref
+              .watch(conversationLocalSettingsProvider)
+              .globalPrivacyBlurEnabled(userId),
+      builder: (context, blurSnapshot) {
+        final globalBlurEnabled = blurSnapshot.data ?? true;
+        return Column(
+          children: [
+            SettingsGroup(
+              title: '账户与密钥',
               children: [
                 SettingsRow(
                   title: '应用锁',
@@ -971,12 +907,12 @@ class _SecuritySection extends ConsumerWidget {
                   leading: const Icon(Icons.vpn_key_outlined),
                   onTap: () => context.push('/device-keys'),
                 ),
-                SettingsRow(
-                  title: '扫描安全码',
-                  subtitle: '扫描联系人安全码二维码并验证身份指纹',
-                  leading: const Icon(Icons.qr_code_scanner),
-                  onTap: () => context.push('/safety-code/scan'),
-                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            SettingsGroup(
+              title: '隐私与本机行为',
+              children: [
                 SettingsRow(
                   title: '聊天链接打开',
                   subtitle: '打开方式、打开前确认与强制 HTTPS',
@@ -1006,12 +942,6 @@ class _SecuritySection extends ConsumerWidget {
                     );
                   },
                 ),
-                SettingsRow(
-                  title: '明文缓存策略',
-                  subtitle: plaintextModeText(settings.plaintextCacheMode),
-                  leading: const Icon(Icons.visibility_off_outlined),
-                  onTap: onChoosePlaintextMode,
-                ),
                 FutureBuilder<bool>(
                   future: userId == null
                       ? Future.value(false)
@@ -1034,15 +964,6 @@ class _SecuritySection extends ConsumerWidget {
                                     userId,
                                     value,
                                   );
-                              if (context.mounted) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(
-                                    content: Text(
-                                      value ? '已开启拍摄后同步到相册' : '已关闭拍摄后同步到相册',
-                                    ),
-                                  ),
-                                );
-                              }
                             },
                     );
                   },
@@ -1050,7 +971,7 @@ class _SecuritySection extends ConsumerWidget {
                 SwitchListTile(
                   secondary: const Icon(Icons.visibility_off),
                   title: const Text('后台保护（全局）'),
-                  subtitle: const Text('开启后，应用切到后台时自动模糊内容'),
+                  subtitle: const Text('应用切到后台时自动模糊内容'),
                   value: globalBlurEnabled,
                   onChanged: userId == null
                       ? null
@@ -1065,17 +986,11 @@ class _SecuritySection extends ConsumerWidget {
                               .read(
                                   privacyProtectionControllerProvider.notifier)
                               .setGlobalPrivacyBlurEnabled(value);
-                          if (context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                  content: Text(value ? '已开启后台保护' : '已关闭后台保护')),
-                            );
-                          }
                         },
                 ),
               ],
-            );
-          },
+            ),
+          ],
         );
       },
     );
@@ -1165,12 +1080,14 @@ class _AppSection extends ConsumerWidget {
     required this.themeModeText,
     required this.onChooseThemeMode,
     required this.onOpenApiSettings,
+    required this.onCreateMailPackage,
     required this.onDecryptMailPackage,
   });
 
   final String Function(ThemeMode mode) themeModeText;
   final VoidCallback onChooseThemeMode;
   final VoidCallback onOpenApiSettings;
+  final VoidCallback onCreateMailPackage;
   final VoidCallback onDecryptMailPackage;
 
   @override
@@ -1202,6 +1119,12 @@ class _AppSection extends ConsumerWidget {
               onTap: () => context.push('/notification-settings'),
             ),
             SettingsRow(
+              title: '创建加密包',
+              subtitle: '导入收件人公钥后生成 v4 邮箱加密包',
+              leading: const Icon(Icons.lock_outline),
+              onTap: onCreateMailPackage,
+            ),
+            SettingsRow(
               title: '解密加密包',
               subtitle: '导入 .e2eepkg 并使用当前客户端密钥尝试解密',
               leading: const Icon(Icons.lock_open_outlined),
@@ -1211,6 +1134,141 @@ class _AppSection extends ConsumerWidget {
         ),
         const _MailModeAppRows(),
       ],
+    );
+  }
+}
+
+class _CreateMailPackagePage extends ConsumerStatefulWidget {
+  const _CreateMailPackagePage();
+
+  @override
+  ConsumerState<_CreateMailPackagePage> createState() =>
+      _CreateMailPackagePageState();
+}
+
+class _CreateMailPackagePageState
+    extends ConsumerState<_CreateMailPackagePage> {
+  final _messageController = TextEditingController();
+  final _senderController = TextEditingController();
+  final _publicKeyController = TextEditingController();
+  bool _creating = false;
+
+  @override
+  void dispose() {
+    _messageController.dispose();
+    _senderController.dispose();
+    _publicKeyController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _create() async {
+    final user = ref.read(sessionControllerProvider).user;
+    final message = _messageController.text.trim();
+    final recipientPublicKey = _publicKeyController.text.trim();
+    if (user == null || message.isEmpty || recipientPublicKey.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('请填写内容并导入收件人公钥')),
+      );
+      return;
+    }
+    setState(() => _creating = true);
+    try {
+      final material =
+          await ref.read(identityKeyManagerProvider).readMaterial();
+      if (material == null) {
+        throw StateError('Missing local private key.');
+      }
+      ref
+          .read(mailboxPackageServiceProvider)
+          .parsePublicKeyPackage(recipientPublicKey);
+      final sender = _senderController.text.trim().isEmpty
+          ? user.email
+          : _senderController.text.trim();
+      final myPublicKey = ref
+          .read(mailboxPackageServiceProvider)
+          .buildPublicKeyPackage(user: user, record: material.record);
+      final package =
+          await ref.read(mailboxPackageServiceProvider).buildChatMessagePackage(
+                message: message,
+                sender: sender,
+                sequence: 1,
+                recipientPublicKeyPackageJson: recipientPublicKey,
+                senderKeyMaterial: material,
+                senderPublicKeyPackageJson: myPublicKey,
+              );
+      await FilePicker.platform.saveFile(
+        dialogTitle: '保存加密包',
+        fileName:
+            '${package.packageId}${MailboxPackageService.attachmentExtension}',
+        bytes: Uint8List.fromList(package.bytes),
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('加密包已创建')),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('创建失败：$error')),
+      );
+    } finally {
+      if (mounted) setState(() => _creating = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final user = ref.watch(sessionControllerProvider).user;
+    if (_senderController.text.isEmpty && user?.email.isNotEmpty == true) {
+      _senderController.text = user!.email;
+    }
+    return _SectionScaffold(
+      title: '创建加密包',
+      child: SettingsGroup(
+        title: '',
+        children: [
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                TextField(
+                  controller: _senderController,
+                  decoration: const InputDecoration(labelText: '发送方标识'),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _messageController,
+                  minLines: 5,
+                  maxLines: 10,
+                  decoration: const InputDecoration(labelText: '加密内容'),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _publicKeyController,
+                  minLines: 5,
+                  maxLines: 10,
+                  decoration: const InputDecoration(
+                    labelText: '收件人公钥包',
+                    hintText: '粘贴 .e2eepub 文件内容',
+                  ),
+                ),
+                const SizedBox(height: 16),
+                FilledButton.icon(
+                  onPressed: _creating ? null : _create,
+                  icon: _creating
+                      ? const SizedBox.square(
+                          dimension: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.inventory_2_outlined),
+                  label: const Text('创建加密包'),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -1530,70 +1588,97 @@ class _HtmlAssetPlaceholderPage extends StatelessWidget {
           if (snapshot.hasError) {
             return Center(child: Text('无法读取 HTML 文件：$assetPath'));
           }
-          final content = _htmlToReadableText(snapshot.data ?? '');
-          return SingleChildScrollView(
-            padding: const EdgeInsets.all(16),
-            child: SelectableText(
-              content.isEmpty ? 'HTML 文件为空' : content,
-              style: TextStyle(
-                color: isDark ? Colors.white : Colors.black,
-                height: 1.65,
-                fontSize: 15,
-              ),
-            ),
+          return _HtmlDocumentLauncher(
+            title: title,
+            html: snapshot.data ?? '',
+            isDark: isDark,
           );
         },
       ),
     );
   }
+}
 
-  String _htmlToReadableText(String html) {
-    var text = html;
-    final body = RegExp(
-      r'<body[^>]*>([\s\S]*?)<\/body>',
-      caseSensitive: false,
-    ).firstMatch(text);
-    if (body != null) text = body.group(1) ?? text;
-    text = text
-        .replaceAll(RegExp(r'<!--[\s\S]*?-->'), '')
-        .replaceAll(
-            RegExp(r'<script[^>]*>[\s\S]*?<\/script>', caseSensitive: false),
-            '')
-        .replaceAll(
-            RegExp(r'<style[^>]*>[\s\S]*?<\/style>', caseSensitive: false), '')
-        .replaceAll(
-            RegExp(r'<svg[^>]*>[\s\S]*?<\/svg>', caseSensitive: false), '')
-        .replaceAll(RegExp(r'<br\s*\/?>', caseSensitive: false), '\n')
-        .replaceAll(
-            RegExp(
-                r'<\/(p|div|section|article|header|footer|nav|h[1-6]|li|ul|ol)>',
-                caseSensitive: false),
-            '\n')
-        .replaceAll(RegExp(r'<[^>]+>'), ' ');
-    text = _decodeHtmlEntities(text);
-    return text
-        .split('\n')
-        .map((line) => line.replaceAll(RegExp(r'\s+'), ' ').trim())
-        .where((line) => line.isNotEmpty)
-        .join('\n\n');
+class _HtmlDocumentLauncher extends StatefulWidget {
+  const _HtmlDocumentLauncher({
+    required this.title,
+    required this.html,
+    required this.isDark,
+  });
+
+  final String title;
+  final String html;
+  final bool isDark;
+
+  @override
+  State<_HtmlDocumentLauncher> createState() => _HtmlDocumentLauncherState();
+}
+
+class _HtmlDocumentLauncherState extends State<_HtmlDocumentLauncher> {
+  bool _opened = false;
+  bool _failed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _open());
   }
 
-  String _decodeHtmlEntities(String value) {
-    return value
-        .replaceAll('&nbsp;', ' ')
-        .replaceAll('&amp;', '&')
-        .replaceAll('&lt;', '<')
-        .replaceAll('&gt;', '>')
-        .replaceAll('&quot;', '"')
-        .replaceAll('&#39;', "'")
-        .replaceAllMapped(
-          RegExp(r'&#(\d+);'),
-          (match) => String.fromCharCode(int.parse(match.group(1)!)),
-        )
-        .replaceAllMapped(
-          RegExp(r'&#x([0-9a-fA-F]+);'),
-          (match) => String.fromCharCode(int.parse(match.group(1)!, radix: 16)),
-        );
+  Future<void> _open() async {
+    if (_opened || widget.html.trim().isEmpty) return;
+    _opened = true;
+    final uri = Uri.dataFromString(
+      widget.html,
+      mimeType: 'text/html',
+      encoding: utf8,
+    );
+    final ok = await launchUrl(uri, mode: LaunchMode.inAppBrowserView);
+    if (!ok && mounted) setState(() => _failed = true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final color = widget.isDark ? Colors.white : Colors.black;
+    if (widget.html.trim().isEmpty) {
+      return Center(child: Text('HTML 文件为空', style: TextStyle(color: color)));
+    }
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              _failed ? Icons.open_in_browser_outlined : Icons.article_outlined,
+              size: 44,
+              color: color,
+            ),
+            const SizedBox(height: 14),
+            Text(
+              _failed ? '无法自动打开网页预览' : '正在打开网页预览',
+              style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    color: color,
+                    fontWeight: FontWeight.w700,
+                  ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              _failed ? '可以重试打开完整 HTML 页面。' : 'HTML 将按网页方式渲染，保留样式和图案。',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: widget.isDark ? Colors.white70 : Colors.black54,
+              ),
+            ),
+            const SizedBox(height: 18),
+            FilledButton.icon(
+              onPressed: _open,
+              icon: const Icon(Icons.open_in_new_outlined),
+              label: const Text('打开网页'),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
 

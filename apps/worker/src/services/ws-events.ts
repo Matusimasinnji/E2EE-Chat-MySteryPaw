@@ -20,3 +20,26 @@ export const broadcastConversationEvent = async (
   });
 };
 
+export const disconnectConversationUser = async (
+  env: AppEnv["Bindings"],
+  conversationId: string,
+  userId: string
+) => {
+  const roomId = env.CHAT_ROOMS.idFromName(conversationId);
+  await env.CHAT_ROOMS.get(roomId).fetch("https://internal/internal/disconnect-user", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ userId })
+  });
+};
+
+export const disconnectConversationSockets = async (
+  env: AppEnv["Bindings"],
+  conversationId: string
+) => {
+  const roomId = env.CHAT_ROOMS.idFromName(conversationId);
+  await env.CHAT_ROOMS.get(roomId).fetch("https://internal/internal/disconnect-all", {
+    method: "POST"
+  });
+};
+

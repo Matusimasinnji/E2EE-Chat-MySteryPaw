@@ -103,8 +103,8 @@ class _VideoAttachmentViewState extends State<VideoAttachmentView> {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final controller = _controller;
-    return ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 320),
+    return SizedBox(
+      width: 280,
       child: DecoratedBox(
         decoration: BoxDecoration(
           color: widget.isMine
@@ -123,9 +123,7 @@ class _VideoAttachmentViewState extends State<VideoAttachmentView> {
               ClipRRect(
                 borderRadius: BorderRadius.circular(12),
                 child: AspectRatio(
-                  aspectRatio: controller?.value.isInitialized == true
-                      ? controller!.value.aspectRatio
-                      : 16 / 9,
+                  aspectRatio: 16 / 9,
                   child: ColoredBox(
                     color: Colors.black,
                     child: _loading
@@ -148,7 +146,16 @@ class _VideoAttachmentViewState extends State<VideoAttachmentView> {
                             : Stack(
                                 alignment: Alignment.center,
                                 children: [
-                                  VideoPlayer(controller!),
+                                  Center(
+                                    child: FittedBox(
+                                      fit: BoxFit.contain,
+                                      child: SizedBox(
+                                        width: controller!.value.size.width,
+                                        height: controller.value.size.height,
+                                        child: VideoPlayer(controller),
+                                      ),
+                                    ),
+                                  ),
                                   IconButton.filled(
                                     onPressed: () {
                                       if (controller.value.isPlaying) {

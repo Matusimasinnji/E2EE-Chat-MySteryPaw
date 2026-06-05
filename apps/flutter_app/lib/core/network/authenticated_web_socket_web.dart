@@ -4,13 +4,7 @@ WebSocketChannel connectAuthenticatedWebSocket({
   required Uri uri,
   required String? sessionToken,
 }) {
-  final authenticatedUri = sessionToken == null
-      ? uri
-      : uri.replace(
-          queryParameters: <String, String>{
-            ...uri.queryParameters,
-            'token': sessionToken,
-          },
-        );
-  return WebSocketChannel.connect(authenticatedUri);
+  // Browser WebSocket auth relies on cookies; never copy the session token into the URL.
+  final _ = sessionToken;
+  return WebSocketChannel.connect(uri);
 }

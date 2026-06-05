@@ -72,7 +72,10 @@ export const DEVICE_KEYS_REQUIRED_COLUMNS = [
 
 export type ConversationMemberKeyRow = {
   user_id: string;
+  email?: string;
   display_name: string;
+  contact_code?: string | null;
+  is_guest?: number;
   key_id: string;
   device_id: string;
   identity_public_key: string;
@@ -111,6 +114,9 @@ export type ConversationMemberRow = {
   created_at: number;
   removed_at: number | null;
   display_name?: string;
+  email?: string;
+  contact_code?: string | null;
+  is_guest?: number;
 };
 
 export type ConversationKeyEnvelopeRow = {
@@ -578,7 +584,10 @@ export const listMemberDeviceKeysForConversation = (db: D1Database, conversation
     .prepare(
       `SELECT
         users.id AS user_id,
+        users.email AS email,
         users.display_name AS display_name,
+        users.contact_code AS contact_code,
+        users.is_guest AS is_guest,
         device_keys.id AS key_id,
         devices.id AS device_id,
         device_keys.identity_public_key AS identity_public_key,
@@ -705,7 +714,11 @@ export const selectConversationForUserHistory = (
     .bind(conversationId, userId)
     .first<ConversationRow>();
 
-export const selectActiveConversationForUser = (db: D1Database, conversationId: string, userId: string) =>
+export const selectActiveConversationForUser = (
+  db: D1Database,
+  conversationId: string,
+  userId: string
+) =>
   db
     .prepare(
       `SELECT conversations.*
@@ -741,7 +754,10 @@ export const listConversationMembers = (db: D1Database, conversationId: string) 
     .prepare(
       `SELECT
         conversation_members.*,
-        users.display_name AS display_name
+        users.email AS email,
+        users.display_name AS display_name,
+        users.contact_code AS contact_code,
+        users.is_guest AS is_guest
       FROM conversation_members
       INNER JOIN users ON users.id = conversation_members.user_id
       WHERE conversation_members.conversation_id = ?
@@ -1208,12 +1224,7 @@ export const listMessagesForConversation = (
       ORDER BY messages.created_at DESC, messages.id DESC
       LIMIT ?`
     )
-    .bind(
-      conversationId,
-      userId,
-      ...(cursor != null ? [cursor] : []),
-      limit
-    )
+    .bind(conversationId, userId, ...(cursor != null ? [cursor] : []), limit)
     .all<MessageRow>();
 
 export const listSyncMessagesForUser = (
@@ -1408,7 +1419,10 @@ export const listConversationMembersIncludingRetained = (db: D1Database, convers
     .prepare(
       `SELECT
         conversation_members.*,
-        users.display_name AS display_name
+        users.email AS email,
+        users.display_name AS display_name,
+        users.contact_code AS contact_code,
+        users.is_guest AS is_guest
       FROM conversation_members
       INNER JOIN users ON users.id = conversation_members.user_id
       WHERE conversation_members.conversation_id = ?

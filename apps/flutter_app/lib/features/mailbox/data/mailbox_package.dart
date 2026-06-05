@@ -10,108 +10,88 @@ import '../../../core/auth/session_state.dart';
 import '../../../security/identity_key_manager.dart';
 import '../../conversations/data/conversation_cache_repository.dart';
 import '../../conversations/data/conversation_dtos.dart';
+import '../../keys/data/device_key_repository.dart';
 
 final mailboxPackageServiceProvider = Provider<MailboxPackageService>((ref) {
   return MailboxPackageService(
-      cache: ref.watch(conversationCacheRepositoryProvider));
+    cache: ref.watch(conversationCacheRepositoryProvider),
+    identityKeyManager: ref.watch(identityKeyManagerProvider),
+  );
 });
 
 class MailboxPackageService {
   MailboxPackageService({
     ConversationCacheRepository? cache,
     FlutterSecureStorage? storage,
+    IdentityKeyManager? identityKeyManager,
   })  : _cache = cache ?? ConversationCacheRepository(),
-        _storage = storage ?? const FlutterSecureStorage();
+        _storage = storage ?? const FlutterSecureStorage(),
+        _identityKeyManager = identityKeyManager ?? IdentityKeyManager();
 
   static const attachmentContentType = 'application/vnd.e2ee.mail-package+json';
   static const attachmentExtension = '.e2eepkg';
   static const publicKeyPackageType = 'e2ee.mailbox.public-key-package';
   static const publicKeyPackageExtension = '.e2eepub';
+  static const currentPackageVersion = 4;
   static const _processedPrefix = 'mailbox.package.processed.';
   static const _devKeyText = 'mailbox-local-development-key-v1';
+  static const _mailPackageKeySalt = 'e2ee-chat-mail-package-v4';
 
   final ConversationCacheRepository _cache;
   final FlutterSecureStorage _storage;
+  final IdentityKeyManager _identityKeyManager;
   final _cipher = Chacha20.poly1305Aead();
+  final _keyExchange = X25519();
+  final _hkdf = Hkdf(hmac: Hmac.sha256(), outputLength: 32);
   final _random = Random.secure();
 
   Future<MailboxPackageBuildResult> buildChatMessagePackage({
     required String message,
     required String sender,
     required int sequence,
+    required String recipientPublicKeyPackageJson,
+    required IdentityKeyMaterial senderKeyMaterial,
     String? senderPublicKeyPackageJson,
   }) async {
-    final nonce = _randomBytes(12);
-    final inner = {
-      'message': message,
-      'sender': sender,
-      'generatedAt': DateTime.now().toUtc().toIso8601String(),
-      'fileType': 'chatMessage',
-      'sequence': sequence,
-      if (senderPublicKeyPackageJson != null)
-        'senderPublicKeyPackage': senderPublicKeyPackageJson,
-    };
-    final secretBox = await _cipher.encrypt(
-      utf8.encode(jsonEncode(inner)),
-      secretKey: SecretKey(_devKeyBytes()),
-      nonce: nonce,
-    );
-    final outer = <String, Object?>{
-      'packageId':
-          'pkg_${DateTime.now().microsecondsSinceEpoch}_${_randomHex(6)}',
-      'version': 3,
-      'publicKeyHash': _publicKeyHash(),
-      'nonce': _b64(nonce),
-      'payloadCiphertext': _b64(secretBox.cipherText),
-      'payloadMac': _b64(secretBox.mac.bytes),
-    };
-    outer['senderSignature'] = _signature(outer);
-    return MailboxPackageBuildResult(
-      packageId: outer['packageId']!.toString(),
-      bytes: utf8.encode(jsonEncode(outer)),
+    return _buildV4Package(
+      packageIdPrefix: 'pkg',
+      sender: sender,
+      recipientPublicKeyPackageJson: recipientPublicKeyPackageJson,
+      senderKeyMaterial: senderKeyMaterial,
+      inner: {
+        'message': message,
+        'sender': sender,
+        'generatedAt': DateTime.now().toUtc().toIso8601String(),
+        'fileType': 'chatMessage',
+        'sequence': sequence,
+        if (senderPublicKeyPackageJson != null)
+          'senderPublicKeyPackage': senderPublicKeyPackageJson,
+      },
     );
   }
 
   Future<MailboxPackageBuildResult> buildKeyTransferPackage({
     required String sender,
     required String senderPublicKeyPackageJson,
-    String? recipientPublicKeyPackageJson,
+    required String recipientPublicKeyPackageJson,
+    required IdentityKeyMaterial senderKeyMaterial,
   }) async {
-    final nonce = _randomBytes(12);
-    final inner = {
-      'message': '',
-      'sender': sender,
-      'generatedAt': DateTime.now().toUtc().toIso8601String(),
-      'fileType': 'keyTransfer',
-      'sequence': 1,
-      'senderPublicKeyPackage': senderPublicKeyPackageJson,
-      if (recipientPublicKeyPackageJson != null)
+    return _buildV4Package(
+      packageIdPrefix: 'key',
+      sender: sender,
+      recipientPublicKeyPackageJson: recipientPublicKeyPackageJson,
+      senderKeyMaterial: senderKeyMaterial,
+      inner: {
+        'message': '',
+        'sender': sender,
+        'generatedAt': DateTime.now().toUtc().toIso8601String(),
+        'fileType': 'keyTransfer',
+        'sequence': 1,
+        'senderPublicKeyPackage': senderPublicKeyPackageJson,
         'recipientPublicKeyPackageHash': crypto.sha256
             .convert(utf8.encode(recipientPublicKeyPackageJson))
             .toString(),
-    };
-    final secretBox = await _cipher.encrypt(
-      utf8.encode(jsonEncode(inner)),
-      secretKey: SecretKey(_devKeyBytes()),
-      nonce: nonce,
-    );
-    final outer = <String, Object?>{
-      'packageId':
-          'key_${DateTime.now().microsecondsSinceEpoch}_${_randomHex(6)}',
-      'version': 3,
-      'publicKeyHash': _publicKeyHash(),
-      if (recipientPublicKeyPackageJson != null)
-        'recipientPublicKeyPackageHash': crypto.sha256
-            .convert(utf8.encode(recipientPublicKeyPackageJson))
-            .toString(),
-      'nonce': _b64(nonce),
-      'payloadCiphertext': _b64(secretBox.cipherText),
-      'payloadMac': _b64(secretBox.mac.bytes),
-    };
-    outer['senderSignature'] = _signature(outer);
-    return MailboxPackageBuildResult(
-      packageId: outer['packageId']!.toString(),
-      bytes: utf8.encode(jsonEncode(outer)),
+      },
     );
   }
 
@@ -140,14 +120,14 @@ class MailboxPackageService {
   MailboxPublicKeyPackage parsePublicKeyPackage(String text) {
     final decoded = jsonDecode(text);
     if (decoded is! Map<String, dynamic>) {
-      throw const FormatException('公钥包格式错误');
+      throw const FormatException('Invalid mailbox package.');
     }
     if (decoded['type']?.toString() != publicKeyPackageType) {
-      throw const FormatException('不是受支持的邮箱公钥包');
+      throw const FormatException('Invalid mailbox package.');
     }
     final version = int.tryParse(decoded['version']?.toString() ?? '');
     if (version != 1 && version != 2 && version != 3) {
-      throw const FormatException('不支持的公钥包版本');
+      throw const FormatException('Invalid mailbox package.');
     }
     final identityPublicKey = decoded['identityPublicKey']?.toString() ?? '';
     final encryptionPublicKey =
@@ -156,12 +136,13 @@ class MailboxPackageService {
     if (!identityPublicKey.startsWith('ed25519:') ||
         !encryptionPublicKey.startsWith('x25519:') ||
         fingerprint.isEmpty) {
-      throw const FormatException('公钥包缺少必要公钥字段');
+      throw const FormatException('Invalid mailbox package.');
     }
     return MailboxPublicKeyPackage(
       packageId: decoded['packageId']?.toString() ?? '',
       userId: decoded['userId']?.toString() ?? '',
       displayName: decoded['displayName']?.toString() ?? '',
+      keyId: decoded['keyId']?.toString() ?? '',
       identityPublicKey: identityPublicKey,
       encryptionPublicKey: encryptionPublicKey,
       publicFingerprint: fingerprint,
@@ -172,23 +153,28 @@ class MailboxPackageService {
   Future<MailboxPackageParseResult> parse(List<int> bytes) async {
     final decoded = jsonDecode(utf8.decode(bytes));
     if (decoded is! Map<String, dynamic>) {
-      throw const FormatException('加密包格式错误');
+      throw const FormatException('Invalid mailbox package.');
     }
     final packageId = decoded['packageId']?.toString();
     final version = int.tryParse(decoded['version']?.toString() ?? '');
     final publicKeyHash = decoded['publicKeyHash']?.toString();
     final signature = decoded['senderSignature']?.toString();
+    if (version == currentPackageVersion &&
+        packageId != null &&
+        packageId.isNotEmpty) {
+      return _parseV4(decoded, packageId);
+    }
     if (packageId == null || packageId.isEmpty) {
-      throw const FormatException('加密包缺少包 ID');
+      throw const FormatException('Invalid mailbox package.');
     }
     if (version != 1 && version != 2 && version != 3) {
-      throw const FormatException('不支持的加密包版本');
+      throw const FormatException('Invalid mailbox package.');
     }
     if (publicKeyHash != _publicKeyHash()) {
-      throw const FormatException('加密包公钥哈希不匹配');
+      throw const FormatException('Invalid mailbox package.');
     }
     if (signature == null || signature != _signature(decoded)) {
-      throw const FormatException('加密包签名验证失败');
+      throw const FormatException('Invalid mailbox package.');
     }
     final nonce = _b64Decode(decoded['nonce']?.toString() ?? '');
     final ciphertext =
@@ -200,7 +186,7 @@ class MailboxPackageService {
     );
     final inner = jsonDecode(utf8.decode(clear));
     if (inner is! Map<String, dynamic>) {
-      throw const FormatException('加密包内层格式错误');
+      throw const FormatException('Invalid mailbox package.');
     }
     final sender = inner['sender']?.toString() ?? '';
     final fileType = inner['fileType']?.toString() ?? '';
@@ -211,7 +197,172 @@ class MailboxPackageService {
         fileType.isEmpty ||
         sequence < 1 ||
         generatedAt == null) {
-      throw const FormatException('加密包内层字段不完整');
+      throw const FormatException('Invalid mailbox package.');
+    }
+    return MailboxPackageParseResult(
+      packageId: packageId,
+      message: inner['message']?.toString() ?? '',
+      sender: sender,
+      generatedAt: generatedAt,
+      fileType: fileType,
+      sequence: sequence,
+      senderPublicKeyPackageJson: inner['senderPublicKeyPackage']?.toString(),
+    );
+  }
+
+  Future<MailboxPackageBuildResult> _buildV4Package({
+    required String packageIdPrefix,
+    required String sender,
+    required String recipientPublicKeyPackageJson,
+    required IdentityKeyMaterial senderKeyMaterial,
+    required Map<String, Object?> inner,
+  }) async {
+    final recipient = parsePublicKeyPackage(recipientPublicKeyPackageJson);
+    final senderKeyPair = _x25519KeyPairFromMaterial(senderKeyMaterial);
+    final recipientPublicKey =
+        _x25519PublicKeyFromText(recipient.encryptionPublicKey);
+    final packageId =
+        '${packageIdPrefix}_${DateTime.now().microsecondsSinceEpoch}_${_randomHex(6)}';
+    final nonce = _randomBytes(12);
+    final header = <String, Object?>{
+      'packageId': packageId,
+      'version': currentPackageVersion,
+      'type': 'e2ee.mailbox.encrypted-package',
+      'algorithm': 'X25519+HKDF+ChaCha20Poly1305',
+      'nonce': _b64(nonce),
+      'sender': sender,
+      'senderKeyId': senderKeyMaterial.record.keyId,
+      'senderEncryptionPublicKey': senderKeyMaterial.record.encryptionPublicKey,
+      'senderPublicFingerprint': senderKeyMaterial.record.fingerprint,
+      'recipientKeyId': recipient.keyId,
+      'recipientUserId': recipient.userId,
+      'recipientEncryptionPublicKey': recipient.encryptionPublicKey,
+      'recipientPublicFingerprint': recipient.publicFingerprint,
+      'recipientPublicKeyPackageHash':
+          crypto.sha256.convert(utf8.encode(recipient.rawJson)).toString(),
+      'createdAt': DateTime.now().toUtc().toIso8601String(),
+    };
+    final headerJson = jsonEncode(header);
+    try {
+      final key = await _deriveV4PackageKey(
+        keyPair: senderKeyPair,
+        remotePublicKey: recipientPublicKey,
+        packageId: packageId,
+        senderPublicKey: senderKeyMaterial.record.encryptionPublicKey,
+        recipientPublicKey: recipient.encryptionPublicKey,
+      );
+      try {
+        final secretBox = await _cipher.encrypt(
+          utf8.encode(jsonEncode(inner)),
+          secretKey: key,
+          nonce: nonce,
+          aad: utf8.encode(headerJson),
+        );
+        final outer = <String, Object?>{
+          ...header,
+          'payloadCiphertext': _b64(secretBox.cipherText),
+          'payloadMac': _b64(secretBox.mac.bytes),
+        };
+        outer['senderSignature'] = _signatureV4(outer);
+        return MailboxPackageBuildResult(
+          packageId: packageId,
+          bytes: utf8.encode(jsonEncode(outer)),
+        );
+      } finally {
+        key.destroy();
+      }
+    } finally {
+      senderKeyPair.destroy();
+    }
+  }
+
+  Future<MailboxPackageParseResult> _parseV4(
+    Map<String, dynamic> decoded,
+    String packageId,
+  ) async {
+    final signature = decoded['senderSignature']?.toString();
+    if (signature == null || signature != _signatureV4(decoded)) {
+      throw const FormatException('Invalid mailbox package.');
+    }
+    final material = await _readRecipientMaterial(decoded);
+    if (material == null) {
+      throw const FormatException('Invalid mailbox package.');
+    }
+    final senderPublicKeyText =
+        decoded['senderEncryptionPublicKey']?.toString();
+    if (senderPublicKeyText == null || senderPublicKeyText.isEmpty) {
+      throw const FormatException('Invalid mailbox package.');
+    }
+    final localKeyPair = _x25519KeyPairFromMaterial(material);
+    try {
+      final key = await _deriveV4PackageKey(
+        keyPair: localKeyPair,
+        remotePublicKey: _x25519PublicKeyFromText(senderPublicKeyText),
+        packageId: packageId,
+        senderPublicKey: senderPublicKeyText,
+        recipientPublicKey: material.record.encryptionPublicKey,
+      );
+      try {
+        final header = Map<String, Object?>.from(decoded)
+          ..remove('payloadCiphertext')
+          ..remove('payloadMac')
+          ..remove('senderSignature');
+        final clear = await _cipher.decrypt(
+          SecretBox(
+            _b64Decode(decoded['payloadCiphertext']?.toString() ?? ''),
+            nonce: _b64Decode(decoded['nonce']?.toString() ?? ''),
+            mac: Mac(_b64Decode(decoded['payloadMac']?.toString() ?? '')),
+          ),
+          secretKey: key,
+          aad: utf8.encode(jsonEncode(header)),
+        );
+        final inner = jsonDecode(utf8.decode(clear));
+        if (inner is! Map<String, dynamic>) {
+          throw const FormatException('Invalid mailbox package.');
+        }
+        return _parseInner(packageId, inner);
+      } finally {
+        key.destroy();
+      }
+    } finally {
+      localKeyPair.destroy();
+    }
+  }
+
+  Future<IdentityKeyMaterial?> _readRecipientMaterial(
+    Map<String, dynamic> decoded,
+  ) async {
+    final keyId = decoded['recipientKeyId']?.toString();
+    if (keyId != null && keyId.isNotEmpty) {
+      final material = await _identityKeyManager.readMaterialByKeyId(keyId);
+      if (material != null) return material;
+    }
+    final active = await _identityKeyManager.readMaterial();
+    if (active == null) return null;
+    final recipientPublicKey =
+        decoded['recipientEncryptionPublicKey']?.toString();
+    if (recipientPublicKey != null &&
+        recipientPublicKey.isNotEmpty &&
+        recipientPublicKey != active.record.encryptionPublicKey) {
+      return null;
+    }
+    return active;
+  }
+
+  MailboxPackageParseResult _parseInner(
+    String packageId,
+    Map<String, dynamic> inner,
+  ) {
+    final sender = inner['sender']?.toString() ?? '';
+    final fileType = inner['fileType']?.toString() ?? '';
+    final sequence = int.tryParse(inner['sequence']?.toString() ?? '') ?? 0;
+    final generatedAt =
+        DateTime.tryParse(inner['generatedAt']?.toString() ?? '');
+    if (sender.isEmpty ||
+        fileType.isEmpty ||
+        sequence < 1 ||
+        generatedAt == null) {
+      throw const FormatException('Invalid mailbox package.');
     }
     return MailboxPackageParseResult(
       packageId: packageId,
@@ -296,6 +447,56 @@ class MailboxPackageService {
         .toString();
   }
 
+  String _signatureV4(Map<String, dynamic> outer) {
+    final copy = Map<String, Object?>.from(outer)..remove('senderSignature');
+    final canonical = _canonicalJson(copy);
+    final sender = outer['senderEncryptionPublicKey']?.toString() ?? '';
+    final recipient = outer['recipientEncryptionPublicKey']?.toString() ?? '';
+    final key = crypto.sha256.convert(utf8.encode('$sender|$recipient')).bytes;
+    return crypto.Hmac(crypto.sha256, key)
+        .convert(utf8.encode(canonical))
+        .toString();
+  }
+
+  Future<SecretKey> _deriveV4PackageKey({
+    required SimpleKeyPair keyPair,
+    required SimplePublicKey remotePublicKey,
+    required String packageId,
+    required String senderPublicKey,
+    required String recipientPublicKey,
+  }) async {
+    final sharedSecret = await _keyExchange.sharedSecretKey(
+      keyPair: keyPair,
+      remotePublicKey: remotePublicKey,
+    );
+    try {
+      return _hkdf.deriveKey(
+        secretKey: sharedSecret,
+        nonce: utf8.encode(_mailPackageKeySalt),
+        info: utf8.encode('$packageId|$senderPublicKey|$recipientPublicKey'),
+      );
+    } finally {
+      sharedSecret.destroy();
+    }
+  }
+
+  SimpleKeyPairData _x25519KeyPairFromMaterial(IdentityKeyMaterial material) {
+    return SimpleKeyPairData(
+      _b64Decode(material.x25519PrivateKey),
+      publicKey: _x25519PublicKeyFromText(material.record.encryptionPublicKey),
+      type: KeyPairType.x25519,
+    );
+  }
+
+  SimplePublicKey _x25519PublicKeyFromText(String value) {
+    final encoded =
+        value.startsWith('x25519:') ? value.substring('x25519:'.length) : value;
+    return SimplePublicKey(
+      _b64Decode(encoded),
+      type: KeyPairType.x25519,
+    );
+  }
+
   String _canonicalJson(Map<String, Object?> data) {
     return jsonEncode(Map.fromEntries(
         data.entries.toList()..sort((a, b) => a.key.compareTo(b.key))));
@@ -349,6 +550,7 @@ class MailboxPublicKeyPackage {
     required this.packageId,
     required this.userId,
     required this.displayName,
+    required this.keyId,
     required this.identityPublicKey,
     required this.encryptionPublicKey,
     required this.publicFingerprint,
@@ -358,6 +560,7 @@ class MailboxPublicKeyPackage {
   final String packageId;
   final String userId;
   final String displayName;
+  final String keyId;
   final String identityPublicKey;
   final String encryptionPublicKey;
   final String publicFingerprint;

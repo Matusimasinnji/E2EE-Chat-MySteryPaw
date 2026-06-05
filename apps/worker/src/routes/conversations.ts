@@ -40,7 +40,11 @@ import {
   deleteScreenshotDisableApproval
 } from "../db/queries";
 import { hmacSha256Base64Url } from "../services/crypto-safe";
-import { broadcastConversationEvent } from "../services/ws-events";
+import {
+  broadcastConversationEvent,
+  disconnectConversationSockets,
+  disconnectConversationUser
+} from "../services/ws-events";
 import { newConversationEventId, newConversationId, newKeyEnvelopeId } from "../utils/ids";
 import { fail, ok, readJson } from "../utils/json";
 import { nowUnixMs } from "../utils/time";
@@ -119,8 +123,10 @@ const canManageMembers = (role: string) => role === "owner" || role === "admin";
 const isMissingScreenshotApprovalTableError = (error: unknown) => {
   if (!(error instanceof Error)) return false;
   const msg = error.message.toLowerCase();
-  return msg.includes("screenshot_disable_approvals") &&
-    (msg.includes("no such table") || msg.includes("does not exist"));
+  return (
+    msg.includes("screenshot_disable_approvals") &&
+    (msg.includes("no such table") || msg.includes("does not exist"))
+  );
 };
 
 const createRoomCode = () => {
@@ -356,32 +362,28 @@ conversationsRoutes.post("/", async (c) => {
 
   const eventId = newConversationEventId();
   await c.env.DB.batch([
-    c.env.DB
-      .prepare(
-        `INSERT INTO conversations (
+    c.env.DB.prepare(
+      `INSERT INTO conversations (
           id, title, avatar_url, kind, current_key_version,
           created_by_user_id, created_at, updated_at, deleted_at
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      )
-      .bind(
-        conversationId,
-        parsed.data.title ?? null,
-        parsed.data.avatarUrl ?? null,
-        kind,
-        initialKeyVersion,
-        user.id,
-        now,
-        now,
-        null
-      ),
+    ).bind(
+      conversationId,
+      parsed.data.title ?? null,
+      parsed.data.avatarUrl ?? null,
+      kind,
+      initialKeyVersion,
+      user.id,
+      now,
+      now,
+      null
+    ),
     ...memberUserIds.map((memberUserId) =>
-      c.env.DB
-        .prepare(
-          `INSERT OR IGNORE INTO conversation_members (
+      c.env.DB.prepare(
+        `INSERT OR IGNORE INTO conversation_members (
             conversation_id, user_id, role, temp_alias, created_at
           ) VALUES (?, ?, ?, ?, ?)`
-        )
-        .bind(conversationId, memberUserId, memberUserId === user.id ? "owner" : "member", null, now)
+      ).bind(conversationId, memberUserId, memberUserId === user.id ? "owner" : "member", null, now)
     ),
     ...(hasInitialGroupKeys
       ? keyVersionStatements(c.env.DB, {
@@ -485,13 +487,11 @@ conversationsRoutes.patch("/:conversationId", async (c) => {
   const now = nowUnixMs();
   const eventId = newConversationEventId();
   await c.env.DB.batch([
-    c.env.DB
-      .prepare(
-        `UPDATE conversations
+    c.env.DB.prepare(
+      `UPDATE conversations
         SET title = ?, updated_at = ?
         WHERE id = ? AND deleted_at IS NULL`
-      )
-      .bind(parsed.data.title, now, params.data.conversationId),
+    ).bind(parsed.data.title, now, params.data.conversationId),
     eventStatement(c.env.DB, {
       id: eventId,
       conversationId: params.data.conversationId,
@@ -533,11 +533,17 @@ conversationsRoutes.get("/:conversationId/members", async (c) => {
     return fail(c, 404, "CONVERSATION_NOT_FOUND", "Conversation was not found.");
   }
 
-  const members = await listConversationMembersIncludingRetained(c.env.DB, parsed.data.conversationId);
+  const members = await listConversationMembersIncludingRetained(
+    c.env.DB,
+    parsed.data.conversationId
+  );
   return ok(c, {
     members: members.results.map((member) => ({
       userId: member.user_id,
+      email: member.email ?? "",
       displayName: member.display_name ?? "",
+      contactCode: member.contact_code ?? null,
+      isGuest: member.is_guest === 1,
       role: member.role,
       tempAlias: member.temp_alias,
       joinedAt: member.created_at,
@@ -586,22 +592,20 @@ conversationsRoutes.post("/:conversationId/members", async (c) => {
   }
   const eventId = newConversationEventId();
   await c.env.DB.batch([
-    c.env.DB
-      .prepare(
-        `INSERT OR IGNORE INTO conversation_members (
+    c.env.DB.prepare(
+      `INSERT OR IGNORE INTO conversation_members (
           conversation_id, user_id, role, temp_alias, created_at
         ) VALUES (?, ?, ?, ?, ?)`
-      )
-      .bind(params.data.conversationId, parsed.data.memberUserId, "member", null, now),
+    ).bind(params.data.conversationId, parsed.data.memberUserId, "member", null, now),
     ...keyVersionStatements(c.env.DB, {
-    conversationId: params.data.conversationId,
-    keyVersion: parsed.data.keyVersion,
-    actorUserId: user.id,
-    senderDeviceId: null,
-    reason: "member_added",
-    createdAt: now,
-    envelopes: parsed.data.keyEnvelopes
-  }),
+      conversationId: params.data.conversationId,
+      keyVersion: parsed.data.keyVersion,
+      actorUserId: user.id,
+      senderDeviceId: null,
+      reason: "member_added",
+      createdAt: now,
+      envelopes: parsed.data.keyEnvelopes
+    }),
     eventStatement(c.env.DB, {
       id: eventId,
       conversationId: params.data.conversationId,
@@ -673,26 +677,29 @@ conversationsRoutes.delete("/:conversationId/members/:memberUserId", async (c) =
     ) ||
     !(await assertKeyEnvelopeRecipients(c.env.DB, parsed.data.keyEnvelopes, expectedUserIds))
   ) {
-    return fail(c, 422, "INVALID_KEY_ENVELOPES", "Key envelopes must cover remaining active member devices.");
+    return fail(
+      c,
+      422,
+      "INVALID_KEY_ENVELOPES",
+      "Key envelopes must cover remaining active member devices."
+    );
   }
   const eventId = newConversationEventId();
   await c.env.DB.batch([
-    c.env.DB
-      .prepare(
-        keepHistory && allowRetain
-          ? `UPDATE conversation_members
+    c.env.DB.prepare(
+      keepHistory && allowRetain
+        ? `UPDATE conversation_members
             SET removed_at = ?, retain_history = ?
             WHERE conversation_id = ? AND user_id = ? AND removed_at IS NULL`
-          : `UPDATE conversation_members
+        : `UPDATE conversation_members
             SET removed_at = ?
             WHERE conversation_id = ? AND user_id = ? AND removed_at IS NULL`
-      )
-      .bind(
-        now,
-        ...(keepHistory && allowRetain ? [1] : []),
-        params.data.conversationId,
-        params.data.memberUserId
-      ),
+    ).bind(
+      now,
+      ...(keepHistory && allowRetain ? [1] : []),
+      params.data.conversationId,
+      params.data.memberUserId
+    ),
     ...keyVersionStatements(c.env.DB, {
       conversationId: params.data.conversationId,
       keyVersion: parsed.data.keyVersion,
@@ -718,6 +725,7 @@ conversationsRoutes.delete("/:conversationId/members/:memberUserId", async (c) =
     eventId,
     timestamp: now
   });
+  await disconnectConversationUser(c.env, params.data.conversationId, params.data.memberUserId);
 
   return ok(c, { keyVersion: parsed.data.keyVersion, keepHistory: keepHistory && allowRetain });
 });
@@ -756,13 +764,11 @@ conversationsRoutes.post("/:conversationId/owner", async (c) => {
   }
 
   const now = nowUnixMs();
-  if (conversation.kind === "group" && (transferKeyVersion ?? 0) <= (conversation.current_key_version ?? 0)) {
-    return fail(
-      c,
-      409,
-      "STALE_KEY_VERSION",
-      "Key version must be newer than the current version."
-    );
+  if (
+    conversation.kind === "group" &&
+    (transferKeyVersion ?? 0) <= (conversation.current_key_version ?? 0)
+  ) {
+    return fail(c, 409, "STALE_KEY_VERSION", "Key version must be newer than the current version.");
   }
   if (conversation.kind === "group") {
     const currentMembers = await listConversationMembers(c.env.DB, params.data.conversationId);
@@ -773,7 +779,12 @@ conversationsRoutes.post("/:conversationId/owner", async (c) => {
         currentMembers.results.map((member) => member.user_id)
       ))
     ) {
-      return fail(c, 422, "INVALID_KEY_ENVELOPES", "Key envelopes must cover active member devices.");
+      return fail(
+        c,
+        422,
+        "INVALID_KEY_ENVELOPES",
+        "Key envelopes must cover active member devices."
+      );
     }
   }
   const eventId = newConversationEventId();
@@ -789,20 +800,16 @@ conversationsRoutes.post("/:conversationId/owner", async (c) => {
           envelopes: transferKeyEnvelopes ?? []
         })
       : []),
-    c.env.DB
-      .prepare(
-        `UPDATE conversation_members
+    c.env.DB.prepare(
+      `UPDATE conversation_members
         SET role = ?
         WHERE conversation_id = ? AND user_id = ? AND removed_at IS NULL`
-      )
-      .bind("admin", params.data.conversationId, user.id),
-    c.env.DB
-      .prepare(
-        `UPDATE conversation_members
+    ).bind("admin", params.data.conversationId, user.id),
+    c.env.DB.prepare(
+      `UPDATE conversation_members
         SET role = ?
         WHERE conversation_id = ? AND user_id = ? AND removed_at IS NULL`
-      )
-      .bind("owner", params.data.conversationId, parsed.data.newOwnerUserId),
+    ).bind("owner", params.data.conversationId, parsed.data.newOwnerUserId),
     eventStatement(c.env.DB, {
       id: eventId,
       conversationId: params.data.conversationId,
@@ -858,13 +865,11 @@ conversationsRoutes.delete("/:conversationId", async (c) => {
       keyVersion: null,
       createdAt: now
     }),
-    c.env.DB
-      .prepare(
-        `UPDATE conversations
+    c.env.DB.prepare(
+      `UPDATE conversations
         SET deleted_at = ?, updated_at = ?
         WHERE id = ? AND deleted_at IS NULL`
-      )
-      .bind(now, now, params.data.conversationId)
+    ).bind(now, now, params.data.conversationId)
   ]);
   await broadcastConversationEvent(c.env, {
     type: "conversation_dissolved",
@@ -872,6 +877,7 @@ conversationsRoutes.delete("/:conversationId", async (c) => {
     eventId,
     timestamp: now
   });
+  await disconnectConversationSockets(c.env, params.data.conversationId);
 
   return ok(c, { deletedAt: now });
 });
@@ -1022,7 +1028,10 @@ conversationsRoutes.get("/:conversationId/member-keys", async (c) => {
     string,
     {
       userId: string;
+      email: string;
       displayName: string;
+      contactCode: string | null;
+      isGuest: boolean;
       devices: Array<{
         keyId: string;
         deviceId: string;
@@ -1041,7 +1050,10 @@ conversationsRoutes.get("/:conversationId/member-keys", async (c) => {
   for (const row of result.results) {
     const member = members.get(row.user_id) ?? {
       userId: row.user_id,
+      email: row.email ?? "",
       displayName: row.display_name,
+      contactCode: row.contact_code ?? null,
+      isGuest: row.is_guest === 1,
       devices: []
     };
     member.devices.push({
@@ -1141,7 +1153,12 @@ conversationsRoutes.patch("/:conversationId/settings", async (c) => {
       actor != null &&
       (actor.role === "owner" || actor.role === "member");
     if (!canEditDirect) {
-      return fail(c, 403, "CONVERSATION_ACCESS_DENIED", "Only the group owner can modify settings.");
+      return fail(
+        c,
+        403,
+        "CONVERSATION_ACCESS_DENIED",
+        "Only the group owner can modify settings."
+      );
     }
   }
   if (parsed.data.allowRetainHistoryOnLeave !== undefined) {
@@ -1304,9 +1321,9 @@ conversationsRoutes.patch("/:conversationId/settings", async (c) => {
   }
   return ok(c, {
     allowRetainHistoryOnLeave:
-      parsed.data.allowRetainHistoryOnLeave ?? (conversation.allow_retain_history_on_leave !== 0),
+      parsed.data.allowRetainHistoryOnLeave ?? conversation.allow_retain_history_on_leave !== 0,
     screenshotProtectionEnabled:
-      parsed.data.screenshotProtectionEnabled ?? (conversation.screenshot_protection_enabled !== 0)
+      parsed.data.screenshotProtectionEnabled ?? conversation.screenshot_protection_enabled !== 0
   });
 });
 

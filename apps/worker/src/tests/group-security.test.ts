@@ -248,7 +248,13 @@ describe("group membership and key-rotation security", () => {
 
     const ws = await app.request(
       `/ws/rooms/${conversationId}`,
-      { headers: { Cookie: bob.cookie, Upgrade: "websocket" } },
+      {
+        headers: {
+          Cookie: bob.cookie,
+          Upgrade: "websocket",
+          Origin: "http://localhost"
+        }
+      },
       env
     );
     const memberKeys = await app.request(
@@ -267,7 +273,7 @@ describe("group membership and key-rotation security", () => {
     expect(keyEnvelopes.status).toBe(403);
   });
 
-  it("authenticates websocket rooms with bearer and query session tokens", async () => {
+  it("authenticates websocket rooms with bearer tokens and rejects query-token fallback", async () => {
     const db = new TestD1Database();
     const app = createApp();
     const env = createTestEnv(db);
@@ -296,6 +302,17 @@ describe("group membership and key-rotation security", () => {
       { headers: { Upgrade: "websocket" } },
       env
     );
+    const cookieAuthenticated = await app.request(
+      `/ws/rooms/${conversationId}`,
+      {
+        headers: {
+          Cookie: alice.cookie,
+          Upgrade: "websocket",
+          Origin: "http://localhost"
+        }
+      },
+      env
+    );
     const nonMember = await app.request(
       `/ws/rooms/${conversationId}`,
       { headers: { Authorization: `Bearer ${carolToken}`, Upgrade: "websocket" } },
@@ -306,8 +323,34 @@ describe("group membership and key-rotation security", () => {
     expect(carolToken).toBeTruthy();
     expect(unauthenticated.status).toBe(401);
     expect(bearerAuthenticated.status).toBe(204);
-    expect(queryAuthenticated.status).toBe(204);
+    expect(queryAuthenticated.status).toBe(401);
+    expect(cookieAuthenticated.status).toBe(204);
     expect(nonMember.status).toBe(404);
+  });
+
+  it("rejects websocket cookie upgrades from disallowed origins", async () => {
+    const db = new TestD1Database();
+    const app = createApp();
+    const env = createTestEnv(db);
+    const alice = await register(app, env, "alice@example.com", "Alice");
+    const bob = await register(app, env, "bob@example.com", "Bob");
+    seedActiveDeviceKey(db, alice, "alice");
+    seedActiveDeviceKey(db, bob, "bob");
+    const { body } = await createGroup(app, env, alice, bob);
+
+    const response = await app.request(
+      `/ws/rooms/${body.data.conversation.id}`,
+      {
+        headers: {
+          Cookie: alice.cookie,
+          Upgrade: "websocket",
+          Origin: "https://evil.example"
+        }
+      },
+      env
+    );
+
+    expect(response.status).toBe(403);
   });
 
   it("retained-history members can only read messages/events at or before removed_at", async () => {

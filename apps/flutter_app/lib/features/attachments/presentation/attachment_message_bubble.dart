@@ -11,7 +11,6 @@ import '../../../core/auth/session_controller.dart';
 import '../../../core/platform/platform_info.dart';
 import '../../conversations/data/conversation_cache_repository.dart';
 import '../../conversations/data/conversation_dtos.dart';
-import '../../conversations/data/conversation_local_settings.dart';
 import '../../conversations/presentation/widgets/swipe_reply_container.dart';
 import '../data/attachment_crypto.dart';
 import '../data/attachment_dtos.dart';
@@ -23,6 +22,7 @@ class AttachmentMessageBubble extends ConsumerStatefulWidget {
     required this.message,
     required this.payload,
     required this.isMine,
+    this.senderName,
     this.onReply,
     this.onRecall,
     super.key,
@@ -31,6 +31,7 @@ class AttachmentMessageBubble extends ConsumerStatefulWidget {
   final CiphertextMessage message;
   final AttachmentMessagePayload payload;
   final bool isMine;
+  final String? senderName;
   final VoidCallback? onReply;
   final VoidCallback? onRecall;
 
@@ -59,15 +60,7 @@ class _AttachmentMessageBubbleState
   Future<bool> _shouldAutoDownload() async {
     final userId = ref.read(sessionControllerProvider).user?.id;
     if (userId == null) return false;
-    if (widget.payload.type == AttachmentKind.sticker) return true;
-    if (widget.message.senderUserId == userId) return true;
-    final threshold = await ref
-        .read(conversationLocalSettingsProvider)
-        .autoDownloadBytesForConversation(
-          userId,
-          widget.message.conversationId,
-        );
-    return threshold > 0 && widget.payload.originalSize <= threshold;
+    return true;
   }
 
   Future<void> _startDownload() async {
@@ -104,11 +97,7 @@ class _AttachmentMessageBubbleState
     void Function(int received, int total)? onReceiveProgress,
   }) async {
     final userId = ref.read(sessionControllerProvider).user?.id;
-    final useLocalCache = userId != null &&
-        !await ref
-            .read(conversationLocalSettingsProvider)
-            .alwaysDecryptOnOpen(userId, widget.message.conversationId);
-    if (useLocalCache) {
+    if (userId != null) {
       final cached = await ref
           .read(conversationCacheRepositoryProvider)
           .readAttachmentBytes(userId, widget.payload.attachmentId);
@@ -134,7 +123,7 @@ class _AttachmentMessageBubbleState
         originalSize: widget.payload.originalSize,
       ),
     );
-    if (useLocalCache) {
+    if (userId != null) {
       await ref
           .read(conversationCacheRepositoryProvider)
           .writeAttachmentBytes(userId, widget.payload.attachmentId, bytes);
@@ -365,6 +354,9 @@ class _AttachmentMessageBubbleState
       );
     }
     if (!snapshot.hasData) {
+      if (widget.payload.type == AttachmentKind.sticker) {
+        return const _StickerPlaceholder();
+      }
       if (widget.payload.type == AttachmentKind.file) {
         return _FileCard(
           name: _displayName,
@@ -374,6 +366,7 @@ class _AttachmentMessageBubbleState
       }
       return _AttachmentDownloadCard(
         payload: widget.payload,
+        size: _visualSizeForPayload(widget.payload),
         progress: _downloadProgress,
         onTap: _startDownload,
       );
@@ -383,6 +376,7 @@ class _AttachmentMessageBubbleState
     return switch (widget.payload.type) {
       AttachmentKind.image => _ImageThumbnail(
           bytes: bytes,
+          size: _visualSizeForPayload(widget.payload),
           tag: widget.payload.attachmentId,
           onTap: () => _openImageViewer(bytes),
         ),
@@ -417,32 +411,76 @@ class _AttachmentMessageBubbleState
       AttachmentKind.video => widget.onReply,
     };
 
+    final content = _bytesFuture == null
+        ? pendingBody
+        : FutureBuilder<Uint8List>(
+            future: _bytesFuture,
+            builder: (context, snapshot) => _buildBody(snapshot),
+          );
+    final bubble = widget.senderName == null || widget.isMine
+        ? content
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(left: 4, bottom: 4),
+                child: Text(
+                  widget.senderName!,
+                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                        color: Theme.of(context).colorScheme.primary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                ),
+              ),
+              content,
+            ],
+          );
+
     return SwipeReplyContainer(
       onReply: widget.onReply,
       child: GestureDetector(
         onLongPress: longPressHandler,
         child: Align(
           alignment: alignment,
-          child: _bytesFuture == null
-              ? pendingBody
-              : FutureBuilder<Uint8List>(
-                  future: _bytesFuture,
-                  builder: (context, snapshot) => _buildBody(snapshot),
-                ),
+          child: bubble,
         ),
       ),
     );
   }
 }
 
+Size _visualSizeForPayload(AttachmentMessagePayload payload) {
+  if (payload.type == AttachmentKind.sticker) {
+    return const Size.square(160);
+  }
+  if (payload.type == AttachmentKind.video) {
+    return const Size(280, 158);
+  }
+  if (payload.type != AttachmentKind.image) {
+    return const Size(280, 88);
+  }
+  final width = payload.width ?? 0;
+  final height = payload.height ?? 0;
+  if (width <= 0 || height <= 0) {
+    return const Size(240, 180);
+  }
+  final ratio = width / height;
+  final targetWidth = ratio >= 1 ? 240.0 : (240.0 * ratio).clamp(120.0, 240.0);
+  final targetHeight = ratio >= 1 ? (240.0 / ratio).clamp(120.0, 240.0) : 240.0;
+  return Size(targetWidth, targetHeight);
+}
+
 class _AttachmentDownloadCard extends StatelessWidget {
   const _AttachmentDownloadCard({
     required this.payload,
+    required this.size,
     required this.progress,
     required this.onTap,
   });
 
   final AttachmentMessagePayload payload;
+  final Size size;
   final double? progress;
   final VoidCallback onTap;
 
@@ -450,11 +488,12 @@ class _AttachmentDownloadCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final downloading = progress != null;
-    final isImage = payload.type == AttachmentKind.image;
+    final hasPreview = payload.type == AttachmentKind.image ||
+        payload.type == AttachmentKind.video;
 
     return ConstrainedBox(
       constraints: BoxConstraints(
-        maxWidth: isImage ? 240 : 280,
+        maxWidth: hasPreview ? size.width : 280,
       ),
       child: InkWell(
         borderRadius: BorderRadius.circular(18),
@@ -470,16 +509,18 @@ class _AttachmentDownloadCard extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (isImage)
+                if (hasPreview)
                   ClipRRect(
                     borderRadius: BorderRadius.circular(14),
                     child: Container(
-                      height: 156,
-                      width: double.infinity,
+                      height: size.height,
+                      width: size.width,
                       color: scheme.surfaceContainer,
                       alignment: Alignment.center,
                       child: Icon(
-                        Icons.image_outlined,
+                        payload.type == AttachmentKind.video
+                            ? Icons.videocam_outlined
+                            : Icons.image_outlined,
                         size: 42,
                         color: scheme.onSurfaceVariant,
                       ),
@@ -536,18 +577,21 @@ class _AttachmentDownloadCard extends StatelessWidget {
 class _ImageThumbnail extends StatelessWidget {
   const _ImageThumbnail({
     required this.bytes,
+    required this.size,
     required this.tag,
     required this.onTap,
   });
 
   final Uint8List bytes;
+  final Size size;
   final String tag;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 240, maxHeight: 320),
+    return SizedBox(
+      width: size.width,
+      height: size.height,
       child: GestureDetector(
         onTap: onTap,
         child: Hero(
@@ -556,9 +600,28 @@ class _ImageThumbnail extends StatelessWidget {
             borderRadius: BorderRadius.circular(18),
             child: Image.memory(
               bytes,
+              width: size.width,
+              height: size.height,
               fit: BoxFit.cover,
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _StickerPlaceholder extends StatelessWidget {
+  const _StickerPlaceholder();
+
+  @override
+  Widget build(BuildContext context) {
+    return const SizedBox.square(
+      dimension: 160,
+      child: Center(
+        child: SizedBox.square(
+          dimension: 22,
+          child: CircularProgressIndicator(strokeWidth: 2),
         ),
       ),
     );

@@ -54,7 +54,7 @@
 				"APP_ENV": "production",
 				"ALLOWED_ORIGINS": "https://api.mysterypawapi.dpdns.org,https://e2ee-chat-web-6nr.pages.dev,https://e1de7f72.e2ee-chat-web-6nr.pages.dev,https://e2ee-chat-web-6nr-3bl.pages.dev,https://133c28d1.e2ee-chat-web-6nr-3bl.pages.dev,https://2eb6a992.e2ee-chat-web-6nr-3bl.pages.dev,https://e4b8fe0e.e2ee-chat-web-6nr-3bl.pages.dev",
 				"COOKIE_SECURE": "true",
-				"TURNSTILE_ENABLED": "false",
+				"TURNSTILE_ENABLED": "true",
 				"R2_BUCKET_NAME": "e2ee-chat-attachments-production",
 				"R2_ACCOUNT_ID": "c30028092337fc1ba962b72c631a76c2"
 			},

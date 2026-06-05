@@ -165,6 +165,7 @@ class ContactEntry {
     String? email,
     String? displayName,
     String? contactCode,
+    bool? isGuest,
     String? remark,
     String? conversationId,
     bool? blocked,
@@ -176,7 +177,7 @@ class ContactEntry {
       email: email ?? this.email,
       displayName: displayName ?? this.displayName,
       contactCode: contactCode ?? this.contactCode,
-      isGuest: isGuest,
+      isGuest: isGuest ?? this.isGuest,
       remark: remark ?? this.remark,
       conversationId: conversationId ?? this.conversationId,
       blocked: blocked ?? this.blocked,
@@ -245,6 +246,7 @@ class ContactRepository {
                     entry.contactCode!.trim().isNotEmpty)
                 ? entry.contactCode!.trim()
                 : existing.contactCode,
+            isGuest: entry.isGuest || existing.isGuest,
             remark: entry.remark ?? existing.remark,
             conversationId: entry.conversationId ?? existing.conversationId,
             preferredContactKind:

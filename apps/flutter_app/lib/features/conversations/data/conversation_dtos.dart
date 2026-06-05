@@ -73,6 +73,9 @@ class ConversationMemberKeys {
     required this.userId,
     required this.displayName,
     required this.devices,
+    this.email = '',
+    this.contactCode,
+    this.isGuest = false,
     this.role,
     this.tempAlias,
     this.joinedAt,
@@ -84,7 +87,10 @@ class ConversationMemberKeys {
     final devices = json['devices'];
     return ConversationMemberKeys(
       userId: json['userId'].toString(),
+      email: json['email']?.toString() ?? '',
       displayName: json['displayName'].toString(),
+      contactCode: json['contactCode']?.toString(),
+      isGuest: json['isGuest'] == true,
       role: json['role']?.toString(),
       tempAlias: int.tryParse(json['tempAlias'].toString()),
       joinedAt: json['joinedAt'] == null
@@ -108,7 +114,10 @@ class ConversationMemberKeys {
   }
 
   final String userId;
+  final String email;
   final String displayName;
+  final String? contactCode;
+  final bool isGuest;
   final List<DevicePublicKeys> devices;
   final String? role;
   final int? tempAlias;

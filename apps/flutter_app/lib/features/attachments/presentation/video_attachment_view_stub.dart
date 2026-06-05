@@ -21,8 +21,8 @@ class VideoAttachmentView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    return ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 320),
+    return SizedBox(
+      width: 280,
       child: DecoratedBox(
         decoration: BoxDecoration(
           color: isMine

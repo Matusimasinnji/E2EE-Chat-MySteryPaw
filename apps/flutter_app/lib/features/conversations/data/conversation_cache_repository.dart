@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
-import '../../../core/sync/sync_settings.dart';
 import 'conversation_dtos.dart';
 
 final conversationCacheRepositoryProvider =
@@ -37,14 +36,9 @@ class ConversationCacheStorageStats {
 class ConversationCacheRepository {
   ConversationCacheRepository({
     FlutterSecureStorage? storage,
-    SyncSettingsRepository? settingsRepository,
-  })  : _storage = storage ?? const FlutterSecureStorage(),
-        _settingsRepository = settingsRepository ??
-            SyncSettingsRepository(store: SecureSyncSettingsStore());
+  }) : _storage = storage ?? const FlutterSecureStorage();
 
   final FlutterSecureStorage _storage;
-  final SyncSettingsRepository _settingsRepository;
-  final Map<String, Map<String, String>> _sessionPlaintext = {};
 
   String _conversationsKey(String userId) => 'chatCache.$userId.conversations';
   String _messagesKey(String userId, String conversationId) =>
@@ -151,28 +145,9 @@ class ConversationCacheRepository {
     String conversationId,
     String messageId,
   ) async {
-    final settings = await _settingsRepository.load();
-    final sessionKey = '$userId:$conversationId';
-    if (settings.plaintextCacheMode == PlaintextCacheMode.session) {
-      return _sessionPlaintext[sessionKey]?[messageId];
-    }
-    if (settings.plaintextCacheMode == PlaintextCacheMode.none) {
-      return null;
-    }
-    final index = Map<String, Map<String, Object?>>.of(
-      await _readPlaintextEntries(userId, conversationId),
-    );
+    final index = await _readPlaintextEntries(userId, conversationId);
     final entry = index[messageId];
-    final writtenAt = int.tryParse(entry?['writtenAt']?.toString() ?? '') ?? 0;
-    if (entry == null ||
-        writtenAt <= 0 ||
-        DateTime.now().millisecondsSinceEpoch - writtenAt >
-            const Duration(minutes: 15).inMilliseconds) {
-      index.remove(messageId);
-      await _storage.write(
-        key: _plaintextKey(userId, conversationId),
-        value: jsonEncode(index),
-      );
+    if (entry == null) {
       return null;
     }
     return entry['text']?.toString();
@@ -184,15 +159,6 @@ class ConversationCacheRepository {
     String messageId,
     String plaintext,
   ) async {
-    final settings = await _settingsRepository.load();
-    final sessionKey = '$userId:$conversationId';
-    if (settings.plaintextCacheMode == PlaintextCacheMode.none) {
-      return;
-    }
-    if (settings.plaintextCacheMode == PlaintextCacheMode.session) {
-      (_sessionPlaintext[sessionKey] ??= {})[messageId] = plaintext;
-      return;
-    }
     final index = Map<String, Map<String, Object?>>.of(
       await _readPlaintextEntries(userId, conversationId),
     );
@@ -211,7 +177,6 @@ class ConversationCacheRepository {
     String conversationId,
     String messageId,
   ) async {
-    _sessionPlaintext['$userId:$conversationId']?.remove(messageId);
     final index = Map<String, Map<String, Object?>>.of(
       await _readPlaintextEntries(userId, conversationId),
     );
@@ -286,7 +251,6 @@ class ConversationCacheRepository {
     for (final key in all.keys.where((key) => key.startsWith(prefix))) {
       await _storage.delete(key: key);
     }
-    _sessionPlaintext.removeWhere((key, _) => key.startsWith('$userId:'));
   }
 
   Future<void> clearAttachmentBytes(String userId) async {
@@ -322,7 +286,6 @@ class ConversationCacheRepository {
     );
     await _storage.delete(key: _messagesKey(userId, conversationId));
     await _storage.delete(key: _plaintextKey(userId, conversationId));
-    _sessionPlaintext.remove('$userId:$conversationId');
   }
 
   Future<void> clearAll(String userId) async {
@@ -330,7 +293,6 @@ class ConversationCacheRepository {
     for (final conversation in conversations) {
       await _storage.delete(key: _messagesKey(userId, conversation.id));
       await _storage.delete(key: _plaintextKey(userId, conversation.id));
-      _sessionPlaintext.remove('$userId:${conversation.id}');
     }
     await _storage.delete(key: _conversationsKey(userId));
     await _storage.delete(key: _hiddenKey(userId));

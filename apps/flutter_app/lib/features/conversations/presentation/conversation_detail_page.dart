@@ -572,6 +572,7 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
   }
 
   void _mergeInitialMessages(List<CiphertextMessage> messages, bool hasMore) {
+    final wasEmpty = _accumulatedMessages.isEmpty;
     final atBottom = _scrollController.hasClients
         ? (_scrollController.position.maxScrollExtent -
                 _scrollController.offset) <
@@ -588,7 +589,7 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
       ]..sort((a, b) => a.createdAt.compareTo(b.createdAt));
       _hasMoreOlder = hasMore;
     });
-    if (atBottom && widget.focusMessageId == null) {
+    if (!wasEmpty && atBottom && widget.focusMessageId == null) {
       _scrollToLatest();
     }
   }
@@ -597,7 +598,11 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
     if (_isLoadingHistory || !_hasMoreOlder) return;
     if (_accumulatedMessages.isEmpty) return;
     setState(() => _isLoadingHistory = true);
-    final oldLength = _accumulatedMessages.length;
+    final oldMaxExtent = _scrollController.hasClients
+        ? _scrollController.position.maxScrollExtent
+        : 0.0;
+    final oldOffset =
+        _scrollController.hasClients ? _scrollController.offset : 0.0;
     try {
       final oldest = _accumulatedMessages.first;
       final result = await ref
@@ -618,12 +623,15 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
       });
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || !_scrollController.hasClients) return;
-        final addedCount = _accumulatedMessages.length - oldLength;
-        if (addedCount > 0) {
-          _scrollController.jumpTo(
-            _scrollController.offset + (addedCount * 96.0),
-          );
-        }
+        final nextMaxExtent = _scrollController.position.maxScrollExtent;
+        final delta = nextMaxExtent - oldMaxExtent;
+        if (delta <= 0) return;
+        _scrollController.jumpTo(
+          (oldOffset + delta).clamp(
+            0.0,
+            _scrollController.position.maxScrollExtent,
+          ),
+        );
       });
     } catch (_) {
       if (mounted) setState(() => _isLoadingHistory = false);
@@ -1156,16 +1164,11 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
                 width: width,
                 height: height,
               );
-      final alwaysDecrypt = await ref
-          .read(conversationLocalSettingsProvider)
-          .alwaysDecryptOnOpen(senderUserId, widget.conversationId);
-      if (!alwaysDecrypt) {
-        try {
-          await ref
-              .read(conversationCacheRepositoryProvider)
-              .writeAttachmentBytes(senderUserId, payload.attachmentId, bytes);
-        } catch (_) {}
-      }
+      try {
+        await ref
+            .read(conversationCacheRepositoryProvider)
+            .writeAttachmentBytes(senderUserId, payload.attachmentId, bytes);
+      } catch (_) {}
       await _sendPlaintextPayload(
         plaintext: payload.encodeForMessage(),
         senderUserId: senderUserId,
@@ -1879,9 +1882,12 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
       final profile = byUserId[member.userId];
       byUserId[member.userId] = ConversationMemberKeys(
         userId: member.userId,
+        email: member.email.isNotEmpty ? member.email : (profile?.email ?? ''),
         displayName: member.displayName.isNotEmpty
             ? member.displayName
             : (profile?.displayName ?? ''),
+        contactCode: member.contactCode ?? profile?.contactCode,
+        isGuest: member.isGuest || (profile?.isGuest ?? false),
         devices: member.devices,
         role: member.role ?? profile?.role,
         tempAlias: member.tempAlias ?? profile?.tempAlias,
@@ -2011,9 +2017,12 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
       final keyed = keyedByUserId[profile.userId]!;
       return ConversationMemberKeys(
         userId: profile.userId,
+        email: profile.email.isNotEmpty ? profile.email : keyed.email,
         displayName: profile.displayName.isNotEmpty
             ? profile.displayName
             : keyed.displayName,
+        contactCode: profile.contactCode ?? keyed.contactCode,
+        isGuest: profile.isGuest || keyed.isGuest,
         devices: keyed.devices
             .where((device) => device.isActive)
             .toList(growable: false),
@@ -2377,12 +2386,6 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
     final settings = ref.read(conversationLocalSettingsProvider);
     final remark =
         await settings.readRemark(currentUserId, widget.conversationId) ?? '';
-    var alwaysDecrypt = await settings.alwaysDecryptOnOpen(
-        currentUserId, widget.conversationId);
-    var savePeerPlaintext =
-        await settings.savePeerPlaintext(currentUserId, widget.conversationId);
-    var autoDownloadBytes = await settings.autoDownloadBytesForConversation(
-        currentUserId, widget.conversationId);
     var secureScreen = false;
     var screenshotDisablePending = false;
     String? screenshotDisableRequestedByUserId;
@@ -2549,20 +2552,6 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
                         unawaited(_setPinned(currentUserId, !pinned));
                       },
                     ),
-                  SwitchListTile(
-                    secondary: const Icon(Icons.lock_clock_outlined),
-                    title: const Text('每次进入都重新解密'),
-                    subtitle: const Text('关闭后优先使用本机已保存的自己发送内容'),
-                    value: alwaysDecrypt,
-                    onChanged: (value) {
-                      setSheetState(() => alwaysDecrypt = value);
-                      unawaited(settings.setAlwaysDecryptOnOpen(
-                        currentUserId,
-                        widget.conversationId,
-                        value,
-                      ));
-                    },
-                  ),
                   if (conversation?.kind == 'direct' &&
                       screenshotDisablePending &&
                       screenshotDisableRequestedByUserId != null &&
@@ -2628,21 +2617,6 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
                       title: Text('已发送关闭截图保护请求'),
                       subtitle: Text('需要对方同意后才会关闭截图/录屏保护'),
                     ),
-                  SwitchListTile(
-                    secondary: const Icon(Icons.save_alt_outlined),
-                    title: const Text('允许本机搜索此聊天'),
-                    subtitle:
-                        const Text('开启后，已解密消息会保存在此设备，用于搜索和减少重复解密。不会上传到服务器。'),
-                    value: savePeerPlaintext,
-                    onChanged: (value) {
-                      setSheetState(() => savePeerPlaintext = value);
-                      unawaited(settings.setSavePeerPlaintext(
-                        currentUserId,
-                        widget.conversationId,
-                        value,
-                      ));
-                    },
-                  ),
                   SwitchListTile(
                     secondary: const Icon(Icons.no_photography_outlined),
                     title: const Text('禁止截图和录屏预览'),
@@ -2730,52 +2704,6 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
                       },
                     ),
                   ListTile(
-                    leading: const Icon(Icons.download_for_offline_outlined),
-                    title: const Text('附件自动下载阈值'),
-                    subtitle: Text(autoDownloadBytes <= 0
-                        ? '不自动下载'
-                        : '小于 ${_formatBytes(autoDownloadBytes)} 自动下载'),
-                    onTap: () async {
-                      final next = await showModalBottomSheet<int>(
-                        context: context,
-                        showDragHandle: true,
-                        builder: (context) => SafeArea(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              ListTile(
-                                title: const Text('不自动下载'),
-                                onTap: () => Navigator.of(context).pop(0),
-                              ),
-                              ListTile(
-                                title: const Text('小于 1 MB'),
-                                onTap: () =>
-                                    Navigator.of(context).pop(1024 * 1024),
-                              ),
-                              ListTile(
-                                title: const Text('小于 10 MB'),
-                                onTap: () =>
-                                    Navigator.of(context).pop(10 * 1024 * 1024),
-                              ),
-                              ListTile(
-                                title: const Text('小于 50 MB'),
-                                onTap: () =>
-                                    Navigator.of(context).pop(50 * 1024 * 1024),
-                              ),
-                            ],
-                          ),
-                        ),
-                      );
-                      if (next == null) return;
-                      setSheetState(() => autoDownloadBytes = next);
-                      unawaited(settings.setAutoDownloadBytesForConversation(
-                        currentUserId,
-                        widget.conversationId,
-                        next,
-                      ));
-                    },
-                  ),
-                  ListTile(
                     leading: const Icon(Icons.edit_note_outlined),
                     title: const Text('备注'),
                     subtitle: Text(remark.isEmpty ? '未设置' : remark),
@@ -2820,16 +2748,23 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
                                 currentUserId,
                                 ContactEntry(
                                   id: peerMember.userId,
-                                  email: existing?.email ?? '',
+                                  email: peerMember.email.isNotEmpty
+                                      ? peerMember.email
+                                      : (existing?.email ?? ''),
                                   displayName: peerMember.displayName,
-                                  contactCode: existing?.effectiveContactCode,
-                                  isGuest: existing?.isGuest ?? false,
+                                  contactCode: peerMember.contactCode ??
+                                      existing?.effectiveContactCode,
+                                  isGuest: peerMember.isGuest ||
+                                      (existing?.isGuest ?? false),
                                   remark: remark.isEmpty ? null : remark,
                                   conversationId: widget.conversationId,
                                   preferredContactKind:
-                                      existing?.preferredContactKind,
+                                      peerMember.contactCode != null
+                                          ? 'contactCode'
+                                          : existing?.preferredContactKind,
                                   preferredContactValue:
-                                      existing?.preferredContactValue,
+                                      peerMember.contactCode ??
+                                          existing?.preferredContactValue,
                                 ),
                               );
                           ref.invalidate(contactsProvider);
@@ -4645,10 +4580,11 @@ class _DecryptingMessageBubble extends ConsumerWidget {
       }
       for (final member in members) {
         if (member.userId == message.senderUserId) {
-          return member.displayName;
+          final displayName = member.displayName.trim();
+          if (displayName.isNotEmpty) return displayName;
         }
       }
-      return null;
+      return message.senderUserId;
     }
 
     final senderName = resolveSenderName(ref);
@@ -4697,6 +4633,7 @@ class _DecryptingMessageBubble extends ConsumerWidget {
               message: message,
               payload: attachment,
               isMine: message.senderUserId == userId,
+              senderName: senderName,
               onReply: () => onReply(message, _attachmentPreview(attachment)),
               onRecall: onRecall,
             );
@@ -4794,19 +4731,14 @@ class _DecryptingMessageBubble extends ConsumerWidget {
     WidgetRef ref,
     String userId,
   ) async {
-    final settings = ref.read(conversationLocalSettingsProvider);
     final cache = ref.read(conversationCacheRepositoryProvider);
-    final alwaysDecrypt =
-        await settings.alwaysDecryptOnOpen(userId, conversationId);
-    if (!alwaysDecrypt) {
-      final cached = await cache.readPlaintext(
-        userId,
-        conversationId,
-        message.id,
-      );
-      if (cached != null) {
-        return DecryptedMessage.plaintext(cached);
-      }
+    final cached = await cache.readPlaintext(
+      userId,
+      conversationId,
+      message.id,
+    );
+    if (cached != null) {
+      return DecryptedMessage.plaintext(cached);
     }
 
     final crypto = ref.read(messageCryptoServiceProvider);
@@ -4849,17 +4781,12 @@ class _DecryptingMessageBubble extends ConsumerWidget {
       }
     }
     if (!decrypted.failed && !decrypted.isPlaceholder) {
-      final isMine = message.senderUserId == userId;
-      final savePeerPlaintext =
-          await settings.savePeerPlaintext(userId, conversationId);
-      if (isMine || savePeerPlaintext) {
-        await cache.writePlaintext(
-          userId,
-          conversationId,
-          message.id,
-          decrypted.text,
-        );
-      }
+      await cache.writePlaintext(
+        userId,
+        conversationId,
+        message.id,
+        decrypted.text,
+      );
     }
     return decrypted;
   }

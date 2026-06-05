@@ -299,4 +299,49 @@ describe("auth routes", () => {
     expect(serialized).not.toContain("register.");
     expect(serialized).not.toContain("TURNSTILE_NOT_CONFIGURED");
   });
+
+  it("rate limits repeated login attempts from the same client IP", async () => {
+    const db = new TestD1Database();
+    const app = createApp();
+    const env = createTestEnv(db);
+
+    await app.request(
+      "/auth/register",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(registerBody)
+      },
+      env
+    );
+
+    let lastResponse: Response | null = null;
+    for (let attempt = 0; attempt < 13; attempt += 1) {
+      lastResponse = await app.request(
+        "/auth/login",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "CF-Connecting-IP": "198.51.100.10"
+          },
+          body: JSON.stringify({
+            email: registerBody.email,
+            password: "wrong-password"
+          })
+        },
+        env
+      );
+    }
+
+    const body = (await lastResponse?.json()) as ApiBody;
+    expect(lastResponse?.status).toBe(429);
+    expect(lastResponse?.headers.get("Retry-After")).toBeTruthy();
+    expect(body).toMatchObject({
+      ok: false,
+      error: {
+        code: "RATE_LIMITED"
+      }
+    });
+  });
 });

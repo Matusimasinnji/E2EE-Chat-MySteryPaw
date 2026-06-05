@@ -634,20 +634,28 @@ class _MailboxContactChatPageState
     if (to == null) return;
     setState(() => _sending = true);
     try {
-      final record = await ref.read(identityKeyRecordProvider.future);
+      final material =
+          await ref.read(identityKeyManagerProvider).readMaterial();
       final compose =
           await ref.read(mailboxSettingsProvider).readComposeSettings(user.id);
-      final publicKeyPackage = record == null
-          ? null
-          : ref.read(mailboxPackageServiceProvider).buildPublicKeyPackage(
+      final recipientPublicKey = _contact.publicKeyPackageJson;
+      if (material == null ||
+          recipientPublicKey == null ||
+          recipientPublicKey.trim().isEmpty) {
+        throw StateError('Missing local private key or recipient public key.');
+      }
+      final publicKeyPackage =
+          ref.read(mailboxPackageServiceProvider).buildPublicKeyPackage(
                 user: user,
-                record: record,
+                record: material.record,
               );
       final package =
           await ref.read(mailboxPackageServiceProvider).buildChatMessagePackage(
                 message: text,
                 sender: account.emailAddress,
                 sequence: _messages.length + 1,
+                recipientPublicKeyPackageJson: recipientPublicKey,
+                senderKeyMaterial: material,
                 senderPublicKeyPackageJson: publicKeyPackage,
               );
       await const MailboxTransport().send(
@@ -866,17 +874,24 @@ class _MailboxContactChatPageState
   }
 
   Future<void> _sendMyPublicKey(dynamic user, MailboxAccount account) async {
-    final record = await ref.read(identityKeyRecordProvider.future);
+    final material = await ref.read(identityKeyManagerProvider).readMaterial();
     final to = _pickRecipient();
-    if (record == null || to == null) return;
+    final recipientPublicKey = _contact.publicKeyPackageJson;
+    if (material == null ||
+        to == null ||
+        recipientPublicKey == null ||
+        recipientPublicKey.trim().isEmpty) {
+      return;
+    }
     final publicKeyPackage = ref
         .read(mailboxPackageServiceProvider)
-        .buildPublicKeyPackage(user: user, record: record);
+        .buildPublicKeyPackage(user: user, record: material.record);
     final package =
         await ref.read(mailboxPackageServiceProvider).buildKeyTransferPackage(
               sender: account.emailAddress,
               senderPublicKeyPackageJson: publicKeyPackage,
-              recipientPublicKeyPackageJson: _contact.publicKeyPackageJson,
+              recipientPublicKeyPackageJson: recipientPublicKey,
+              senderKeyMaterial: material,
             );
     await const MailboxTransport().send(
       account: account,

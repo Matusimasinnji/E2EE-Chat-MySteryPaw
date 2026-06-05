@@ -97,7 +97,8 @@ class _MailboxPageState extends ConsumerState<MailboxPage> {
     final accounts = userId == null
         ? const AsyncValue<List<MailboxAccount>>.data([])
         : ref.watch(mailboxAccountsProvider(userId));
-    final hasAccount = accounts.valueOrNull?.isNotEmpty == true;
+    final accountItems = accounts.valueOrNull ?? const <MailboxAccount>[];
+    final hasAccount = accountItems.isNotEmpty;
     final mailboxContacts = userId == null
         ? const <MailboxContact>[]
         : ref.watch(mailboxContactsProvider(userId)).valueOrNull ??
@@ -166,9 +167,34 @@ class _MailboxPageState extends ConsumerState<MailboxPage> {
       body: userId == null
           ? const _MailboxEmptyView(text: '请先登录')
           : accounts.when(
-              loading: () => const Center(child: CircularProgressIndicator()),
+              loading: () => _MailboxListView(
+                userId: userId,
+                accounts: accountItems,
+                accountLoading: true,
+                onSelect: (thread) {
+                  final contact = thread.contact;
+                  if (contact != null) {
+                    context.push('/email/contact-chat', extra: contact);
+                  }
+                },
+                onRefresh: () => _pollMailboxInbox(ref, userId),
+              ),
               error: (error, _) => _MailboxEmptyView(text: '邮箱配置读取失败：$error'),
               data: (items) {
+                if (items.isEmpty) {
+                  return _MailboxListView(
+                    userId: userId,
+                    accounts: items,
+                    accountLoading: false,
+                    onSelect: (thread) {
+                      final contact = thread.contact;
+                      if (contact != null) {
+                        context.push('/email/contact-chat', extra: contact);
+                      }
+                    },
+                    onRefresh: () => _pollMailboxInbox(ref, userId),
+                  );
+                }
                 if (items.isEmpty) {
                   return const _MailboxEmptyView(text: '完成邮箱配置后，这里会显示邮箱会话。');
                 }
@@ -471,10 +497,19 @@ class MailboxSettingsPage extends ConsumerWidget {
   Future<void> _testDefault(BuildContext context, MailboxAccount account) {
     return showModalBottomSheet<void>(
       context: context,
+      useRootNavigator: true,
       isScrollControlled: true,
       showDragHandle: false,
-      backgroundColor: Theme.of(context).colorScheme.surface,
-      builder: (context) => _MailboxConnectivitySheet(account: account),
+      useSafeArea: true,
+      constraints: BoxConstraints(
+        maxWidth: MediaQuery.sizeOf(context).width,
+      ),
+      backgroundColor: Colors.transparent,
+      builder: (context) => FractionallySizedBox(
+        widthFactor: 1,
+        heightFactor: 0.86,
+        child: _MailboxConnectivitySheet(account: account),
+      ),
     );
   }
 }
@@ -958,12 +993,14 @@ class _MailboxListView extends ConsumerWidget {
   const _MailboxListView({
     required this.userId,
     required this.accounts,
+    this.accountLoading = false,
     required this.onSelect,
     required this.onRefresh,
   });
 
   final String userId;
   final List<MailboxAccount> accounts;
+  final bool accountLoading;
   final ValueChanged<_MailboxThreadSummary> onSelect;
   final Future<void> Function() onRefresh;
 
@@ -976,17 +1013,23 @@ class _MailboxListView extends ConsumerWidget {
     final contacts = ref.watch(mailboxContactsProvider(userId)).valueOrNull ??
         const <MailboxContact>[];
     final cachedMessages = inbox.valueOrNull;
-    final showFetching =
+    final showFetching = accountLoading ||
         isFetching && (cachedMessages == null || cachedMessages.isEmpty);
     final settings =
         receiveSettings.valueOrNull ?? const MailboxReceiveSettings();
+    final account = accounts.isNotEmpty
+        ? accounts.first
+        : _fallbackMailboxAccount(
+            cachedMessages ?? const <MailboxMessage>[],
+            contacts,
+          );
     return RefreshIndicator(
       onRefresh: onRefresh,
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
         children: [
           Text(
-            accounts.first.emailAddress,
+            account.emailAddress.isEmpty ? '邮箱模式' : account.emailAddress,
             style: TextStyle(color: colorScheme.onSurfaceVariant),
           ),
           const SizedBox(height: 12),
@@ -1026,7 +1069,7 @@ class _MailboxListView extends ConsumerWidget {
                     messages: cachedMessages,
                     settings: settings,
                     contacts: contacts,
-                    account: accounts.first,
+                    account: account,
                     onSelect: onSelect,
                   ),
             error: (error, _) => _DarkCard(
@@ -1040,7 +1083,7 @@ class _MailboxListView extends ConsumerWidget {
               messages: messages,
               settings: settings,
               contacts: contacts,
-              account: accounts.first,
+              account: account,
               onSelect: onSelect,
             ),
           ),
@@ -1099,6 +1142,31 @@ class _MailboxThreadList extends StatelessWidget {
       ],
     );
   }
+}
+
+MailboxAccount _fallbackMailboxAccount(
+  List<MailboxMessage> messages,
+  List<MailboxContact> contacts,
+) {
+  final email = messages.isNotEmpty
+      ? messages.first.accountEmail
+      : contacts.isNotEmpty && contacts.first.emailAddresses.isNotEmpty
+          ? contacts.first.emailAddresses.first
+          : '';
+  return MailboxAccount(
+    id: 'mailbox-local-cache',
+    provider: 'Local cache',
+    emailAddress: email,
+    password: '',
+    smtpHost: '',
+    smtpPort: 465,
+    smtpSocketMode: MailSocketMode.ssl,
+    imapHost: '',
+    imapPort: 993,
+    imapSocketMode: MailSocketMode.ssl,
+    createdAt: 0,
+    updatedAt: 0,
+  );
 }
 
 class _MailboxThreadSummary {
@@ -1365,21 +1433,30 @@ class _MailboxThreadViewState extends ConsumerState<_MailboxThreadView> {
     setState(() => _sending = true);
     try {
       final user = ref.read(sessionControllerProvider).user;
-      final record = await ref.read(identityKeyRecordProvider.future);
+      final material =
+          await ref.read(identityKeyManagerProvider).readMaterial();
+      final recipientPublicKey = widget.thread.contact?.publicKeyPackageJson;
+      if (user == null ||
+          material == null ||
+          recipientPublicKey == null ||
+          recipientPublicKey.trim().isEmpty) {
+        throw StateError('Missing local private key or recipient public key.');
+      }
       final compose = await ref
           .read(mailboxSettingsProvider)
           .readComposeSettings(widget.userId);
-      final publicKeyPackage = user != null && record != null
-          ? ref.read(mailboxPackageServiceProvider).buildPublicKeyPackage(
+      final publicKeyPackage =
+          ref.read(mailboxPackageServiceProvider).buildPublicKeyPackage(
                 user: user,
-                record: record,
-              )
-          : null;
+                record: material.record,
+              );
       final package =
           await ref.read(mailboxPackageServiceProvider).buildChatMessagePackage(
                 message: text,
                 sender: widget.account.emailAddress,
                 sequence: _localMessages.length + 1,
+                recipientPublicKeyPackageJson: recipientPublicKey,
+                senderKeyMaterial: material,
                 senderPublicKeyPackageJson: publicKeyPackage,
               );
       await const MailboxTransport().send(
@@ -1829,6 +1906,7 @@ class _SendToAddressSheetState extends ConsumerState<_SendToAddressSheet> {
   final _toController = TextEditingController();
   final _subjectController = TextEditingController();
   final _bodyController = TextEditingController();
+  final _publicKeyController = TextEditingController();
   bool _sending = false;
 
   @override
@@ -1836,6 +1914,7 @@ class _SendToAddressSheetState extends ConsumerState<_SendToAddressSheet> {
     _toController.dispose();
     _subjectController.dispose();
     _bodyController.dispose();
+    _publicKeyController.dispose();
     super.dispose();
   }
 
@@ -1855,18 +1934,27 @@ class _SendToAddressSheetState extends ConsumerState<_SendToAddressSheet> {
           .read(mailboxSettingsProvider)
           .readComposeSettings(widget.userId);
       final user = ref.read(sessionControllerProvider).user;
-      final record = await ref.read(identityKeyRecordProvider.future);
-      final publicKeyPackage = user != null && record != null
-          ? ref.read(mailboxPackageServiceProvider).buildPublicKeyPackage(
+      final material =
+          await ref.read(identityKeyManagerProvider).readMaterial();
+      final recipientPublicKey = _publicKeyController.text.trim();
+      if (user == null || material == null || recipientPublicKey.isEmpty) {
+        throw StateError('Missing local private key or recipient public key.');
+      }
+      ref
+          .read(mailboxPackageServiceProvider)
+          .parsePublicKeyPackage(recipientPublicKey);
+      final publicKeyPackage =
+          ref.read(mailboxPackageServiceProvider).buildPublicKeyPackage(
                 user: user,
-                record: record,
-              )
-          : null;
+                record: material.record,
+              );
       final package =
           await ref.read(mailboxPackageServiceProvider).buildChatMessagePackage(
                 message: body,
                 sender: widget.account.emailAddress,
                 sequence: 1,
+                recipientPublicKeyPackageJson: recipientPublicKey,
+                senderKeyMaterial: material,
                 senderPublicKeyPackageJson: publicKeyPackage,
               );
       await const MailboxTransport().send(
@@ -1936,6 +2024,16 @@ class _SendToAddressSheetState extends ConsumerState<_SendToAddressSheet> {
               minLines: 5,
               maxLines: 8,
               decoration: const InputDecoration(labelText: '正文'),
+            ),
+            const SizedBox(height: 16),
+            TextField(
+              controller: _publicKeyController,
+              minLines: 3,
+              maxLines: 6,
+              decoration: const InputDecoration(
+                labelText: '收件人公钥包',
+                hintText: '粘贴 .e2eepub 内容后才可以加密发送',
+              ),
             ),
             const SizedBox(height: 16),
             FilledButton.icon(

@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter/services.dart';
 
 import '../auth/session_controller.dart';
 import 'app_lock_controller.dart';
@@ -15,12 +17,27 @@ class AppLockOverlay extends ConsumerStatefulWidget {
   ConsumerState<AppLockOverlay> createState() => _AppLockOverlayState();
 }
 
-class _AppLockOverlayState extends ConsumerState<AppLockOverlay> {
+class _AppLockOverlayState extends ConsumerState<AppLockOverlay>
+    with SingleTickerProviderStateMixin {
   final _secretController = TextEditingController();
   final _pattern = <int>[];
+  late final AnimationController _shakeController;
+  bool _autoBiometricAttempted = false;
+  bool _biometricInFlight = false;
+  String? _errorText;
+
+  @override
+  void initState() {
+    super.initState();
+    _shakeController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 360),
+    );
+  }
 
   @override
   void dispose() {
+    _shakeController.dispose();
     _secretController.dispose();
     super.dispose();
   }
@@ -29,36 +46,77 @@ class _AppLockOverlayState extends ConsumerState<AppLockOverlay> {
   Widget build(BuildContext context) {
     final lockState = ref.watch(appLockControllerProvider);
     final authenticated = ref.watch(sessionControllerProvider).isAuthenticated;
-    if (!lockState.loaded ||
-        !authenticated ||
-        !lockState.settings.enabled ||
-        !lockState.locked) {
+    final locked = lockState.loaded &&
+        authenticated &&
+        lockState.settings.enabled &&
+        lockState.locked;
+    if (!locked) {
+      _autoBiometricAttempted = false;
+      _errorText = null;
       return widget.child;
+    }
+    final biometricLabel = _preferredBiometricLabel(lockState);
+    if (!_autoBiometricAttempted &&
+        lockState.settings.biometricEnabled &&
+        biometricLabel == '面容') {
+      _autoBiometricAttempted = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_unlockWithBiometrics(isAutomatic: true));
+      });
     }
 
     return Material(
       color: Colors.black,
       child: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
-          child: Center(
+        child: LayoutBuilder(
+          builder: (context, constraints) => SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 420),
-              child: _UnlockPanel(
-                controller: _secretController,
-                pattern: _pattern,
-                lockState: lockState,
-                onPatternChanged: (next) {
-                  setState(() {
-                    _pattern
-                      ..clear()
-                      ..addAll(next);
-                  });
-                },
-                onAppendDigit: _appendDigit,
-                onBackspaceDigit: _backspaceDigit,
-                onClearDigit: _clearDigits,
-                onUnlock: _unlock,
+              constraints: BoxConstraints(
+                minHeight: math.max(0, constraints.maxHeight - 48),
+              ),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 420),
+                  child: AnimatedBuilder(
+                    animation: _shakeController,
+                    builder: (context, child) {
+                      final shakeOffset =
+                          math.sin(_shakeController.value * math.pi * 6) *
+                              (1 - _shakeController.value) *
+                              10;
+                      return _UnlockPanel(
+                        controller: _secretController,
+                        pattern: _pattern,
+                        lockState: lockState,
+                        errorText: _errorText,
+                        shakeOffset: shakeOffset,
+                        biometricLabel: biometricLabel,
+                        biometricBusy: _biometricInFlight,
+                        onBiometricUnlock: biometricLabel == null
+                            ? null
+                            : () => _unlockWithBiometrics(isAutomatic: false),
+                        onPatternChanged: (next) {
+                          setState(() {
+                            _errorText = null;
+                            _pattern
+                              ..clear()
+                              ..addAll(next);
+                          });
+                        },
+                        onAppendDigit: _appendDigit,
+                        onBackspaceDigit: _backspaceDigit,
+                        onClearDigit: _clearDigits,
+                        onSecretChanged: (_) {
+                          if (_errorText != null) {
+                            setState(() => _errorText = null);
+                          }
+                        },
+                        onUnlock: _unlock,
+                      );
+                    },
+                  ),
+                ),
               ),
             ),
           ),
@@ -80,6 +138,7 @@ class _AppLockOverlayState extends ConsumerState<AppLockOverlay> {
     if (ok) {
       _secretController.clear();
       setState(() {
+        _errorText = null;
         _pattern.clear();
       });
       return;
@@ -97,7 +156,40 @@ class _AppLockOverlayState extends ConsumerState<AppLockOverlay> {
     } else if (type == AppLockCredentialType.pattern) {
       _pattern.clear();
     }
-    setState(() {});
+    _showSecretError(nextState);
+  }
+
+  Future<void> _unlockWithBiometrics({required bool isAutomatic}) async {
+    if (_biometricInFlight) return;
+    setState(() {
+      _biometricInFlight = true;
+      if (!isAutomatic) _errorText = null;
+    });
+    final ok = await ref
+        .read(appLockControllerProvider.notifier)
+        .unlockWithBiometrics();
+    if (!mounted) return;
+    setState(() {
+      _biometricInFlight = false;
+      if (ok) {
+        _errorText = null;
+        _secretController.clear();
+        _pattern.clear();
+      } else if (!isAutomatic) {
+        _errorText = '生物识别未通过，请输入密码';
+      }
+    });
+  }
+
+  void _showSecretError(AppLockState state) {
+    unawaited(HapticFeedback.vibrate());
+    unawaited(_shakeController.forward(from: 0));
+    final settings = state.settings;
+    setState(() {
+      _errorText = settings.wipeOnFailuresEnabled
+          ? '密码错误 ${state.failureCount}/${settings.failureThreshold}'
+          : '密码错误，请重试';
+    });
   }
 
   void _appendDigit(String digit) {
@@ -110,6 +202,7 @@ class _AppLockOverlayState extends ConsumerState<AppLockOverlay> {
     };
     if (_secretController.text.length >= maxLen) return;
     setState(() {
+      _errorText = null;
       _secretController.text = '${_secretController.text}$digit';
     });
     if (_secretController.text.length == maxLen &&
@@ -123,6 +216,7 @@ class _AppLockOverlayState extends ConsumerState<AppLockOverlay> {
   void _backspaceDigit() {
     if (_secretController.text.isEmpty) return;
     setState(() {
+      _errorText = null;
       _secretController.text = _secretController.text
           .substring(0, _secretController.text.length - 1);
     });
@@ -131,6 +225,7 @@ class _AppLockOverlayState extends ConsumerState<AppLockOverlay> {
   void _clearDigits() {
     if (_secretController.text.isEmpty) return;
     setState(() {
+      _errorText = null;
       _secretController.clear();
     });
   }
@@ -140,6 +235,23 @@ class _AppLockOverlayState extends ConsumerState<AppLockOverlay> {
         type == AppLockCredentialType.sixDigitPin ||
         type == AppLockCredentialType.customDigitPin;
   }
+
+  String? _preferredBiometricLabel(AppLockState state) {
+    if (!state.settings.biometricEnabled || !state.biometricsAvailable) {
+      return null;
+    }
+    for (final label in state.availableBiometrics) {
+      if (label.contains('面容') || label.toLowerCase().contains('face')) {
+        return '面容';
+      }
+    }
+    for (final label in state.availableBiometrics) {
+      if (label.contains('指纹') || label.toLowerCase().contains('finger')) {
+        return '指纹';
+      }
+    }
+    return state.availableBiometrics.first;
+  }
 }
 
 class _UnlockPanel extends StatelessWidget {
@@ -147,21 +259,33 @@ class _UnlockPanel extends StatelessWidget {
     required this.controller,
     required this.pattern,
     required this.lockState,
+    required this.errorText,
+    required this.shakeOffset,
+    required this.biometricBusy,
     required this.onPatternChanged,
     required this.onAppendDigit,
     required this.onBackspaceDigit,
     required this.onClearDigit,
+    required this.onSecretChanged,
     required this.onUnlock,
+    this.biometricLabel,
+    this.onBiometricUnlock,
   });
 
   final TextEditingController controller;
   final List<int> pattern;
   final AppLockState lockState;
+  final String? errorText;
+  final double shakeOffset;
+  final String? biometricLabel;
+  final bool biometricBusy;
   final ValueChanged<List<int>> onPatternChanged;
   final ValueChanged<String> onAppendDigit;
   final VoidCallback onBackspaceDigit;
   final VoidCallback onClearDigit;
+  final ValueChanged<String> onSecretChanged;
   final Future<void> Function() onUnlock;
+  final Future<void> Function()? onBiometricUnlock;
 
   @override
   Widget build(BuildContext context) {
@@ -200,41 +324,78 @@ class _UnlockPanel extends StatelessWidget {
               ),
         ),
         const SizedBox(height: 24),
-        if (isPattern)
-          PatternPad(
-            selected: pattern,
-            onChanged: onPatternChanged,
-          )
-        else if (!isPin)
-          TextField(
-            controller: controller,
-            autofocus: true,
-            obscureText: true,
-            keyboardType: _keyboardType(settings.credentialType),
-            textInputAction: TextInputAction.done,
-            onSubmitted: (_) => unawaited(onUnlock()),
-            style: const TextStyle(color: Colors.white),
-            decoration: InputDecoration(
-              labelText: _secretLabel(settings.credentialType),
-              labelStyle: const TextStyle(color: Colors.white70),
-              enabledBorder: const UnderlineInputBorder(
-                borderSide: BorderSide(color: Colors.white38),
-              ),
-              focusedBorder: const UnderlineInputBorder(
-                borderSide: BorderSide(color: Colors.white),
-              ),
-            ),
+        if (biometricLabel != null) ...[
+          FilledButton.icon(
+            onPressed: biometricBusy ? null : onBiometricUnlock,
+            icon: biometricBusy
+                ? const SizedBox.square(
+                    dimension: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : Icon(
+                    biometricLabel == '指纹'
+                        ? Icons.fingerprint
+                        : Icons.face_outlined,
+                  ),
+            label: Text('使用$biometricLabel解锁'),
           ),
-        if (isPin) ...[
-          _PinDots(
-            expectedLength: expectedPinLength,
-            currentLength: controller.text.length,
+          const SizedBox(height: 16),
+        ],
+        Transform.translate(
+          offset: Offset(shakeOffset, 0),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (isPattern)
+                PatternPad(
+                  selected: pattern,
+                  onChanged: onPatternChanged,
+                )
+              else if (!isPin)
+                TextField(
+                  controller: controller,
+                  autofocus: true,
+                  obscureText: true,
+                  keyboardType: _keyboardType(settings.credentialType),
+                  textInputAction: TextInputAction.done,
+                  onChanged: onSecretChanged,
+                  onSubmitted: (_) => unawaited(onUnlock()),
+                  style: const TextStyle(color: Colors.white),
+                  decoration: InputDecoration(
+                    labelText: _secretLabel(settings.credentialType),
+                    labelStyle: const TextStyle(color: Colors.white70),
+                    enabledBorder: const UnderlineInputBorder(
+                      borderSide: BorderSide(color: Colors.white38),
+                    ),
+                    focusedBorder: const UnderlineInputBorder(
+                      borderSide: BorderSide(color: Colors.white),
+                    ),
+                  ),
+                ),
+              if (isPin) ...[
+                _PinDots(
+                  expectedLength: expectedPinLength,
+                  currentLength: controller.text.length,
+                ),
+                const SizedBox(height: 12),
+                _PinPad(
+                  onDigit: onAppendDigit,
+                  onBackspace: onBackspaceDigit,
+                  onClear: onClearDigit,
+                ),
+              ],
+            ],
           ),
+        ),
+        if (errorText != null) ...[
           const SizedBox(height: 12),
-          _PinPad(
-            onDigit: onAppendDigit,
-            onBackspace: onBackspaceDigit,
-            onClear: onClearDigit,
+          Text(
+            errorText!,
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  color: Colors.redAccent,
+                  fontWeight: FontWeight.w600,
+                ),
           ),
         ],
         const SizedBox(height: 16),

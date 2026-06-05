@@ -763,8 +763,10 @@ class _ConversationTile extends ConsumerWidget {
             height: _tileHeight,
             child: ListTile(
               minTileHeight: _tileHeight,
-              contentPadding:
-                  const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+              minVerticalPadding: 0,
+              visualDensity: const VisualDensity(vertical: -2),
+              titleAlignment: ListTileTitleAlignment.center,
+              contentPadding: const EdgeInsets.symmetric(horizontal: 16),
               leading: selecting
                   ? Checkbox(value: selected, onChanged: onSelected)
                   : CircleAvatar(

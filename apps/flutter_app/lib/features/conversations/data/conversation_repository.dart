@@ -325,7 +325,10 @@ class ConversationRepository {
       }
       verified.add(ConversationMemberKeys(
         userId: member.userId,
+        email: member.email,
         displayName: member.displayName,
+        contactCode: member.contactCode,
+        isGuest: member.isGuest,
         devices: devices,
         role: member.role,
         tempAlias: member.tempAlias,

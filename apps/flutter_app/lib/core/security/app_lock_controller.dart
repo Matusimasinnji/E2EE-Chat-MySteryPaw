@@ -346,7 +346,8 @@ class AppLockController extends StateNotifier<AppLockState> {
         .read(biometricAuthServiceProvider)
         .authenticate(reason: '使用生物识别解锁应用');
     if (ok) {
-      state = state.copyWith(locked: false);
+      await _storage.write(key: _failureCountKey, value: '0');
+      state = state.copyWith(locked: false, failureCount: 0);
     }
     return ok;
   }

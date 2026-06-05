@@ -1,7 +1,7 @@
 import type { AppContext } from "../env";
 
 export type OkStatus = 200 | 201;
-export type ErrorStatus = 400 | 401 | 403 | 404 | 409 | 413 | 422 | 426 | 500;
+export type ErrorStatus = 400 | 401 | 403 | 404 | 409 | 413 | 422 | 426 | 429 | 500;
 
 export class HttpError extends Error {
   readonly status: ErrorStatus;

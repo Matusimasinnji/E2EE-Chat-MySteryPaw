@@ -3,9 +3,32 @@ import type { Bindings } from "../env";
 
 const MAX_WS_MESSAGE_BYTES = 16 * 1024;
 const INTERNAL_BROADCAST_PATH = "/internal/broadcast";
+const INTERNAL_DISCONNECT_USER_PATH = "/internal/disconnect-user";
+const INTERNAL_DISCONNECT_ALL_PATH = "/internal/disconnect-all";
 
 export class ChatRoom extends DurableObject<Bindings> {
   private readonly socketsByUserId = new Map<string, Set<WebSocket>>();
+
+  private closeSocketsForUser(userId: string, code: number, reason: string) {
+    const sockets = this.socketsByUserId.get(userId);
+    if (!sockets) {
+      return;
+    }
+    for (const socket of sockets) {
+      try {
+        socket.close(code, reason);
+      } catch {
+        // Ignore already-closed sockets.
+      }
+    }
+    this.socketsByUserId.delete(userId);
+  }
+
+  private closeAllSockets(code: number, reason: string) {
+    for (const userId of this.socketsByUserId.keys()) {
+      this.closeSocketsForUser(userId, code, reason);
+    }
+  }
 
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
@@ -21,6 +44,18 @@ export class ChatRoom extends DurableObject<Bindings> {
           }
         }
       }
+      return new Response(null, { status: 204 });
+    }
+    if (request.method === "POST" && url.pathname === INTERNAL_DISCONNECT_USER_PATH) {
+      const payload = await request.json<{ userId?: string }>();
+      if (!payload.userId) {
+        return new Response("Missing userId", { status: 400 });
+      }
+      this.closeSocketsForUser(payload.userId, 1008, "Membership revoked");
+      return new Response(null, { status: 204 });
+    }
+    if (request.method === "POST" && url.pathname === INTERNAL_DISCONNECT_ALL_PATH) {
+      this.closeAllSockets(1008, "Conversation closed");
       return new Response(null, { status: 204 });
     }
 

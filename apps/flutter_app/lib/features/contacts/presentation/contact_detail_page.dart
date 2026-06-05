@@ -475,9 +475,10 @@ class _ContactSafetyCodePageState
 
   Future<SafetyCodeQrProfile> _buildQrProfile() async {
     return SafetyCodeQrProfile.create(
-      contactId: widget.contact.id,
-      identityFingerprint: widget.info.peerDevice.publicFingerprint,
-      deviceFingerprint: widget.info.peerDevice.deviceId,
+      contactId: widget.info.myUserId,
+      identityFingerprint: widget.info.myRecord.fingerprint,
+      deviceFingerprint:
+          widget.info.myRecord.serverDeviceId ?? widget.info.myRecord.keyId,
       sign: (payload) =>
           ref.read(identityKeyManagerProvider).signIdentityPayload(payload),
     );
@@ -556,6 +557,15 @@ class _ContactSafetyCodePageState
           FutureBuilder<SafetyCodeQrProfile>(
             future: _buildQrProfile(),
             builder: (context, snapshot) {
+              if (snapshot.hasError) {
+                return const _PlainCard(
+                  child: ListTile(
+                    leading: Icon(Icons.qr_code_2_outlined),
+                    title: Text('安全码二维码'),
+                    subtitle: Text('当前设备无法生成可分享二维码，请直接核对下方安全码。'),
+                  ),
+                );
+              }
               final data = snapshot.data?.encode() ?? '';
               return _PlainCard(
                 child: Padding(
