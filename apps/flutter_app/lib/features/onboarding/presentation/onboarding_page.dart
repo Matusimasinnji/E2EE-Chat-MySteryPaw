@@ -4,7 +4,11 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../profile/presentation/related_document_reader.dart';
 import '../../../i18n/app_language_controller.dart';
+
+const int _onboardingDisclaimerDocumentIndex = 0;
+const String _onboardingDisclaimerSectionId = 'regional_scope';
 
 class OnboardingPage extends ConsumerStatefulWidget {
   const OnboardingPage({super.key});
@@ -61,6 +65,14 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
     );
   }
 
+  Future<void> _openDisclaimer() {
+    return openRelatedDocumentChapter(
+      context,
+      documentIndex: _onboardingDisclaimerDocumentIndex,
+      sectionId: _onboardingDisclaimerSectionId,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final strings = ref.watch(appStringsProvider);
@@ -104,29 +116,22 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
               shape: const RoundedRectangleBorder(
                 borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
               ),
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(24, 18, 24, 24),
-                child: Column(
-                  children: [
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: TextButton(
-                        onPressed: _finish,
-                        child: Text(strings.onboardingSkip),
-                      ),
-                    ),
-                    Expanded(
-                      child: PageView.builder(
-                        controller: _controller,
-                        physics: const NeverScrollableScrollPhysics(),
-                        itemCount: items.length,
-                        onPageChanged: (value) =>
-                            setState(() => _index = value),
-                        itemBuilder: (context, index) {
-                          final item = items[index];
-                          return Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
+              child: Column(
+                children: [
+                  const SizedBox(height: 6),
+                  Expanded(
+                    child: PageView.builder(
+                      controller: _controller,
+                      physics: const NeverScrollableScrollPhysics(),
+                      itemCount: items.length,
+                      onPageChanged: (value) => setState(() => _index = value),
+                      itemBuilder: (context, index) {
+                        final item = items[index];
+                        return Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 24),
+                          child: Column(
                             children: [
+                              const SizedBox(height: 24),
                               SvgPicture.asset(
                                 item.asset,
                                 height: 180,
@@ -138,64 +143,117 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
                                 textAlign: TextAlign.center,
                                 style: Theme.of(context)
                                     .textTheme
-                                    .headlineMedium
+                                    .headlineSmall
                                     ?.copyWith(
                                       color: Theme.of(context)
                                           .colorScheme
                                           .onSurface,
-                                      fontWeight: FontWeight.w700,
+                                      fontWeight: FontWeight.w800,
+                                      height: 1.18,
+                                      fontSize: 28,
                                     ),
                               ),
-                              const SizedBox(height: 12),
+                              const SizedBox(height: 20),
                               Text(
                                 item.body,
                                 textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  color: Theme.of(context)
-                                      .colorScheme
-                                      .onSurfaceVariant,
-                                  height: 1.5,
-                                ),
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .bodyLarge
+                                    ?.copyWith(
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .onSurfaceVariant,
+                                      height: 1.7,
+                                      fontSize: 16,
+                                    ),
                               ),
+                              const Spacer(),
                             ],
-                          );
-                        },
-                      ),
+                          ),
+                        );
+                      },
                     ),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 10,
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        for (var i = 0; i < items.length; i += 1)
-                          AnimatedContainer(
-                            duration: const Duration(milliseconds: 180),
-                            width: i == _index ? 22 : 7,
-                            height: 7,
-                            margin: const EdgeInsets.symmetric(horizontal: 4),
-                            decoration: BoxDecoration(
-                              color: i == _index
-                                  ? Theme.of(context).colorScheme.primary
-                                  : Theme.of(context)
-                                      .colorScheme
-                                      .outlineVariant,
-                              borderRadius: BorderRadius.circular(99),
+                        if (_index == items.length - 1) ...[
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(10, 0, 10, 12),
+                            child: Column(
+                              children: [
+                                Text(
+                                  '警示：本项目按现状提供，功能、可用性与支持范围都可能随版本变化，请在确认理解边界后再开始使用。',
+                                  textAlign: TextAlign.center,
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .bodySmall
+                                      ?.copyWith(
+                                        fontSize: 12,
+                                        height: 1.5,
+                                        color: Theme.of(context)
+                                            .colorScheme
+                                            .onSurfaceVariant,
+                                      ),
+                                ),
+                                const SizedBox(height: 6),
+                                TextButton(
+                                  onPressed: _openDisclaimer,
+                                  style: TextButton.styleFrom(
+                                    minimumSize: const Size(0, 0),
+                                    padding: EdgeInsets.zero,
+                                    tapTargetSize:
+                                        MaterialTapTargetSize.shrinkWrap,
+                                  ),
+                                  child: const Text(
+                                    '使用即表示你已阅读并同意《免责声明与服务边界》',
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
+                        ],
+                        FilledButton(
+                          onPressed: () => _next(items.length),
+                          style: FilledButton.styleFrom(
+                            minimumSize: const Size.fromHeight(52),
+                          ),
+                          child: Text(
+                            _index == items.length - 1
+                                ? strings.onboardingStart
+                                : strings.apiContinue,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        TextButton(
+                          onPressed: _index == 0
+                              ? null
+                              : () => _controller.previousPage(
+                                    duration:
+                                        const Duration(milliseconds: 220),
+                                    curve: Curves.easeOut,
+                                  ),
+                          child: Text(
+                            '返回上一页',
+                            style: Theme.of(context)
+                                .textTheme
+                                .bodyLarge
+                                ?.copyWith(
+                                  color: Theme.of(context).colorScheme.primary,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                          ),
+                        ),
                       ],
                     ),
-                    const SizedBox(height: 18),
-                    SizedBox(
-                      width: double.infinity,
-                      child: FilledButton(
-                        onPressed: () => _next(items.length),
-                        child: Text(
-                          _index == items.length - 1
-                              ? strings.onboardingStart
-                              : strings.apiContinue,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
           ),

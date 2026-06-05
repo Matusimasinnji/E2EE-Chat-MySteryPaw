@@ -9,11 +9,14 @@ import '../core/sync/message_sync_controller.dart';
 import '../features/auth/data/auth_repository.dart';
 import '../features/conversations/data/conversation_cache_repository.dart';
 import '../features/keys/data/device_key_repository.dart';
+import '../features/profile/presentation/related_document_reader.dart';
 import '../i18n/app_language_controller.dart';
 import '../i18n/app_strings.dart';
 import 'api_base_url_controller.dart';
 
 const _apiDrawerHeightFactor = 0.97;
+const int _customApiDocumentIndex = 0;
+const String _customApiDocumentSectionId = 'positioning';
 
 Future<void> showApiBaseUrlDialog(
   BuildContext context,
@@ -86,6 +89,14 @@ class _ApiChangeDrawerPanelState extends ConsumerState<_ApiChangeDrawerPanel> {
       page,
       duration: const Duration(milliseconds: 260),
       curve: Curves.easeOutCubic,
+    );
+  }
+
+  Future<void> _openApiDocument() {
+    return openRelatedDocumentChapter(
+      context,
+      documentIndex: _customApiDocumentIndex,
+      sectionId: _customApiDocumentSectionId,
     );
   }
 
@@ -212,11 +223,40 @@ class _ApiChangeDrawerPanelState extends ConsumerState<_ApiChangeDrawerPanel> {
                   Padding(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 10,
-                      vertical: 16,
+                      vertical: 10,
                     ),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
+                        if (_pageIndex == 0) ...[
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(10, 0, 10, 12),
+                            child: Column(
+                              children: [
+                                Text(
+                                  '警示：自定义后端 API 可能导致登录态失效、数据不同步、附件不可用，或者把请求发送到并非官方控制的服务。',
+                                  textAlign: TextAlign.center,
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    fontSize: 12,
+                                    height: 1.5,
+                                    color: bodyColor,
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                TextButton(
+                                  onPressed: _openApiDocument,
+                                  style: TextButton.styleFrom(
+                                    minimumSize: const Size(0, 0),
+                                    padding: EdgeInsets.zero,
+                                    tapTargetSize:
+                                        MaterialTapTargetSize.shrinkWrap,
+                                  ),
+                                  child: const Text('了解自定义后端 API 相关说明与边界'),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
                         FilledButton(
                           onPressed: switch (_pageIndex) {
                             0 => () => _goToPage(1),

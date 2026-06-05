@@ -4,8 +4,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:gal/gal.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 import 'dart:io';
@@ -43,6 +45,122 @@ const List<int> _autoDownloadSizeOptions = <int>[
   20 * 1024 * 1024,
   50 * 1024 * 1024,
 ];
+
+const String _rewardDeveloperUpdatedAt = '2026-06-06';
+const String _developerWebsiteUrl = 'https://example.com';
+const int _mailModeDocumentIndex = 0;
+const String _mailModeDocumentSectionId = 'non_commitments';
+
+const List<_DeveloperProfile> _developerRoster = <_DeveloperProfile>[
+  _DeveloperProfile(
+    name: 'MysteryPaw Team',
+    role: '项目维护',
+    summary: '团队名称展示位，可替换为真实团队名或个人名。',
+  ),
+  _DeveloperProfile(
+    name: '开发者 A',
+    role: '待填写',
+    summary: '在这里替换为真实开发者姓名、职责或简介。',
+  ),
+  _DeveloperProfile(
+    name: '开发者 B',
+    role: '待填写',
+    summary: '在这里替换为真实开发者姓名、职责或简介。',
+  ),
+];
+
+const List<_DocumentEntry> _relatedDocumentEntries = <_DocumentEntry>[
+  _DocumentEntry(
+    title: '免责声明与服务边界',
+    subtitle: '项目定位、非承诺事项、地区边界与使用前提',
+    updatedAt: '2026-06-06',
+    pdfAssetPath: 'assets/about/disclaimer_service_boundary.pdf',
+    docxAssetPath: 'assets/about/disclaimer_service_boundary.docx',
+    sections: <_DocumentSection>[
+      _DocumentSection(
+        id: 'positioning',
+        title: '1. 项目定位',
+        summary: '说明项目当前阶段、适用范围和整体定位。',
+      ),
+      _DocumentSection(
+        id: 'non_commitments',
+        title: '2. 非承诺事项',
+        summary: '列出不构成会员、客服、技术支持、功能承诺等边界。',
+      ),
+      _DocumentSection(
+        id: 'regional_scope',
+        title: '3. 地区服务边界',
+        summary: '说明官方服务对中国大陆地区用户不承诺支持或可用性。',
+      ),
+      _DocumentSection(
+        id: 'compliance',
+        title: '4. 合规与自担风险',
+        summary: '提醒用户确认自身行为合法合规，并自行承担相应责任。',
+      ),
+    ],
+  ),
+  _DocumentEntry(
+    title: '匿爪白皮书',
+    subtitle: '产品目标、架构原则、安全边界与后续规划',
+    updatedAt: '2026-06-06',
+    pdfAssetPath: 'assets/about/nikua_whitepaper.pdf',
+    docxAssetPath: 'assets/about/nikua_whitepaper.docx',
+    sections: <_DocumentSection>[
+      _DocumentSection(
+        id: 'vision',
+        title: '1. 产品目标',
+        summary: '说明产品想解决的问题、目标人群和设计取向。',
+      ),
+      _DocumentSection(
+        id: 'architecture',
+        title: '2. 架构与数据流',
+        summary: '介绍 Flutter 客户端、Worker 后端与同步/附件机制。',
+      ),
+      _DocumentSection(
+        id: 'security',
+        title: '3. 安全边界',
+        summary: '解释当前 E2EE 范围、服务端职责和不应过度承诺的部分。',
+      ),
+      _DocumentSection(
+        id: 'roadmap',
+        title: '4. 路线与限制',
+        summary: '记录当前限制、已知问题和后续演进方向。',
+      ),
+    ],
+  ),
+];
+
+const List<_DonationMethod> _activeDonationMethods = <_DonationMethod>[
+  _DonationMethod(
+    title: '微信',
+    subtitle: '将你的微信收款码图片放到这个路径后即可显示',
+    assetPath: 'assets/about/donate_wechat.png',
+    assetHint: 'assets/about/donate_wechat.png',
+    details: '建议放 1:1 的静态收款码图片，便于用户保存后直接识别。',
+  ),
+  _DonationMethod(
+    title: '支付宝',
+    subtitle: '将你的支付宝收款码图片放到这个路径后即可显示',
+    assetPath: 'assets/about/donate_alipay.png',
+    assetHint: 'assets/about/donate_alipay.png',
+    details: '建议放 1:1 的静态收款码图片，便于用户保存后直接识别。',
+  ),
+];
+
+// Future donation methods:
+// const _DonationMethod(
+//   title: 'USDT',
+//   subtitle: 'TRC20 / ERC20 地址、二维码或钱包备注',
+//   assetPath: 'assets/about/donate_usdt.png',
+//   assetHint: 'assets/about/donate_usdt.png',
+//   details: '在这里填写链名、地址或转账备注。',
+// ),
+// const _DonationMethod(
+//   title: 'Bitcoin',
+//   subtitle: 'BTC 地址或闪电网络收款方式',
+//   assetPath: 'assets/about/donate_btc.png',
+//   assetHint: 'assets/about/donate_btc.png',
+// ),
 
 String _formatLimitLabel(int bytes) {
   if (bytes <= 0) return '不启用自动下载';
@@ -685,18 +803,12 @@ class MyPage extends ConsumerWidget {
                       onOpenRelatedDocuments: () => _openSection(
                         context,
                         ref,
-                        const _HtmlAssetPlaceholderPage(
-                          title: '相关文档',
-                          assetPath: 'assets/about/related_documents.html',
-                        ),
+                        const _RelatedDocumentsPage(),
                       ),
                       onOpenRewardDeveloper: () => _openSection(
                         context,
                         ref,
-                        const _HtmlAssetPlaceholderPage(
-                          title: '打赏开发者',
-                          assetPath: 'assets/about/reward_developer.html',
-                        ),
+                        const _RewardDeveloperPage(),
                       ),
                       onOpenDeveloperInfo: () => _openSection(
                         context,
@@ -911,7 +1023,7 @@ class _AccountSection extends StatelessWidget {
   }
 }
 
-class _SecuritySection extends ConsumerWidget {
+class _SecuritySection extends ConsumerStatefulWidget {
   const _SecuritySection({
     required this.autoDownloadText,
     required this.onChooseAutoDownload,
@@ -921,7 +1033,43 @@ class _SecuritySection extends ConsumerWidget {
   final VoidCallback onChooseAutoDownload;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_SecuritySection> createState() => _SecuritySectionState();
+}
+
+class _SecuritySectionState extends ConsumerState<_SecuritySection> {
+  bool? _syncToGalleryOverride;
+  bool? _globalBlurOverride;
+
+  Future<void> _setSyncToGallery(String userId, bool value) async {
+    setState(() => _syncToGalleryOverride = value);
+    try {
+      await ref
+          .read(conversationLocalSettingsProvider)
+          .setSyncCapturedMediaToGallery(userId, value);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _syncToGalleryOverride = !value);
+    }
+  }
+
+  Future<void> _setGlobalBlur(String userId, bool value) async {
+    setState(() => _globalBlurOverride = value);
+    try {
+      await ref
+          .read(conversationLocalSettingsProvider)
+          .setGlobalPrivacyBlurEnabled(userId, value);
+      await ref.read(screenProtectionEnabledProvider.notifier).toggle(value);
+      ref
+          .read(privacyProtectionControllerProvider.notifier)
+          .setGlobalPrivacyBlurEnabled(value);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _globalBlurOverride = !value);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final userId = ref.watch(sessionControllerProvider).user?.id;
     return FutureBuilder<bool>(
       future: userId == null
@@ -930,7 +1078,8 @@ class _SecuritySection extends ConsumerWidget {
               .watch(conversationLocalSettingsProvider)
               .globalPrivacyBlurEnabled(userId),
       builder: (context, blurSnapshot) {
-        final globalBlurEnabled = blurSnapshot.data ?? true;
+        final globalBlurEnabled =
+            _globalBlurOverride ?? (blurSnapshot.data ?? true);
         return Column(
           children: [
             SettingsGroup(
@@ -977,9 +1126,9 @@ class _SecuritySection extends ConsumerWidget {
                     final autoDownloadBytes = downloadSnapshot.data ?? 0;
                     return SettingsRow(
                       title: '附件自动下载',
-                      subtitle: autoDownloadText(autoDownloadBytes),
+                      subtitle: widget.autoDownloadText(autoDownloadBytes),
                       leading: const Icon(Icons.download_for_offline_outlined),
-                      onTap: userId == null ? null : onChooseAutoDownload,
+                      onTap: userId == null ? null : widget.onChooseAutoDownload,
                     );
                   },
                 ),
@@ -990,7 +1139,8 @@ class _SecuritySection extends ConsumerWidget {
                           .watch(conversationLocalSettingsProvider)
                           .syncCapturedMediaToGallery(userId),
                   builder: (context, syncSnapshot) {
-                    final syncToGallery = syncSnapshot.data ?? false;
+                    final syncToGallery =
+                        _syncToGalleryOverride ?? (syncSnapshot.data ?? false);
                     return SwitchListTile(
                       secondary: const Icon(Icons.photo_library_outlined),
                       title: const Text('拍摄后同步到相册'),
@@ -998,14 +1148,7 @@ class _SecuritySection extends ConsumerWidget {
                       value: syncToGallery,
                       onChanged: userId == null
                           ? null
-                          : (value) async {
-                              await ref
-                                  .read(conversationLocalSettingsProvider)
-                                  .setSyncCapturedMediaToGallery(
-                                    userId,
-                                    value,
-                                  );
-                            },
+                          : (value) => _setSyncToGallery(userId, value),
                     );
                   },
                 ),
@@ -1016,18 +1159,7 @@ class _SecuritySection extends ConsumerWidget {
                   value: globalBlurEnabled,
                   onChanged: userId == null
                       ? null
-                      : (value) async {
-                          await ref
-                              .read(conversationLocalSettingsProvider)
-                              .setGlobalPrivacyBlurEnabled(userId, value);
-                          await ref
-                              .read(screenProtectionEnabledProvider.notifier)
-                              .toggle(value);
-                          ref
-                              .read(
-                                  privacyProtectionControllerProvider.notifier)
-                              .setGlobalPrivacyBlurEnabled(value);
-                        },
+                      : (value) => _setGlobalBlur(userId, value),
                 ),
               ],
             ),
@@ -1627,6 +1759,18 @@ class _MailModeConsentSheetState extends State<_MailModeConsentSheet> {
     );
   }
 
+  void _openMailModeDocument() {
+    final document = _relatedDocumentEntries[_mailModeDocumentIndex];
+    Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => _DocumentReaderPage(
+          document: document,
+          initialSectionId: _mailModeDocumentSectionId,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -1697,11 +1841,40 @@ class _MailModeConsentSheetState extends State<_MailModeConsentSheet> {
                 Padding(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 10,
-                    vertical: 16,
+                    vertical: 10,
                   ),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
+                      if (_index == 1) ...[
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(10, 0, 10, 12),
+                          child: Column(
+                            children: [
+                              Text(
+                                '警示：即使邮件内容被加密，邮箱链路上的元数据、连接信息和服务商日志仍可能暴露通信关系。',
+                                textAlign: TextAlign.center,
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  fontSize: 12,
+                                  height: 1.5,
+                                  color: colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              TextButton(
+                                onPressed: _openMailModeDocument,
+                                style: TextButton.styleFrom(
+                                  minimumSize: const Size(0, 0),
+                                  padding: EdgeInsets.zero,
+                                  tapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
+                                ),
+                                child: const Text('了解邮箱模式相关说明与边界'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                       FilledButton(
                         onPressed: _index == _pages.length - 1
                             ? () => Navigator.of(context).pop(true)
@@ -1800,13 +1973,13 @@ class _AboutSection extends StatelessWidget {
             ),
             SettingsRow(
               title: '相关文档',
-              subtitle: 'HTML 预留：assets/about/related_documents.html',
+              subtitle: '免责声明与服务边界、匿爪白皮书',
               leading: const Icon(Icons.description_outlined),
               onTap: onOpenRelatedDocuments,
             ),
             SettingsRow(
               title: '打赏开发者',
-              subtitle: 'HTML 预留：assets/about/reward_developer.html',
+              subtitle: '收款码、其他收款方式与打赏说明',
               leading: const Icon(Icons.volunteer_activism_outlined),
               onTap: onOpenRewardDeveloper,
             ),
@@ -1906,8 +2079,717 @@ class _HtmlAssetPlaceholderPageState extends State<_HtmlAssetPlaceholderPage> {
   }
 }
 
+class _RelatedDocumentsPage extends StatelessWidget {
+  const _RelatedDocumentsPage();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    return Scaffold(
+      backgroundColor:
+          theme.brightness == Brightness.dark ? Colors.black : const Color(0xFFF2F2F7),
+      appBar: AppBar(title: const Text('相关文档')),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+        children: [
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(18),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '文档中心',
+                    style: theme.textTheme.headlineSmall?.copyWith(
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    '这里提供两个文档入口。进入后可以使用目录快速跳转，并通过右上角“更多”菜单下载 PDF 或 Word 版本。',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: colorScheme.onSurfaceVariant,
+                      height: 1.6,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+          for (final document in _relatedDocumentEntries) ...[
+            _RelatedDocumentCard(document: document),
+            const SizedBox(height: 14),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _RelatedDocumentCard extends StatelessWidget {
+  const _RelatedDocumentCard({required this.document});
+
+  final _DocumentEntry document;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    return Card(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: () => Navigator.of(context).push<void>(
+          MaterialPageRoute<void>(
+            builder: (_) => _DocumentReaderPage(document: document),
+          ),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(Icons.menu_book_outlined, color: colorScheme.primary),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      document.title,
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                  const Icon(Icons.chevron_right),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Text(
+                document.subtitle,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: colorScheme.onSurfaceVariant,
+                  height: 1.55,
+                ),
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  _MetaChip(label: '更新时间 ${document.updatedAt}'),
+                  _MetaChip(label: '${document.sections.length} 个目录项'),
+                  const _MetaChip(label: '支持 PDF / Word 下载'),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DocumentReaderPage extends StatefulWidget {
+  const _DocumentReaderPage({
+    required this.document,
+    this.initialSectionId,
+  });
+
+  final _DocumentEntry document;
+  final String? initialSectionId;
+
+  @override
+  State<_DocumentReaderPage> createState() => _DocumentReaderPageState();
+}
+
+class _DocumentReaderPageState extends State<_DocumentReaderPage> {
+  late final Map<String, GlobalKey> _sectionKeys = <String, GlobalKey>{
+    for (final section in widget.document.sections)
+      section.id: GlobalKey(debugLabel: section.id),
+  };
+
+  @override
+  void initState() {
+    super.initState();
+    final initialSectionId = widget.initialSectionId;
+    if (initialSectionId != null && initialSectionId.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          _jumpToSection(initialSectionId);
+        }
+      });
+    }
+  }
+
+  Future<void> _saveAssetFile({
+    required String assetPath,
+    required String fileName,
+    required String formatLabel,
+  }) async {
+    try {
+      final data = await rootBundle.load(assetPath);
+      final bytes = data.buffer.asUint8List();
+      final savedPath = await FilePicker.platform.saveFile(
+        dialogTitle: '下载$fileName',
+        fileName: fileName,
+        bytes: bytes,
+      );
+      if (!mounted || savedPath == null) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('$formatLabel已保存到：$savedPath')),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('未找到文件资源：$assetPath')),
+      );
+    }
+  }
+
+  void _jumpToSection(String sectionId) {
+    final key = _sectionKeys[sectionId];
+    final targetContext = key?.currentContext;
+    if (targetContext == null) return;
+    Scrollable.ensureVisible(
+      targetContext,
+      alignment: 0.08,
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOut,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final document = widget.document;
+    return Scaffold(
+      backgroundColor:
+          theme.brightness == Brightness.dark ? Colors.black : const Color(0xFFF2F2F7),
+      appBar: AppBar(
+        title: Text(document.title),
+        actions: [
+          PopupMenuButton<_DocumentDownloadType>(
+            tooltip: '更多',
+            onSelected: (type) {
+              switch (type) {
+                case _DocumentDownloadType.pdf:
+                  _saveAssetFile(
+                    assetPath: document.pdfAssetPath,
+                    fileName: document.pdfFileName,
+                    formatLabel: 'PDF',
+                  );
+                case _DocumentDownloadType.word:
+                  _saveAssetFile(
+                    assetPath: document.docxAssetPath,
+                    fileName: document.docxFileName,
+                    formatLabel: 'Word',
+                  );
+              }
+            },
+            itemBuilder: (context) => const [
+              PopupMenuItem<_DocumentDownloadType>(
+                value: _DocumentDownloadType.pdf,
+                child: Text('PDF下载'),
+              ),
+              PopupMenuItem<_DocumentDownloadType>(
+                value: _DocumentDownloadType.word,
+                child: Text('Word下载'),
+              ),
+            ],
+          ),
+        ],
+      ),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+        children: [
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(18),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    document.title,
+                    style: theme.textTheme.headlineSmall?.copyWith(
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    document.subtitle,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: colorScheme.onSurfaceVariant,
+                      height: 1.6,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      _MetaChip(label: '更新时间 ${document.updatedAt}'),
+                      _MetaChip(label: 'PDF: ${document.pdfAssetPath}'),
+                      _MetaChip(label: 'Word: ${document.docxAssetPath}'),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(18),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(Icons.list_alt_outlined, color: colorScheme.primary),
+                      const SizedBox(width: 10),
+                      Text(
+                        '目录',
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  for (final section in document.sections)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.subdirectory_arrow_right),
+                      title: Text(section.title),
+                      subtitle: Text(section.summary),
+                      onTap: () => _jumpToSection(section.id),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+          for (final section in document.sections) ...[
+            Card(
+              key: _sectionKeys[section.id],
+              child: Padding(
+                padding: const EdgeInsets.all(18),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      section.title,
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      section.summary,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        height: 1.6,
+                        color: colorScheme.onSurface,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      '后续如果你希望这里展示文档摘录或正文，可以继续在 `_relatedDocumentEntries` 里补充每个目录项的内容字段，或者再接入 DOCX/PDF 解析器。',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                        height: 1.5,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _MetaChip extends StatelessWidget {
+  const _MetaChip({required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: colorScheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        label,
+        style: Theme.of(context).textTheme.labelLarge?.copyWith(
+              color: colorScheme.onSurfaceVariant,
+              fontWeight: FontWeight.w700,
+            ),
+      ),
+    );
+  }
+}
+
+class _RewardDeveloperPage extends StatefulWidget {
+  const _RewardDeveloperPage();
+
+  @override
+  State<_RewardDeveloperPage> createState() => _RewardDeveloperPageState();
+}
+
+class _RewardDeveloperPageState extends State<_RewardDeveloperPage> {
+  Future<void> _saveQrCode(_DonationMethod method) async {
+    try {
+      final data = await rootBundle.load(method.assetPath);
+      final bytes = data.buffer.asUint8List();
+      if (PlatformInfo.isWeb) {
+        await FilePicker.platform.saveFile(
+          dialogTitle: '保存收款码',
+          fileName: method.fileName,
+          bytes: bytes,
+        );
+      } else {
+        await Gal.putImageBytes(bytes, album: 'NikuChat');
+      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('${method.title}收款码已保存')),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            '未找到${method.title}收款码。请先放入 ${method.assetHint}',
+          ),
+        ),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+
+    return Scaffold(
+      backgroundColor: isDark ? Colors.black : const Color(0xFFF2F2F7),
+      appBar: AppBar(title: const Text('打赏开发者')),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+        children: [
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(18),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: colorScheme.surfaceContainerHighest,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      '更新时间：$_rewardDeveloperUpdatedAt',
+                      style: theme.textTheme.labelLarge?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Text(
+                    '感谢你愿意支持这个项目。',
+                    style: theme.textTheme.headlineSmall?.copyWith(
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    '你可以在这里放微信、支付宝或其他收款方式。当前页面已经预留好了二维码展示、保存到相册和后续新增方式的位置。',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: colorScheme.onSurfaceVariant,
+                      height: 1.6,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+          for (final method in _activeDonationMethods) ...[
+            _DonationMethodCard(
+              method: method,
+              onSave: () => _saveQrCode(method),
+            ),
+            const SizedBox(height: 14),
+          ],
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(18),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.account_balance_wallet_outlined,
+                        color: colorScheme.primary,
+                      ),
+                      const SizedBox(width: 10),
+                      Text(
+                        '其他收款方式',
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    '后续你可以在这里补充虚拟货币、银行卡或其他支持方式。',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: colorScheme.onSurfaceVariant,
+                      height: 1.6,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    '预留位置：_activeDonationMethods 常量下方的 “Future donation methods” 注释区。',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(18),
+              child: Text(
+                '打赏完全自愿，仅代表你愿意支持开发者。\n\n'
+                '打赏不是购买服务，不包含会员、客服、技术支持、功能承诺、可用性保障或退款承诺。\n\n'
+                '本项目按“现状”提供，官方服务不面向中国大陆地区用户承诺支持或可用性。请确认自身行为合法合规后再打赏。',
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  height: 1.75,
+                  color: colorScheme.onSurface,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DonationMethodCard extends StatelessWidget {
+  const _DonationMethodCard({
+    required this.method,
+    required this.onSave,
+  });
+
+  final _DonationMethod method;
+  final VoidCallback onSave;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.qr_code_2_outlined, color: colorScheme.primary),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    method.title,
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Text(
+              method.subtitle,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: colorScheme.onSurfaceVariant,
+                height: 1.55,
+              ),
+            ),
+            if (method.details != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                method.details!,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: colorScheme.onSurfaceVariant,
+                  height: 1.5,
+                ),
+              ),
+            ],
+            const SizedBox(height: 14),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(18),
+              child: ColoredBox(
+                color: colorScheme.surfaceContainerHighest,
+                child: AspectRatio(
+                  aspectRatio: 1,
+                  child: Image.asset(
+                    method.assetPath,
+                    fit: BoxFit.contain,
+                    errorBuilder: (context, error, stackTrace) {
+                      return Padding(
+                        padding: const EdgeInsets.all(18),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(
+                              Icons.image_not_supported_outlined,
+                              size: 42,
+                              color: colorScheme.onSurfaceVariant,
+                            ),
+                            const SizedBox(height: 12),
+                            Text(
+                              '未找到二维码图片',
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              method.assetHint,
+                              textAlign: TextAlign.center,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: onSave,
+                icon: const Icon(Icons.download_outlined),
+                label: const Text('保存收款码到相册'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _DonationMethod {
+  const _DonationMethod({
+    required this.title,
+    required this.subtitle,
+    required this.assetPath,
+    required this.assetHint,
+    this.details,
+  });
+
+  final String title;
+  final String subtitle;
+  final String assetPath;
+  final String assetHint;
+  final String? details;
+
+  String get fileName => assetPath.split('/').last;
+}
+
+enum _DocumentDownloadType { pdf, word }
+
+class _DocumentEntry {
+  const _DocumentEntry({
+    required this.title,
+    required this.subtitle,
+    required this.updatedAt,
+    required this.pdfAssetPath,
+    required this.docxAssetPath,
+    required this.sections,
+  });
+
+  final String title;
+  final String subtitle;
+  final String updatedAt;
+  final String pdfAssetPath;
+  final String docxAssetPath;
+  final List<_DocumentSection> sections;
+
+  String get pdfFileName => pdfAssetPath.split('/').last;
+  String get docxFileName => docxAssetPath.split('/').last;
+}
+
+class _DocumentSection {
+  const _DocumentSection({
+    required this.id,
+    required this.title,
+    required this.summary,
+  });
+
+  final String id;
+  final String title;
+  final String summary;
+}
+
+class _DeveloperProfile {
+  const _DeveloperProfile({
+    required this.name,
+    required this.role,
+    required this.summary,
+  });
+
+  final String name;
+  final String role;
+  final String summary;
+}
+
 class _DeveloperInfoPage extends StatelessWidget {
   const _DeveloperInfoPage();
+
+  Future<void> _openWebsite(BuildContext context) async {
+    final uri = Uri.parse(_developerWebsiteUrl);
+    if (await canLaunchUrl(uri)) {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+      return;
+    }
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('无法打开项目官网')),
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1915,27 +2797,90 @@ class _DeveloperInfoPage extends StatelessWidget {
       title: '关于开发者',
       child: SettingsGroup(
         title: '',
-        children: const [
+        children: [
           SettingsRow(
             title: '开发团队',
-            subtitle: 'MysteryPaw Team（占位）',
-            leading: Icon(Icons.groups_outlined),
-          ),
-          SettingsRow(
-            title: '核心开发',
-            subtitle: 'Flutter / Worker / 安全工程（占位）',
-            leading: Icon(Icons.code_outlined),
+            subtitle: '点开查看开发者名单',
+            leading: const Icon(Icons.groups_outlined),
+            onTap: () => Navigator.of(context).push<void>(
+              MaterialPageRoute<void>(
+                builder: (_) => const _DeveloperRosterPage(),
+              ),
+            ),
           ),
           SettingsRow(
             title: '项目官网',
-            subtitle: 'https://example.com',
-            leading: Icon(Icons.language_outlined),
+            subtitle: _developerWebsiteUrl,
+            leading: const Icon(Icons.language_outlined),
+            onTap: () => _openWebsite(context),
           ),
-          SettingsRow(
+          const SettingsRow(
             title: '联系邮箱',
             subtitle: 'dev@example.com',
             leading: Icon(Icons.mail_outline),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DeveloperRosterPage extends StatelessWidget {
+  const _DeveloperRosterPage();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    return Scaffold(
+      backgroundColor:
+          theme.brightness == Brightness.dark ? Colors.black : const Color(0xFFF2F2F7),
+      appBar: AppBar(title: const Text('开发者名单')),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+        children: [
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(18),
+              child: Text(
+                '名单维护位置：`_developerRoster` 常量。后续你只需要改这里的名字、职责和简介，不用再动页面结构。',
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: colorScheme.onSurfaceVariant,
+                  height: 1.6,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+          for (final developer in _developerRoster) ...[
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(18),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      developer.name,
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    _MetaChip(label: developer.role),
+                    const SizedBox(height: 12),
+                    Text(
+                      developer.summary,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                        height: 1.6,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+          ],
         ],
       ),
     );
@@ -1954,14 +2899,26 @@ class _StorageDetailsDataV2 {
   const _StorageDetailsDataV2({
     required this.essential,
     required this.fileSystemTotal,
+    required this.supportDirBytes,
+    required this.docsDirBytes,
+    required this.tempDirBytes,
     required this.chatStats,
+    required this.updateApkBytes,
+    required this.updateApkCount,
+    required this.updateCachePath,
     required this.deviceTotal,
     required this.nativeAppTotal,
   });
 
   final int essential;
   final int fileSystemTotal;
+  final int supportDirBytes;
+  final int docsDirBytes;
+  final int tempDirBytes;
   final ConversationCacheStorageStats chatStats;
+  final int updateApkBytes;
+  final int updateApkCount;
+  final String updateCachePath;
   final int? deviceTotal;
   final int? nativeAppTotal;
 
@@ -1982,6 +2939,11 @@ class _StorageDetailsPageV2State extends ConsumerState<_StorageDetailsPageV2> {
     if (bytes < 1024) return '$bytes B';
     if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
     return '${(bytes / 1024 / 1024).toStringAsFixed(2)} MB';
+  }
+
+  static String _percentOf(int part, int total) {
+    if (total <= 0 || part <= 0) return '0%';
+    return '${(part / total * 100).toStringAsFixed(1)}%';
   }
 
   Future<int?> _deviceTotalBytes() async {
@@ -2028,7 +2990,13 @@ class _StorageDetailsPageV2State extends ConsumerState<_StorageDetailsPageV2> {
       return _StorageDetailsDataV2(
         essential: 0,
         fileSystemTotal: 0,
+        supportDirBytes: 0,
+        docsDirBytes: 0,
+        tempDirBytes: 0,
         chatStats: emptyStats,
+        updateApkBytes: 0,
+        updateApkCount: 0,
+        updateCachePath: '',
         deviceTotal: null,
         nativeAppTotal: null,
       );
@@ -2036,18 +3004,33 @@ class _StorageDetailsPageV2State extends ConsumerState<_StorageDetailsPageV2> {
     final chatStats = await ref
         .read(conversationCacheRepositoryProvider)
         .storageStats(userId);
+    final cachedApks = await UpdateService().listCachedApks();
+    final updateApkBytes = cachedApks.fold<int>(
+      0,
+      (sum, item) => sum + (item['size'] as int? ?? 0),
+    );
     final supportDir = await getApplicationSupportDirectory();
     final docsDir = await getApplicationDocumentsDirectory();
     final tempDir = await getTemporaryDirectory();
-    final fileSystemTotal = await _dirSize(supportDir) +
-        await _dirSize(docsDir) +
-        await _dirSize(tempDir);
+    final supportDirBytes = await _dirSize(supportDir);
+    final docsDirBytes = await _dirSize(docsDir);
+    final tempDirBytes = await _dirSize(tempDir);
+    final fileSystemTotal = supportDirBytes + docsDirBytes + tempDirBytes;
     final nativeAppTotal = await _nativeAppBytes();
     final displayedTotal = nativeAppTotal ?? fileSystemTotal;
     return _StorageDetailsDataV2(
-      essential: (displayedTotal - chatStats.total).clamp(0, displayedTotal),
+      essential: (displayedTotal - chatStats.total - updateApkBytes).clamp(
+        0,
+        displayedTotal,
+      ),
       fileSystemTotal: fileSystemTotal,
+      supportDirBytes: supportDirBytes,
+      docsDirBytes: docsDirBytes,
+      tempDirBytes: tempDirBytes,
       chatStats: chatStats,
+      updateApkBytes: updateApkBytes,
+      updateApkCount: cachedApks.length,
+      updateCachePath: '${supportDir.path}${Platform.pathSeparator}updates',
       deviceTotal: await _deviceTotalBytes(),
       nativeAppTotal: nativeAppTotal,
     );
@@ -2092,6 +3075,34 @@ class _StorageDetailsPageV2State extends ConsumerState<_StorageDetailsPageV2> {
     await _refresh();
   }
 
+  Future<void> _clearUpdateApks() async {
+    final confirmed = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('删除更新安装包？'),
+            content: const Text('会删除本机缓存的更新安装包，需要时可以重新下载。'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(false),
+                child: const Text('取消'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.of(context).pop(true),
+                child: const Text('删除'),
+              ),
+            ],
+          ),
+        ) ??
+        false;
+    if (!confirmed) return;
+    final freedBytes = await UpdateService().clearCache();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('已删除更新安装包，释放 ${_fmt(freedBytes)}')),
+    );
+    await _refresh();
+  }
+
   @override
   Widget build(BuildContext context) {
     return _SectionScaffold(
@@ -2110,7 +3121,13 @@ class _StorageDetailsPageV2State extends ConsumerState<_StorageDetailsPageV2> {
               const _StorageDetailsDataV2(
                 essential: 0,
                 fileSystemTotal: 0,
+                supportDirBytes: 0,
+                docsDirBytes: 0,
+                tempDirBytes: 0,
                 chatStats: emptyStats,
+                updateApkBytes: 0,
+                updateApkCount: 0,
+                updateCachePath: '',
                 deviceTotal: null,
                 nativeAppTotal: null,
               );
@@ -2118,6 +3135,7 @@ class _StorageDetailsPageV2State extends ConsumerState<_StorageDetailsPageV2> {
               ? (data.displayedTotal / data.deviceTotal!).clamp(0.0, 1.0)
               : 0.0;
           final repo = ref.read(conversationCacheRepositoryProvider);
+          final chatTotal = data.chatStats.total;
           return SettingsGroup(
             title: '',
             children: [
@@ -2141,6 +3159,12 @@ class _StorageDetailsPageV2State extends ConsumerState<_StorageDetailsPageV2> {
                 ),
               ),
               SettingsRow(
+                title: '本机目录统计合计',
+                subtitle:
+                    '${_fmt(data.fileSystemTotal)}（Application Support + Documents + Temp）',
+                leading: const Icon(Icons.folder_outlined),
+              ),
+              SettingsRow(
                 title: '应用占用',
                 subtitle: data.nativeAppTotal == null
                     ? '${_fmt(data.fileSystemTotal)}（系统未返回 App 总占用）'
@@ -2148,48 +3172,71 @@ class _StorageDetailsPageV2State extends ConsumerState<_StorageDetailsPageV2> {
                 leading: const Icon(Icons.sd_storage_outlined),
               ),
               SettingsRow(
+                title: 'Application Support',
+                subtitle:
+                    '${_fmt(data.supportDirBytes)} · ${_percentOf(data.supportDirBytes, data.fileSystemTotal)}',
+                leading: const Icon(Icons.folder_zip_outlined),
+              ),
+              SettingsRow(
+                title: 'Documents',
+                subtitle:
+                    '${_fmt(data.docsDirBytes)} · ${_percentOf(data.docsDirBytes, data.fileSystemTotal)}',
+                leading: const Icon(Icons.description_outlined),
+              ),
+              SettingsRow(
+                title: 'Temp',
+                subtitle:
+                    '${_fmt(data.tempDirBytes)} · ${_percentOf(data.tempDirBytes, data.fileSystemTotal)}',
+                leading: const Icon(Icons.auto_delete_outlined),
+              ),
+              SettingsRow(
                 title: '必要文件',
-                subtitle: _fmt(data.essential),
+                subtitle:
+                    '${_fmt(data.essential)} · ${_percentOf(data.essential, data.displayedTotal)}',
                 leading: const Icon(Icons.security_outlined),
               ),
               SettingsRow(
-                title: '会话列表缓存',
-                subtitle: _fmt(data.chatStats.conversationListBytes),
+                title: '聊天数据总量',
+                subtitle:
+                    '${_fmt(chatTotal)} · ${_percentOf(chatTotal, data.displayedTotal)}',
                 leading: const Icon(Icons.forum_outlined),
               ),
               SettingsRow(
-                title: '密文聊天记录',
-                subtitle: _fmt(data.chatStats.encryptedMessageBytes),
-                leading: const Icon(Icons.lock_outline),
+                title: '更新安装包',
+                subtitle: data.updateApkCount == 0
+                    ? '0 B'
+                    : data.updateApkCount == 1
+                        ? _fmt(data.updateApkBytes)
+                        : '${_fmt(data.updateApkBytes)}（${data.updateApkCount} 个）',
+                leading: const Icon(Icons.system_update_outlined),
                 trailing: TextButton(
-                  onPressed: data.chatStats.encryptedMessageBytes == 0
-                      ? null
-                      : () => _clear(
-                            title: '删除本地密文聊天记录？',
-                            message: '只清理本机缓存，不会删除服务端密文或对方设备中的消息。',
-                            action: repo.clearMessageCaches,
-                          ),
+                  onPressed:
+                      data.updateApkBytes == 0 ? null : _clearUpdateApks,
                   child: const Text('删除'),
                 ),
               ),
-              SettingsRow(
-                title: '明文预览缓存',
-                subtitle: _fmt(data.chatStats.plaintextMessageBytes),
-                leading: const Icon(Icons.visibility_off_outlined),
-                trailing: TextButton(
-                  onPressed: data.chatStats.plaintextMessageBytes == 0
-                      ? null
-                      : () => _clear(
-                            title: '删除明文预览缓存？',
-                            message: '会清理本机保存的解密预览文本，不影响密文消息。',
-                            action: repo.clearPlaintextCaches,
-                          ),
-                  child: const Text('删除'),
+              if (data.updateCachePath.isNotEmpty)
+                SettingsRow(
+                  title: '更新包缓存目录',
+                  subtitle: data.updateCachePath,
+                  leading: const Icon(Icons.folder_special_outlined),
                 ),
+              SettingsRow(
+                title: '会话列表缓存',
+                subtitle:
+                    '${_fmt(data.chatStats.conversationListBytes)} · ${_percentOf(data.chatStats.conversationListBytes, chatTotal)}',
+                leading: const Icon(Icons.view_list_outlined),
+              ),
+              SettingsRow(
+                title: '隐藏会话标记',
+                subtitle:
+                    '${_fmt(data.chatStats.hiddenConversationBytes)} · ${_percentOf(data.chatStats.hiddenConversationBytes, chatTotal)}',
+                leading: const Icon(Icons.visibility_off_outlined),
               ),
               SettingsRow(
                 title: '聊天附件本地缓存',
-                subtitle: _fmt(data.chatStats.attachmentBytes),
+                subtitle:
+                    '${_fmt(data.chatStats.attachmentBytes)} · ${_percentOf(data.chatStats.attachmentBytes, chatTotal)}',
                 leading: const Icon(Icons.attach_file),
                 trailing: TextButton(
                   onPressed: data.chatStats.attachmentBytes == 0
@@ -2200,6 +3247,15 @@ class _StorageDetailsPageV2State extends ConsumerState<_StorageDetailsPageV2> {
                             action: repo.clearAttachmentBytes,
                           ),
                   child: const Text('删除'),
+                ),
+              ),
+              ListTile(
+                leading: const Icon(Icons.info_outline),
+                title: const Text('统计说明'),
+                subtitle: Text(
+                  data.nativeAppTotal == null
+                      ? '当前页面主要基于可遍历目录和本地缓存键做估算；系统未返回 App 总占用时，将以目录统计合计作为近似值。'
+                      : '“应用占用”来自系统返回值；“本机目录统计合计”来自可遍历目录扫描，因此两者可能不完全一致。',
                 ),
               ),
             ],

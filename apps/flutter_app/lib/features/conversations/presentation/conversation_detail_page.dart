@@ -159,7 +159,10 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
   bool _wsReconnectScheduled = false;
   DateTime? _lastWsInvalidateAt;
   bool _didScrollToInitialMessage = false;
+  bool _didExhaustInitialMessageLookup = false;
   int _initialMessageScrollAttempts = 0;
+  bool _isResolvingFocusedMessage = false;
+  bool _focusMessageResolutionQueued = false;
   bool _hasInitialScrolledToLatest = false;
   bool _sending = false;
   bool _showAttachmentPanel = false;
@@ -596,7 +599,12 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
     final existingIds = _accumulatedMessages.map((m) => m.id).toSet();
     final newItems =
         messages.where((m) => !existingIds.contains(m.id)).toList();
-    if (newItems.isEmpty) return;
+    if (newItems.isEmpty) {
+      if (_hasMoreOlder != hasMore) {
+        setState(() => _hasMoreOlder = hasMore);
+      }
+      return;
+    }
     setState(() {
       _accumulatedMessages = [
         ..._accumulatedMessages,
@@ -609,9 +617,9 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
     }
   }
 
-  Future<void> _loadMoreHistory() async {
-    if (_isLoadingHistory || !_hasMoreOlder) return;
-    if (_accumulatedMessages.isEmpty) return;
+  Future<bool> _loadMoreHistory({bool preserveViewport = true}) async {
+    if (_isLoadingHistory || !_hasMoreOlder) return false;
+    if (_accumulatedMessages.isEmpty) return false;
     setState(() => _isLoadingHistory = true);
     final oldMaxExtent = _scrollController.hasClients
         ? _scrollController.position.maxScrollExtent
@@ -627,7 +635,7 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
       final existingIds = _accumulatedMessages.map((m) => m.id).toSet();
       final newItems =
           result.messages.where((m) => !existingIds.contains(m.id)).toList();
-      if (!mounted) return;
+      if (!mounted) return false;
       setState(() {
         _accumulatedMessages = [
           ...newItems,
@@ -636,20 +644,24 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
         _hasMoreOlder = result.hasMore;
         _isLoadingHistory = false;
       });
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || !_scrollController.hasClients) return;
-        final nextMaxExtent = _scrollController.position.maxScrollExtent;
-        final delta = nextMaxExtent - oldMaxExtent;
-        if (delta <= 0) return;
-        _scrollController.jumpTo(
-          (oldOffset + delta).clamp(
-            0.0,
-            _scrollController.position.maxScrollExtent,
-          ),
-        );
-      });
+      if (preserveViewport) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || !_scrollController.hasClients) return;
+          final nextMaxExtent = _scrollController.position.maxScrollExtent;
+          final delta = nextMaxExtent - oldMaxExtent;
+          if (delta <= 0) return;
+          _scrollController.jumpTo(
+            (oldOffset + delta).clamp(
+              0.0,
+              _scrollController.position.maxScrollExtent,
+            ),
+          );
+        });
+      }
+      return newItems.isNotEmpty;
     } catch (_) {
       if (mounted) setState(() => _isLoadingHistory = false);
+      return false;
     }
   }
 
@@ -693,21 +705,74 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
       });
       return;
     }
-    if (_initialMessageScrollAttempts > 0) {
+    if (_initialMessageScrollAttempts >= 3) {
       _didScrollToInitialMessage = true;
       return;
     }
     _initialMessageScrollAttempts += 1;
-    final estimatedOffset = (index * 128.0).clamp(
-      0.0,
-      _scrollController.position.maxScrollExtent,
-    );
+    final maxExtent = _scrollController.position.maxScrollExtent;
+    final estimatedOffset = messages.length <= 1
+        ? 0.0
+        : (maxExtent * (index / (messages.length - 1))).clamp(0.0, maxExtent);
     _scrollController.jumpTo(estimatedOffset);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         _scrollToMessage(messages);
       }
     });
+  }
+
+  void _scheduleFocusedMessageResolution(List<CiphertextMessage> messages) {
+    final messageId = widget.focusMessageId;
+    if (messageId == null ||
+        _didScrollToInitialMessage ||
+        _didExhaustInitialMessageLookup ||
+        _isResolvingFocusedMessage ||
+        _focusMessageResolutionQueued) {
+      return;
+    }
+    if (messages.any((message) => message.id == messageId)) {
+      _initialMessageScrollAttempts = 0;
+      return;
+    }
+    _focusMessageResolutionQueued = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _focusMessageResolutionQueued = false;
+      if (!mounted) return;
+      unawaited(_ensureFocusedMessageLoaded(messageId));
+    });
+  }
+
+  Future<void> _ensureFocusedMessageLoaded(String messageId) async {
+    if (_isResolvingFocusedMessage || _didScrollToInitialMessage) return;
+    _isResolvingFocusedMessage = true;
+    try {
+      while (mounted && !_didScrollToInitialMessage) {
+        final found =
+            _accumulatedMessages.any((message) => message.id == messageId);
+        if (found) {
+          _initialMessageScrollAttempts = 0;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) {
+              _scrollToMessage(_accumulatedMessages);
+            }
+          });
+          return;
+        }
+        if (!_hasMoreOlder) {
+          _didExhaustInitialMessageLookup = true;
+          return;
+        }
+        final loadedMore = await _loadMoreHistory(preserveViewport: false);
+        if (!mounted) return;
+        if (!loadedMore) {
+          _didExhaustInitialMessageLookup = true;
+          return;
+        }
+      }
+    } finally {
+      _isResolvingFocusedMessage = false;
+    }
   }
 
   String _composeOutgoingText(String text) {
@@ -3515,6 +3580,7 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
                       }
                       if (widget.focusMessageId != null &&
                           !_didScrollToInitialMessage) {
+                        _scheduleFocusedMessageResolution(displayItems);
                         _scrollToMessage(displayItems);
                         _highlightMessageId = widget.focusMessageId;
                       }
