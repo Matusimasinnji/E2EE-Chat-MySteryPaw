@@ -698,13 +698,9 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
       return;
     }
     _initialMessageScrollAttempts += 1;
-    final maxExtent = _scrollController.position.maxScrollExtent;
-    final fraction = messages.length <= 1
-        ? 0.0
-        : index / (messages.length - 1);
-    final estimatedOffset = (maxExtent * fraction).clamp(
+    final estimatedOffset = (index * 128.0).clamp(
       0.0,
-      maxExtent,
+      _scrollController.position.maxScrollExtent,
     );
     _scrollController.jumpTo(estimatedOffset);
     WidgetsBinding.instance.addPostFrameCallback((_) {

@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-// google_fonts removed for compatibility with current build environment.
 
 ThemeData buildAppTheme({Brightness brightness = Brightness.light}) {
   final isDark = brightness == Brightness.dark;
@@ -63,8 +62,7 @@ ThemeData buildAppTheme({Brightness brightness = Brightness.light}) {
         foregroundColor: onPrimary,
         padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 20),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-        textStyle:
-            const TextStyle(fontWeight: FontWeight.w700, fontFamily: 'Manrope'),
+        textStyle: const TextStyle(fontWeight: FontWeight.w700),
       ),
     ),
     filledButtonTheme: FilledButtonThemeData(
@@ -73,8 +71,7 @@ ThemeData buildAppTheme({Brightness brightness = Brightness.light}) {
         foregroundColor: onPrimary,
         padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 20),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        textStyle:
-            const TextStyle(fontWeight: FontWeight.w700, fontFamily: 'Manrope'),
+        textStyle: const TextStyle(fontWeight: FontWeight.w700),
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
@@ -87,15 +84,13 @@ ThemeData buildAppTheme({Brightness brightness = Brightness.light}) {
         ),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
         padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
-        textStyle:
-            const TextStyle(fontWeight: FontWeight.w600, fontFamily: 'Manrope'),
+        textStyle: const TextStyle(fontWeight: FontWeight.w600),
       ),
     ),
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(
           foregroundColor: primary,
-          textStyle: const TextStyle(
-              fontWeight: FontWeight.w700, fontFamily: 'Manrope')),
+          textStyle: const TextStyle(fontWeight: FontWeight.w700)),
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,

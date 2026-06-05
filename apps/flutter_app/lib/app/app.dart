@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/auth/session_controller.dart';
@@ -223,7 +224,6 @@ class _E2EEChatAppState extends ConsumerState<E2EEChatApp>
   Widget build(BuildContext context) {
     final router = ref.watch(routerProvider);
     final themeMode = ref.watch(themeModeProvider);
-    final language = ref.watch(appLanguageControllerProvider);
     final strings = ref.watch(appStringsProvider);
     final privacyState = ref.watch(privacyProtectionControllerProvider);
 
@@ -237,8 +237,12 @@ class _E2EEChatAppState extends ConsumerState<E2EEChatApp>
         theme: buildAppTheme(brightness: Brightness.light),
         darkTheme: buildAppTheme(brightness: Brightness.dark),
         themeMode: themeMode,
-        locale: language.locale,
         supportedLocales: AppLanguage.supportedLocales,
+        localizationsDelegates: const [
+          GlobalMaterialLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+          GlobalCupertinoLocalizations.delegate,
+        ],
         routerConfig: router,
         builder: (context, child) {
           final content = child ?? const SizedBox.shrink();

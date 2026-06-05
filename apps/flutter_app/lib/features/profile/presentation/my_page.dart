@@ -54,7 +54,7 @@ String _formatLimitLabel(int bytes) {
 
 String _formatAutoDownloadLabel(int bytes) {
   if (bytes <= 0) return '不启用自动下载';
-  return '${_formatLimitLabel(bytes)} 时自动下载';
+  return '${_formatLimitLabel(bytes)}时自动下载';
 }
 
 class MyPage extends ConsumerWidget {
@@ -620,8 +620,10 @@ class MyPage extends ConsumerWidget {
                     title: strings.securityTitle,
                     child: _SecuritySection(
                       autoDownloadText: _formatAutoDownload,
-                      onChooseAutoDownload: (context, currentBytes) =>
-                          _chooseAutoDownload(context, currentBytes),
+                      onChooseAutoDownload: () => _chooseAutoDownload(
+                        context,
+                        0,
+                      ),
                     ),
                   ),
                 ),
@@ -909,68 +911,17 @@ class _AccountSection extends StatelessWidget {
   }
 }
 
-class _SecuritySection extends ConsumerStatefulWidget {
+class _SecuritySection extends ConsumerWidget {
   const _SecuritySection({
     required this.autoDownloadText,
     required this.onChooseAutoDownload,
   });
 
   final String Function(int bytes) autoDownloadText;
-  final Future<int?> Function(BuildContext context, int currentBytes)
-      onChooseAutoDownload;
+  final VoidCallback onChooseAutoDownload;
 
   @override
-  ConsumerState<_SecuritySection> createState() => _SecuritySectionState();
-}
-
-class _SecuritySectionState extends ConsumerState<_SecuritySection> {
-  bool? _syncCapturedMediaToGalleryOverride;
-  bool? _globalPrivacyBlurOverride;
-  int? _autoDownloadBytesOverride;
-
-  Future<void> _persistSyncCapturedMediaToGallery(
-    String userId,
-    bool value,
-  ) async {
-    setState(() => _syncCapturedMediaToGalleryOverride = value);
-    try {
-      await ref
-          .read(conversationLocalSettingsProvider)
-          .setSyncCapturedMediaToGallery(userId, value);
-    } catch (error) {
-      if (!mounted) return;
-      setState(() => _syncCapturedMediaToGalleryOverride = !value);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('更新相册同步设置失败：$error')),
-      );
-    }
-  }
-
-  Future<void> _persistGlobalPrivacyBlur(
-    String userId,
-    bool value,
-  ) async {
-    setState(() => _globalPrivacyBlurOverride = value);
-    try {
-      await ref
-          .read(conversationLocalSettingsProvider)
-          .setGlobalPrivacyBlurEnabled(userId, value);
-      await ref.read(screenProtectionEnabledProvider.notifier).toggle(value);
-      if (!mounted) return;
-      ref
-          .read(privacyProtectionControllerProvider.notifier)
-          .setGlobalPrivacyBlurEnabled(value);
-    } catch (error) {
-      if (!mounted) return;
-      setState(() => _globalPrivacyBlurOverride = !value);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('更新后台保护失败：$error')),
-      );
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final userId = ref.watch(sessionControllerProvider).user?.id;
     return FutureBuilder<bool>(
       future: userId == null
@@ -979,8 +930,7 @@ class _SecuritySectionState extends ConsumerState<_SecuritySection> {
               .watch(conversationLocalSettingsProvider)
               .globalPrivacyBlurEnabled(userId),
       builder: (context, blurSnapshot) {
-        final globalBlurEnabled =
-            _globalPrivacyBlurOverride ?? (blurSnapshot.data ?? true);
+        final globalBlurEnabled = blurSnapshot.data ?? true;
         return Column(
           children: [
             SettingsGroup(
@@ -1024,25 +974,12 @@ class _SecuritySectionState extends ConsumerState<_SecuritySection> {
                           .watch(conversationLocalSettingsProvider)
                           .autoDownloadBytes(userId),
                   builder: (context, downloadSnapshot) {
-                    final autoDownloadBytes =
-                        _autoDownloadBytesOverride ?? (downloadSnapshot.data ?? 0);
+                    final autoDownloadBytes = downloadSnapshot.data ?? 0;
                     return SettingsRow(
                       title: '附件自动下载',
-                      subtitle: widget.autoDownloadText(autoDownloadBytes),
+                      subtitle: autoDownloadText(autoDownloadBytes),
                       leading: const Icon(Icons.download_for_offline_outlined),
-                      onTap: userId == null
-                          ? null
-                          : () async {
-                              final next = await widget.onChooseAutoDownload(
-                                context,
-                                autoDownloadBytes,
-                              );
-                              if (next == null) return;
-                              setState(() => _autoDownloadBytesOverride = next);
-                              await ref
-                                  .read(conversationLocalSettingsProvider)
-                                  .setAutoDownloadBytes(userId, next);
-                            },
+                      onTap: userId == null ? null : onChooseAutoDownload,
                     );
                   },
                 ),
@@ -1053,9 +990,7 @@ class _SecuritySectionState extends ConsumerState<_SecuritySection> {
                           .watch(conversationLocalSettingsProvider)
                           .syncCapturedMediaToGallery(userId),
                   builder: (context, syncSnapshot) {
-                    final syncToGallery =
-                        _syncCapturedMediaToGalleryOverride ??
-                            (syncSnapshot.data ?? false);
+                    final syncToGallery = syncSnapshot.data ?? false;
                     return SwitchListTile(
                       secondary: const Icon(Icons.photo_library_outlined),
                       title: const Text('拍摄后同步到相册'),
@@ -1063,12 +998,14 @@ class _SecuritySectionState extends ConsumerState<_SecuritySection> {
                       value: syncToGallery,
                       onChanged: userId == null
                           ? null
-                          : (value) => unawaited(
-                                _persistSyncCapturedMediaToGallery(
-                                  userId,
-                                  value,
-                                ),
-                              ),
+                          : (value) async {
+                              await ref
+                                  .read(conversationLocalSettingsProvider)
+                                  .setSyncCapturedMediaToGallery(
+                                    userId,
+                                    value,
+                                  );
+                            },
                     );
                   },
                 ),
@@ -1079,9 +1016,18 @@ class _SecuritySectionState extends ConsumerState<_SecuritySection> {
                   value: globalBlurEnabled,
                   onChanged: userId == null
                       ? null
-                      : (value) => unawaited(
-                            _persistGlobalPrivacyBlur(userId, value),
-                          ),
+                      : (value) async {
+                          await ref
+                              .read(conversationLocalSettingsProvider)
+                              .setGlobalPrivacyBlurEnabled(userId, value);
+                          await ref
+                              .read(screenProtectionEnabledProvider.notifier)
+                              .toggle(value);
+                          ref
+                              .read(
+                                  privacyProtectionControllerProvider.notifier)
+                              .setGlobalPrivacyBlurEnabled(value);
+                        },
                 ),
               ],
             ),
@@ -2009,8 +1955,6 @@ class _StorageDetailsDataV2 {
     required this.essential,
     required this.fileSystemTotal,
     required this.chatStats,
-    required this.updateApkBytes,
-    required this.updateApkCount,
     required this.deviceTotal,
     required this.nativeAppTotal,
   });
@@ -2018,8 +1962,6 @@ class _StorageDetailsDataV2 {
   final int essential;
   final int fileSystemTotal;
   final ConversationCacheStorageStats chatStats;
-  final int updateApkBytes;
-  final int updateApkCount;
   final int? deviceTotal;
   final int? nativeAppTotal;
 
@@ -2087,8 +2029,6 @@ class _StorageDetailsPageV2State extends ConsumerState<_StorageDetailsPageV2> {
         essential: 0,
         fileSystemTotal: 0,
         chatStats: emptyStats,
-        updateApkBytes: 0,
-        updateApkCount: 0,
         deviceTotal: null,
         nativeAppTotal: null,
       );
@@ -2096,12 +2036,6 @@ class _StorageDetailsPageV2State extends ConsumerState<_StorageDetailsPageV2> {
     final chatStats = await ref
         .read(conversationCacheRepositoryProvider)
         .storageStats(userId);
-    final updateService = UpdateService();
-    final cachedApks = await updateService.listCachedApks();
-    final updateApkBytes = cachedApks.fold<int>(
-      0,
-      (sum, item) => sum + (item['size'] as int? ?? 0),
-    );
     final supportDir = await getApplicationSupportDirectory();
     final docsDir = await getApplicationDocumentsDirectory();
     final tempDir = await getTemporaryDirectory();
@@ -2111,15 +2045,9 @@ class _StorageDetailsPageV2State extends ConsumerState<_StorageDetailsPageV2> {
     final nativeAppTotal = await _nativeAppBytes();
     final displayedTotal = nativeAppTotal ?? fileSystemTotal;
     return _StorageDetailsDataV2(
-      essential:
-          (displayedTotal - chatStats.total - updateApkBytes).clamp(
-        0,
-        displayedTotal,
-      ),
+      essential: (displayedTotal - chatStats.total).clamp(0, displayedTotal),
       fileSystemTotal: fileSystemTotal,
       chatStats: chatStats,
-      updateApkBytes: updateApkBytes,
-      updateApkCount: cachedApks.length,
       deviceTotal: await _deviceTotalBytes(),
       nativeAppTotal: nativeAppTotal,
     );
@@ -2164,34 +2092,6 @@ class _StorageDetailsPageV2State extends ConsumerState<_StorageDetailsPageV2> {
     await _refresh();
   }
 
-  Future<void> _clearUpdateApks() async {
-    final confirmed = await showDialog<bool>(
-          context: context,
-          builder: (context) => AlertDialog(
-            title: const Text('删除更新安装包？'),
-            content: const Text('会删除本机缓存的更新安装包，重新检查更新时可以再次下载。'),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(context).pop(false),
-                child: const Text('取消'),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.of(context).pop(true),
-                child: const Text('删除'),
-              ),
-            ],
-          ),
-        ) ??
-        false;
-    if (!confirmed) return;
-    final freedBytes = await UpdateService().clearCache();
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('已删除更新安装包，释放 ${_fmt(freedBytes)}')),
-    );
-    await _refresh();
-  }
-
   @override
   Widget build(BuildContext context) {
     return _SectionScaffold(
@@ -2211,11 +2111,9 @@ class _StorageDetailsPageV2State extends ConsumerState<_StorageDetailsPageV2> {
                 essential: 0,
                 fileSystemTotal: 0,
                 chatStats: emptyStats,
-                updateApkBytes: 0,
-                updateApkCount: 0,
                 deviceTotal: null,
                 nativeAppTotal: null,
-          );
+              );
           final ratio = (data.deviceTotal != null && data.deviceTotal! > 0)
               ? (data.displayedTotal / data.deviceTotal!).clamp(0.0, 1.0)
               : 0.0;
@@ -2255,24 +2153,39 @@ class _StorageDetailsPageV2State extends ConsumerState<_StorageDetailsPageV2> {
                 leading: const Icon(Icons.security_outlined),
               ),
               SettingsRow(
-                title: '更新安装包',
-                subtitle: data.updateApkCount == 0
-                    ? '0 B'
-                    : data.updateApkCount == 1
-                        ? _fmt(data.updateApkBytes)
-                        : '${_fmt(data.updateApkBytes)}（${data.updateApkCount} 个）',
-                leading: const Icon(Icons.system_update_outlined),
+                title: '会话列表缓存',
+                subtitle: _fmt(data.chatStats.conversationListBytes),
+                leading: const Icon(Icons.forum_outlined),
+              ),
+              SettingsRow(
+                title: '密文聊天记录',
+                subtitle: _fmt(data.chatStats.encryptedMessageBytes),
+                leading: const Icon(Icons.lock_outline),
                 trailing: TextButton(
-                  onPressed: data.updateApkBytes == 0
+                  onPressed: data.chatStats.encryptedMessageBytes == 0
                       ? null
-                      : _clearUpdateApks,
+                      : () => _clear(
+                            title: '删除本地密文聊天记录？',
+                            message: '只清理本机缓存，不会删除服务端密文或对方设备中的消息。',
+                            action: repo.clearMessageCaches,
+                          ),
                   child: const Text('删除'),
                 ),
               ),
               SettingsRow(
-                title: '会话列表缓存',
-                subtitle: _fmt(data.chatStats.conversationListBytes),
-                leading: const Icon(Icons.forum_outlined),
+                title: '明文预览缓存',
+                subtitle: _fmt(data.chatStats.plaintextMessageBytes),
+                leading: const Icon(Icons.visibility_off_outlined),
+                trailing: TextButton(
+                  onPressed: data.chatStats.plaintextMessageBytes == 0
+                      ? null
+                      : () => _clear(
+                            title: '删除明文预览缓存？',
+                            message: '会清理本机保存的解密预览文本，不影响密文消息。',
+                            action: repo.clearPlaintextCaches,
+                          ),
+                  child: const Text('删除'),
+                ),
               ),
               SettingsRow(
                 title: '聊天附件本地缓存',
