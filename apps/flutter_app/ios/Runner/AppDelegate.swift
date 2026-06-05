@@ -29,6 +29,14 @@ import LocalAuthentication
     NotificationCenter.default.addObserver(self, selector: #selector(screenCaptureChanged), name: UIScreen.capturedDidChangeNotification, object: nil)
     if let controller = window?.rootViewController as? FlutterViewController {
       screenSecurityChannel = FlutterMethodChannel(name: screenSecurityChannelName, binaryMessenger: controller.binaryMessenger)
+      screenSecurityChannel?.setMethodCallHandler { call, result in
+        switch call.method {
+        case "isCaptured":
+          result(UIScreen.main.isCaptured)
+        default:
+          result(FlutterMethodNotImplemented)
+        }
+      }
       let privacyChannel = FlutterMethodChannel(name: privacyChannelName, binaryMessenger: controller.binaryMessenger)
       privacyChannel.setMethodCallHandler { [weak self] call, result in
         guard call.method == "setSecureScreen" else {

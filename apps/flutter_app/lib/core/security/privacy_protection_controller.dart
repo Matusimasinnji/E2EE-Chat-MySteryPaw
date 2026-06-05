@@ -6,7 +6,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../network/dio_factory.dart';
 import '../privacy/privacy_screen_controller.dart';
-import 'screen_security_controller.dart';
 import 'screen_security_provider.dart';
 
 final privacyProtectionControllerProvider =
@@ -37,7 +36,7 @@ class PrivacyProtectionState {
   }
 
   bool get effectiveNativeSecureScreen {
-    return globalPrivacyBlurEnabled || conversationScreenshotProtectionEnabled;
+    return conversationScreenshotProtectionEnabled;
   }
 
   PrivacyProtectionState copyWith({
@@ -67,7 +66,9 @@ class PrivacyProtectionController
       : super(const PrivacyProtectionState()) {
     _screenProtectionEnabled = _ref.read(screenProtectionEnabledProvider);
     _screenSecuritySubscription =
-        ScreenSecurityController.instance.events.listen(_handleScreenEvent);
+        _ref.read(screenProtectionNotifierProvider).eventStream.listen(
+              _handleScreenEvent,
+            );
     _ref.listen<bool>(screenProtectionEnabledProvider, (previous, next) {
       _screenProtectionEnabled = next;
       _publish();
@@ -75,7 +76,7 @@ class PrivacyProtectionController
   }
 
   final Ref _ref;
-  StreamSubscription<ScreenSecurityEvent>? _screenSecuritySubscription;
+  StreamSubscription<ScreenSecurityNotification>? _screenSecuritySubscription;
   Timer? _screenshotTimer;
   bool _localGlobalBlurEnabled = true;
   bool _screenProtectionEnabled = true;
@@ -107,9 +108,9 @@ class PrivacyProtectionController
     }
   }
 
-  Future<void> _handleScreenEvent(ScreenSecurityEvent event) async {
-    switch (event) {
-      case ScreenSecurityEvent.screenshot:
+  Future<void> _handleScreenEvent(ScreenSecurityNotification event) async {
+    switch (event.type) {
+      case ScreenSecurityEventType.screenshot:
         state = state.copyWith(recentScreenshotDetected: true);
         _screenshotTimer?.cancel();
         _screenshotTimer = Timer(const Duration(seconds: 5), () {
@@ -117,11 +118,11 @@ class PrivacyProtectionController
         });
         await notifyScreenshotEvent();
         break;
-      case ScreenSecurityEvent.captureStarted:
+      case ScreenSecurityEventType.captureStarted:
         state = state.copyWith(isScreenCaptured: true);
         await notifyScreenshotEvent();
         break;
-      case ScreenSecurityEvent.captureStopped:
+      case ScreenSecurityEventType.captureStopped:
         state = state.copyWith(isScreenCaptured: false);
         break;
     }

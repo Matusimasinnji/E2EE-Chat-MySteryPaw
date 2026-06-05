@@ -703,7 +703,7 @@ class ConversationRepository {
     return data['screenshotProtectionEnabled'] == true;
   }
 
-  Future<void> setScreenshotProtectionEnabled(
+  Future<ScreenshotProtectionUpdateResult> setScreenshotProtectionEnabled(
     String conversationId,
     bool enabled, {
     bool approveDisable = false,
@@ -716,9 +716,15 @@ class ConversationRepository {
       },
     );
     if (!response.ok) {
+      if (!enabled &&
+          (response.error?.code == 'SCREENSHOT_DISABLE_APPROVAL_REQUIRED' ||
+              response.error?.code == 'SCREENSHOT_DISABLE_APPROVAL_PENDING')) {
+        return ScreenshotProtectionUpdateResult.disableRequestPending;
+      }
       throw response.error?.toAppError() ??
           const AppError('Unable to update screenshot protection setting.');
     }
+    return ScreenshotProtectionUpdateResult.updated;
   }
 
   Future<void> rejectDisableScreenshotProtection(String conversationId) async {
@@ -756,4 +762,9 @@ class ConversationRepository {
     }
     return response.data ?? const <String, dynamic>{};
   }
+}
+
+enum ScreenshotProtectionUpdateResult {
+  updated,
+  disableRequestPending,
 }

@@ -566,6 +566,9 @@ class _CredentialSetupSheetState extends State<_CredentialSetupSheet> {
   final _confirmController = TextEditingController();
   final _customLengthController = TextEditingController();
   final _pattern = <int>[];
+  final _confirmPattern = <int>[];
+  bool _confirmingPin = false;
+  bool _confirmingPattern = false;
   bool _dirty = false;
   String? _error;
 
@@ -656,6 +659,7 @@ class _CredentialSetupSheetState extends State<_CredentialSetupSheet> {
                               _customPinLength = next;
                               _secretController.clear();
                               _confirmController.clear();
+                              _confirmingPin = false;
                               _dirty = true;
                             });
                           },
@@ -666,24 +670,71 @@ class _CredentialSetupSheetState extends State<_CredentialSetupSheet> {
                 if (_type == AppLockCredentialType.pattern)
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 12),
-                    child: PatternPad(
-                      selected: _pattern,
-                      onChanged: (next) {
-                        setState(() {
-                          _pattern
-                            ..clear()
-                            ..addAll(next);
-                          _dirty = true;
-                          _error = null;
-                        });
-                      },
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          _confirmingPattern ? '再次绘制图案 PIN' : '绘制图案 PIN',
+                          textAlign: TextAlign.center,
+                          style: Theme.of(context).textTheme.titleSmall,
+                        ),
+                        const SizedBox(height: 8),
+                        PatternPad(
+                          selected:
+                              _confirmingPattern ? _confirmPattern : _pattern,
+                          onChanged: (next) {
+                            setState(() {
+                              final target = _confirmingPattern
+                                  ? _confirmPattern
+                                  : _pattern;
+                              target
+                                ..clear()
+                                ..addAll(next);
+                              _dirty = true;
+                              _error = null;
+                            });
+                          },
+                        ),
+                        const SizedBox(height: 8),
+                        if (!_confirmingPattern)
+                          FilledButton.tonal(
+                            onPressed: _pattern.length < 4
+                                ? null
+                                : () => setState(() {
+                                      _confirmingPattern = true;
+                                      _confirmPattern.clear();
+                                      _error = null;
+                                    }),
+                            child: const Text('下一步，再次绘制'),
+                          )
+                        else
+                          OutlinedButton(
+                            onPressed: () => setState(() {
+                              _confirmingPattern = false;
+                              _pattern.clear();
+                              _confirmPattern.clear();
+                              _error = null;
+                            }),
+                            child: const Text('重新绘制第一次'),
+                          ),
+                      ],
                     ),
                   )
                 else if (_isPin) ...[
                   const SizedBox(height: 8),
+                  Text(
+                    _confirmingPin ? '再次输入 PIN' : '输入 PIN',
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.titleSmall,
+                  ),
+                  const SizedBox(height: 8),
                   _CredentialPinDots(
                     expectedLength: _pinLength,
-                    currentLength: _secretController.text.length,
+                    currentLength: (_confirmingPin
+                            ? _confirmController
+                            : _secretController)
+                        .text
+                        .length,
                   ),
                   const SizedBox(height: 12),
                   _CredentialPinPad(
@@ -760,28 +811,45 @@ class _CredentialSetupSheetState extends State<_CredentialSetupSheet> {
   }
 
   void _appendDigit(String digit) {
-    if (_secretController.text.length >= _pinLength) return;
+    final target = _confirmingPin ? _confirmController : _secretController;
+    if (target.text.length >= _pinLength) return;
     setState(() {
-      _secretController.text = '${_secretController.text}$digit';
+      target.text = '${target.text}$digit';
+      if (!_confirmingPin && target.text.length == _pinLength) {
+        _confirmingPin = true;
+        _confirmController.clear();
+      }
       _dirty = true;
       _error = null;
     });
   }
 
   void _backspaceDigit() {
-    if (_secretController.text.isEmpty) return;
+    final target = _confirmingPin ? _confirmController : _secretController;
+    if (target.text.isEmpty) {
+      if (_confirmingPin) {
+        setState(() {
+          _confirmingPin = false;
+          _error = null;
+        });
+      }
+      return;
+    }
     setState(() {
-      _secretController.text = _secretController.text
-          .substring(0, _secretController.text.length - 1);
+      target.text = target.text.substring(0, target.text.length - 1);
       _dirty = true;
       _error = null;
     });
   }
 
   void _clearDigits() {
-    if (_secretController.text.isEmpty) return;
+    final target = _confirmingPin ? _confirmController : _secretController;
+    if (target.text.isEmpty && !_confirmingPin) return;
     setState(() {
-      _secretController.clear();
+      target.clear();
+      if (_confirmingPin && _confirmController.text.isEmpty) {
+        _confirmingPin = false;
+      }
       _dirty = true;
       _error = null;
     });
@@ -811,6 +879,9 @@ class _CredentialSetupSheetState extends State<_CredentialSetupSheet> {
       _secretController.clear();
       _confirmController.clear();
       _pattern.clear();
+      _confirmPattern.clear();
+      _confirmingPin = false;
+      _confirmingPattern = false;
       _dirty = true;
       _error = null;
     });
@@ -869,16 +940,17 @@ class _CredentialSetupSheetState extends State<_CredentialSetupSheet> {
     final secret = _type == AppLockCredentialType.pattern
         ? _pattern.join('-')
         : _secretController.text;
-    if (_type != AppLockCredentialType.pattern &&
-        !_isPin &&
-        _secretController.text != _confirmController.text) {
-      setState(() => _error = '两次输入不一致');
-      return null;
-    }
     try {
       _validateSecret(_type, secret, _customPinLength);
     } on StateError catch (error) {
       setState(() => _error = error.message);
+      return null;
+    }
+    final confirm = _type == AppLockCredentialType.pattern
+        ? _confirmPattern.join('-')
+        : _confirmController.text;
+    if (secret != confirm) {
+      setState(() => _error = '两次输入不一致');
       return null;
     }
     return _CredentialDraft(

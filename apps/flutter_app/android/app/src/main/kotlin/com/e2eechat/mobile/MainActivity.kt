@@ -22,6 +22,8 @@ class MainActivity : FlutterActivity() {
 	private val STORAGE_CHANNEL = "e2ee/storage"
 	private val BIOMETRIC_CHANNEL = "e2ee/biometric_auth"
 	private val FOREGROUND_SYNC_CHANNEL = "e2ee/foreground_sync"
+	private val SCREEN_SECURITY_CHANNEL = "e2ee_chat/screen_security"
+	private var screenSecurityChannel: MethodChannel? = null
 
 	override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
 		super.configureFlutterEngine(flutterEngine)
@@ -60,6 +62,14 @@ class MainActivity : FlutterActivity() {
 						result.error("privacy_error", e.message, null)
 					}
 				}
+				else -> result.notImplemented()
+			}
+		}
+
+		screenSecurityChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, SCREEN_SECURITY_CHANNEL)
+		screenSecurityChannel?.setMethodCallHandler { call, result ->
+			when (call.method) {
+				"isCaptured" -> result.success(false)
 				else -> result.notImplemented()
 			}
 		}
@@ -124,6 +134,11 @@ class MainActivity : FlutterActivity() {
 				else -> result.notImplemented()
 			}
 		}
+	}
+
+	override fun onResume() {
+		super.onResume()
+		screenSecurityChannel?.invokeMethod("screenCaptureChanged", mapOf("isCaptured" to false))
 	}
 
 	private fun availableBiometrics(): List<String> {

@@ -13,6 +13,7 @@ class ScreenSecurityController {
   Stream<ScreenSecurityEvent> get events => _events.stream;
   bool _isCaptured = false;
   bool get isCaptured => _isCaptured;
+
   void initialize() {
     _channel.setMethodCallHandler((call) async {
       switch (call.method) {
@@ -31,6 +32,20 @@ class ScreenSecurityController {
           break;
       }
     });
+    unawaited(refreshCaptureState());
+  }
+
+  Future<void> refreshCaptureState() async {
+    try {
+      final captured = await _channel.invokeMethod<bool>('isCaptured') ?? false;
+      if (_isCaptured == captured) return;
+      _isCaptured = captured;
+      _events.add(captured
+          ? ScreenSecurityEvent.captureStarted
+          : ScreenSecurityEvent.captureStopped);
+    } catch (_) {
+      // Some platforms cannot report screen capture state.
+    }
   }
 
   void dispose() {

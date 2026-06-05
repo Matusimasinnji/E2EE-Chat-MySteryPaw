@@ -5,7 +5,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:go_router/go_router.dart';
-import 'package:url_launcher/url_launcher.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:webview_flutter/webview_flutter.dart';
 
 import 'dart:io';
 import 'package:path_provider/path_provider.dart';
@@ -23,6 +24,7 @@ import '../../auth/data/auth_repository.dart';
 import '../../conversations/data/conversation_cache_repository.dart';
 import '../../conversations/data/conversation_local_settings.dart';
 import '../../keys/data/device_key_repository.dart';
+import '../../keys/presentation/key_backup_helpers.dart';
 import '../../mailbox/data/mailbox_package.dart';
 import '../../settings/presentation/widgets/settings_group.dart';
 import '../../update/update_service.dart';
@@ -1151,6 +1153,7 @@ class _CreateMailPackagePageState
   final _messageController = TextEditingController();
   final _senderController = TextEditingController();
   final _publicKeyController = TextEditingController();
+  MailboxPublicKeyPackage? _recipientPublicKey;
   bool _creating = false;
 
   @override
@@ -1173,14 +1176,13 @@ class _CreateMailPackagePageState
     }
     setState(() => _creating = true);
     try {
+      final parsedRecipient = _parseRecipientPublicKey(recipientPublicKey);
+      if (parsedRecipient == null) return;
       final material =
           await ref.read(identityKeyManagerProvider).readMaterial();
       if (material == null) {
         throw StateError('Missing local private key.');
       }
-      ref
-          .read(mailboxPackageServiceProvider)
-          .parsePublicKeyPackage(recipientPublicKey);
       final sender = _senderController.text.trim().isEmpty
           ? user.email
           : _senderController.text.trim();
@@ -1192,7 +1194,7 @@ class _CreateMailPackagePageState
                 message: message,
                 sender: sender,
                 sequence: 1,
-                recipientPublicKeyPackageJson: recipientPublicKey,
+                recipientPublicKeyPackageJson: parsedRecipient.rawJson,
                 senderKeyMaterial: material,
                 senderPublicKeyPackageJson: myPublicKey,
               );
@@ -1214,6 +1216,76 @@ class _CreateMailPackagePageState
     } finally {
       if (mounted) setState(() => _creating = false);
     }
+  }
+
+  MailboxPublicKeyPackage? _parseRecipientPublicKey(String text) {
+    try {
+      return ref
+          .read(mailboxPackageServiceProvider)
+          .parsePublicKeyPackage(text.trim());
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('不是正确的公钥')),
+        );
+      }
+      return null;
+    }
+  }
+
+  void _setRecipientPublicKey(String text) {
+    final parsed = _parseRecipientPublicKey(text);
+    if (parsed == null) return;
+    setState(() {
+      _recipientPublicKey = parsed;
+      _publicKeyController.text = parsed.rawJson;
+      _publicKeyController.selection = TextSelection.collapsed(
+        offset: _publicKeyController.text.length,
+      );
+    });
+  }
+
+  Future<void> _scanRecipientPublicKey() async {
+    final raw = await Navigator.of(context).push<String>(
+      MaterialPageRoute(
+        builder: (context) => const _RecipientPublicKeyScanPage(),
+      ),
+    );
+    if (raw == null || raw.trim().isEmpty) return;
+    _setRecipientPublicKey(raw);
+  }
+
+  Future<void> _importRecipientPublicKeyFile() async {
+    final result = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: const ['e2eepub', 'json', 'txt'],
+      withData: true,
+    );
+    if (result == null || result.files.isEmpty) return;
+    final picked = result.files.first;
+    final bytes = picked.bytes ??
+        (picked.path == null ? null : await File(picked.path!).readAsBytes());
+    if (bytes == null) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('不是正确的公钥')),
+      );
+      return;
+    }
+    _setRecipientPublicKey(utf8.decode(bytes));
+  }
+
+  Future<void> _pasteRecipientPublicKey() async {
+    final clipboard = await Clipboard.getData(Clipboard.kTextPlain);
+    final text = clipboard?.text?.trim();
+    if (text == null || text.isEmpty) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('剪贴板没有可用的公钥内容')),
+      );
+      return;
+    }
+    _setRecipientPublicKey(text);
   }
 
   @override
@@ -1252,7 +1324,67 @@ class _CreateMailPackagePageState
                     labelText: '收件人公钥包',
                     hintText: '粘贴 .e2eepub 文件内容',
                   ),
+                  onChanged: (_) => setState(() => _recipientPublicKey = null),
                 ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    FilledButton.tonalIcon(
+                      onPressed: _scanRecipientPublicKey,
+                      icon: const Icon(Icons.qr_code_scanner_outlined),
+                      label: const Text('扫码'),
+                    ),
+                    FilledButton.tonalIcon(
+                      onPressed: _importRecipientPublicKeyFile,
+                      icon: const Icon(Icons.file_open_outlined),
+                      label: const Text('导入文件'),
+                    ),
+                    FilledButton.tonalIcon(
+                      onPressed: _pasteRecipientPublicKey,
+                      icon: const Icon(Icons.content_paste_outlined),
+                      label: const Text('粘贴输入'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: Theme.of(context).colorScheme.errorContainer,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(
+                          Icons.warning_amber_outlined,
+                          color: Theme.of(context).colorScheme.onErrorContainer,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            '请仔细核对收件人公钥，错误的公钥可能导致收件人无法解密或被他人窃取解密',
+                            style: TextStyle(
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .onErrorContainer,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                if (_recipientPublicKey != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    '已导入：${_recipientPublicKey!.displayName.isEmpty ? _recipientPublicKey!.userId : _recipientPublicKey!.displayName}\n指纹：${_recipientPublicKey!.publicFingerprint}',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ],
                 const SizedBox(height: 16),
                 FilledButton.icon(
                   onPressed: _creating ? null : _create,
@@ -1268,6 +1400,84 @@ class _CreateMailPackagePageState
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _RecipientPublicKeyScanPage extends StatefulWidget {
+  const _RecipientPublicKeyScanPage();
+
+  @override
+  State<_RecipientPublicKeyScanPage> createState() =>
+      _RecipientPublicKeyScanPageState();
+}
+
+class _RecipientPublicKeyScanPageState
+    extends State<_RecipientPublicKeyScanPage> {
+  final _controller = MobileScannerController(
+    detectionSpeed: DetectionSpeed.normal,
+    formats: const [BarcodeFormat.qrCode],
+  );
+  bool _handled = false;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickFromGallery() async {
+    final picked = await KeyBackupFileHelper.pickImageFromGallery();
+    if (picked == null) return;
+    final capture = await _controller.analyzeImage(picked.path);
+    final raw = _firstQrValue(capture);
+    if (raw == null || raw.trim().isEmpty) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('不是正确的公钥')),
+      );
+      return;
+    }
+    if (!mounted) return;
+    Navigator.of(context).pop(raw);
+  }
+
+  String? _firstQrValue(BarcodeCapture? capture) {
+    if (capture == null || capture.barcodes.isEmpty) return null;
+    for (final barcode in capture.barcodes) {
+      final raw = barcode.rawValue;
+      if (raw != null && raw.trim().isNotEmpty) return raw;
+    }
+    return null;
+  }
+
+  Future<void> _handleCapture(BarcodeCapture capture) async {
+    if (_handled) return;
+    final raw = _firstQrValue(capture);
+    if (raw == null) return;
+    _handled = true;
+    await _controller.stop();
+    if (!mounted) return;
+    Navigator.of(context).pop(raw);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('扫描收件人公钥'),
+        actions: [
+          IconButton(
+            tooltip: '从相册选择',
+            onPressed: _pickFromGallery,
+            icon: const Icon(Icons.photo_library_outlined),
+          ),
+        ],
+      ),
+      body: MobileScanner(
+        controller: _controller,
+        onDetect: _handleCapture,
       ),
     );
   }
@@ -1564,7 +1774,7 @@ class _AboutSection extends StatelessWidget {
   }
 }
 
-class _HtmlAssetPlaceholderPage extends StatelessWidget {
+class _HtmlAssetPlaceholderPage extends StatefulWidget {
   const _HtmlAssetPlaceholderPage({
     required this.title,
     required this.assetPath,
@@ -1574,109 +1784,74 @@ class _HtmlAssetPlaceholderPage extends StatelessWidget {
   final String assetPath;
 
   @override
-  Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Scaffold(
-      backgroundColor: isDark ? Colors.black : const Color(0xFFF2F2F7),
-      appBar: AppBar(title: Text(title)),
-      body: FutureBuilder<String>(
-        future: rootBundle.loadString(assetPath),
-        builder: (context, snapshot) {
-          if (snapshot.connectionState != ConnectionState.done) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          if (snapshot.hasError) {
-            return Center(child: Text('无法读取 HTML 文件：$assetPath'));
-          }
-          return _HtmlDocumentLauncher(
-            title: title,
-            html: snapshot.data ?? '',
-            isDark: isDark,
-          );
-        },
-      ),
-    );
-  }
+  State<_HtmlAssetPlaceholderPage> createState() =>
+      _HtmlAssetPlaceholderPageState();
 }
 
-class _HtmlDocumentLauncher extends StatefulWidget {
-  const _HtmlDocumentLauncher({
-    required this.title,
-    required this.html,
-    required this.isDark,
-  });
-
-  final String title;
-  final String html;
-  final bool isDark;
-
-  @override
-  State<_HtmlDocumentLauncher> createState() => _HtmlDocumentLauncherState();
-}
-
-class _HtmlDocumentLauncherState extends State<_HtmlDocumentLauncher> {
-  bool _opened = false;
-  bool _failed = false;
+class _HtmlAssetPlaceholderPageState extends State<_HtmlAssetPlaceholderPage> {
+  late final WebViewController _controller;
+  var _loading = true;
+  String? _error;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _open());
+    _controller = WebViewController()
+      ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      ..setNavigationDelegate(
+        NavigationDelegate(
+          onPageFinished: (_) {
+            if (mounted) setState(() => _loading = false);
+          },
+          onWebResourceError: (error) {
+            if (mounted && error.isForMainFrame == true) {
+              setState(() {
+                _loading = false;
+                _error = error.description;
+              });
+            }
+          },
+        ),
+      );
+    unawaited(_load());
   }
 
-  Future<void> _open() async {
-    if (_opened || widget.html.trim().isEmpty) return;
-    _opened = true;
-    final uri = Uri.dataFromString(
-      widget.html,
-      mimeType: 'text/html',
-      encoding: utf8,
-    );
-    final ok = await launchUrl(uri, mode: LaunchMode.inAppBrowserView);
-    if (!ok && mounted) setState(() => _failed = true);
+  Future<void> _load() async {
+    try {
+      await _controller.loadFlutterAsset(widget.assetPath);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = error.toString();
+      });
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final color = widget.isDark ? Colors.white : Colors.black;
-    if (widget.html.trim().isEmpty) {
-      return Center(child: Text('HTML 文件为空', style: TextStyle(color: color)));
-    }
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              _failed ? Icons.open_in_browser_outlined : Icons.article_outlined,
-              size: 44,
-              color: color,
-            ),
-            const SizedBox(height: 14),
-            Text(
-              _failed ? '无法自动打开网页预览' : '正在打开网页预览',
-              style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    color: color,
-                    fontWeight: FontWeight.w700,
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Scaffold(
+      backgroundColor: isDark ? Colors.black : const Color(0xFFF2F2F7),
+      appBar: AppBar(title: Text(widget.title)),
+      body: Stack(
+        children: [
+          WebViewWidget(controller: _controller),
+          if (_loading) const Center(child: CircularProgressIndicator()),
+          if (_error != null)
+            ColoredBox(
+              color: isDark ? Colors.black : const Color(0xFFF2F2F7),
+              child: Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Text(
+                    '无法渲染 HTML 文件：${widget.assetPath}\n$_error',
+                    textAlign: TextAlign.center,
                   ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              _failed ? '可以重试打开完整 HTML 页面。' : 'HTML 将按网页方式渲染，保留样式和图案。',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: widget.isDark ? Colors.white70 : Colors.black54,
+                ),
               ),
             ),
-            const SizedBox(height: 18),
-            FilledButton.icon(
-              onPressed: _open,
-              icon: const Icon(Icons.open_in_new_outlined),
-              label: const Text('打开网页'),
-            ),
-          ],
-        ),
+        ],
       ),
     );
   }

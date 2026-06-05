@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'screen_security_controller.dart';
+
 const _screenProtectionKey = 'screen_protection_enabled';
 
 final screenProtectionEnabledProvider =
@@ -35,10 +37,13 @@ enum ScreenSecurityEventType { screenshot, captureStarted, captureStopped }
 class ScreenProtectionNotifier extends StateNotifier<bool> {
   ScreenProtectionNotifier() : super(true) {
     _initialize();
+    _screenSecuritySubscription =
+        ScreenSecurityController.instance.events.listen(_forwardEvent);
   }
 
   final StreamController<ScreenSecurityNotification> _eventController =
       StreamController<ScreenSecurityNotification>.broadcast();
+  StreamSubscription<ScreenSecurityEvent>? _screenSecuritySubscription;
 
   Stream<ScreenSecurityNotification> get eventStream => _eventController.stream;
 
@@ -90,8 +95,23 @@ class ScreenProtectionNotifier extends StateNotifier<bool> {
     );
   }
 
+  void _forwardEvent(ScreenSecurityEvent event) {
+    switch (event) {
+      case ScreenSecurityEvent.screenshot:
+        unawaited(notifyScreenshotEvent(''));
+        break;
+      case ScreenSecurityEvent.captureStarted:
+        unawaited(notifyCaptureStarted());
+        break;
+      case ScreenSecurityEvent.captureStopped:
+        unawaited(notifyCaptureStopped());
+        break;
+    }
+  }
+
   @override
   void dispose() {
+    _screenSecuritySubscription?.cancel();
     _eventController.close();
     super.dispose();
   }

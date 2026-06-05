@@ -174,6 +174,7 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
   bool _isLoadingHistory = false;
   bool? _lastSecureScreenPreference;
   bool _syncingPrivacyControls = false;
+  bool _privacyControlsSyncQueued = false;
   bool _initialGroupKeyWarmupDone = false;
   static const double _chatSettingsSheetMaxHeightFactor =
       0.92; // 聊天设置抽屉高度占比，可单独在此调整
@@ -495,9 +496,15 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
   }
 
   Future<void> _syncPrivacyControls(String userId) async {
-    if (_syncingPrivacyControls) return;
+    if (_syncingPrivacyControls) {
+      _privacyControlsSyncQueued = true;
+      return;
+    }
     _syncingPrivacyControls = true;
     try {
+      ref
+          .read(privacyProtectionControllerProvider.notifier)
+          .setActiveConversation(widget.conversationId);
       final settings = ref.read(conversationLocalSettingsProvider);
       final secureScreen = await ref
           .read(conversationRepositoryProvider)
@@ -515,6 +522,12 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
       }
     } finally {
       _syncingPrivacyControls = false;
+      if (_privacyControlsSyncQueued) {
+        _privacyControlsSyncQueued = false;
+        if (mounted) {
+          unawaited(_syncPrivacyControls(userId));
+        }
+      }
     }
   }
 
@@ -2657,18 +2670,32 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
                                     ),
                                   );
                                   if (sendRequest != true) return;
-                                  await repository
+                                  final result = await repository
                                       .setScreenshotProtectionEnabled(
                                     conversation?.id ?? widget.conversationId,
                                     false,
                                   );
+                                  if (context.mounted &&
+                                      result ==
+                                          ScreenshotProtectionUpdateResult
+                                              .disableRequestPending) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                        content: Text('已发送关闭截图保护请求'),
+                                      ),
+                                    );
+                                  }
                                 } else {
-                                  await repository
+                                  final result = await repository
                                       .setScreenshotProtectionEnabled(
                                     conversation?.id ?? widget.conversationId,
                                     value,
                                   );
-                                  setSheetState(() => secureScreen = value);
+                                  if (result ==
+                                      ScreenshotProtectionUpdateResult
+                                          .updated) {
+                                    setSheetState(() => secureScreen = value);
+                                  }
                                 }
                               } on AppError catch (error) {
                                 if (context.mounted) {
@@ -3116,15 +3143,20 @@ class _ConversationDetailPageState extends ConsumerState<ConversationDetailPage>
           content: Text(captureStarted ? '检测到录屏，聊天内容已隐藏' : '检测到截图，聊天内容已隐藏'),
         ),
       );
+      Future<void>.delayed(const Duration(milliseconds: 900), () {
+        if (mounted) {
+          ref.invalidate(conversationEventsProvider(widget.conversationId));
+        }
+      });
+      Future<void>.delayed(const Duration(seconds: 3), () {
+        if (mounted) {
+          ref.invalidate(conversationEventsProvider(widget.conversationId));
+        }
+      });
     });
 
     final session = ref.watch(sessionControllerProvider);
     final currentUser = session.user;
-    if (currentUser != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) unawaited(_syncPrivacyControls(currentUser.id));
-      });
-    }
     final messages = ref.watch(messagesProvider(widget.conversationId));
     final conversation =
         ref.watch(conversationDetailProvider(widget.conversationId));
