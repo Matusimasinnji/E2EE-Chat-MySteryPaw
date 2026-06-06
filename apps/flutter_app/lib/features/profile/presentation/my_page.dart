@@ -1,3 +1,5 @@
+// ignore_for_file: unused_element, unused_element_parameter
+
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
@@ -22,6 +24,7 @@ import '../../../core/platform/platform_info.dart';
 import '../../../core/security/privacy_protection_controller.dart';
 import '../../../core/security/screen_security_provider.dart';
 import '../../../core/sync/message_sync_controller.dart';
+import '../../../i18n/app_language.dart';
 import '../../../i18n/app_language_controller.dart';
 import '../../../i18n/app_strings.dart';
 import '../../../i18n/language_settings_dialog.dart';
@@ -80,8 +83,8 @@ const List<_DocumentEntry> _relatedDocumentEntries = <_DocumentEntry>[
     title: '免责声明与服务边界',
     subtitle: '项目定位、非承诺事项、地区边界与使用前提',
     updatedAt: '2026-06-06',
-    pdfAssetPath: 'assets/about/disclaimer_service_boundary.pdf',
-    docxAssetPath: 'assets/about/disclaimer_service_boundary.docx',
+    pdfAssetPath: null,
+    docxAssetPath: null,
     sections: <_DocumentSection>[
       _DocumentSection(
         id: 'positioning',
@@ -179,6 +182,32 @@ String _formatLimitLabel(int bytes) {
 String _formatAutoDownloadLabel(int bytes) {
   if (bytes <= 0) return '不启用自动下载';
   return '${_formatLimitLabel(bytes)}时自动下载';
+}
+
+String? _resolveDocumentAssetPath(BuildContext context, String? assetPath) {
+  if (assetPath == null || assetPath.isEmpty) return null;
+  if (!assetPath.contains('assets/about/nikua_whitepaper.')) {
+    return assetPath;
+  }
+  final locale = Localizations.localeOf(context);
+  final suffix = switch (AppLanguage.resolve(locale)) {
+    AppLanguage.simplifiedChinese => '',
+    AppLanguage.traditionalChinese => '_zh-Hant',
+    AppLanguage.english => '_en',
+    AppLanguage.japanese => '_ja',
+  };
+  if (suffix.isEmpty) {
+    return assetPath;
+  }
+  final dotIndex = assetPath.lastIndexOf('.');
+  if (dotIndex <= 0) return assetPath;
+  return '${assetPath.substring(0, dotIndex)}$suffix${assetPath.substring(dotIndex)}';
+}
+
+Color _profileSectionColor(BuildContext context) {
+  return Theme.of(context).brightness == Brightness.dark
+      ? const Color(0xFF1C1C1E)
+      : Colors.white;
 }
 
 class MyPage extends ConsumerWidget {
@@ -809,12 +838,12 @@ class MyPage extends ConsumerWidget {
                       onOpenRelatedDocuments: () => _openSection(
                         context,
                         ref,
-                        const _RelatedDocumentsPage(),
+                        const _RelatedDocumentsPageV2(),
                       ),
                       onOpenRewardDeveloper: () => _openSection(
                         context,
                         ref,
-                        const _RewardDeveloperPage(),
+                        const _RewardDeveloperPageV2(),
                       ),
                       onOpenDeveloperInfo: () => _openSection(
                         context,
@@ -1770,7 +1799,7 @@ class _MailModeConsentSheetState extends State<_MailModeConsentSheet> {
     final document = _relatedDocumentEntries[_mailModeDocumentIndex];
     Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
-        builder: (_) => _DocumentReaderPage(
+        builder: (_) => _DocumentReaderPageV2(
           document: document,
           initialSectionId: _mailModeDocumentSectionId,
         ),
@@ -2150,7 +2179,7 @@ class _RelatedDocumentCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(16),
         onTap: () => Navigator.of(context).push<void>(
           MaterialPageRoute<void>(
-            builder: (_) => _DocumentReaderPage(document: document),
+            builder: (_) => _DocumentReaderPageV2(document: document),
           ),
         ),
         child: Padding(
@@ -2286,13 +2315,13 @@ class _DocumentReaderPageState extends State<_DocumentReaderPage> {
               switch (type) {
                 case _DocumentDownloadType.pdf:
                   _saveAssetFile(
-                    assetPath: document.pdfAssetPath,
+                    assetPath: document.pdfAssetPath ?? '',
                     fileName: document.pdfFileName,
                     formatLabel: 'PDF',
                   );
                 case _DocumentDownloadType.word:
                   _saveAssetFile(
-                    assetPath: document.docxAssetPath,
+                    assetPath: document.docxAssetPath ?? '',
                     fileName: document.docxFileName,
                     formatLabel: 'Word',
                   );
@@ -2443,6 +2472,30 @@ class _MetaChip extends StatelessWidget {
               color: colorScheme.onSurfaceVariant,
               fontWeight: FontWeight.w700,
             ),
+      ),
+    );
+  }
+}
+
+class _ProfileSurfacePanel extends StatelessWidget {
+  const _ProfileSurfacePanel({
+    required this.child,
+    this.padding = const EdgeInsets.all(18),
+  });
+
+  final Widget child;
+  final EdgeInsetsGeometry padding;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: _profileSectionColor(context),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Padding(
+        padding: padding,
+        child: child,
       ),
     );
   }
@@ -2752,12 +2805,12 @@ class _DocumentEntry {
   final String title;
   final String subtitle;
   final String updatedAt;
-  final String pdfAssetPath;
-  final String docxAssetPath;
+  final String? pdfAssetPath;
+  final String? docxAssetPath;
   final List<_DocumentSection> sections;
 
-  String get pdfFileName => pdfAssetPath.split('/').last;
-  String get docxFileName => docxAssetPath.split('/').last;
+  String get pdfFileName => (pdfAssetPath ?? '').split('/').last;
+  String get docxFileName => (docxAssetPath ?? '').split('/').last;
 }
 
 class _DocumentSection {
@@ -2813,7 +2866,7 @@ class _DeveloperInfoPage extends StatelessWidget {
             leading: const Icon(Icons.groups_outlined),
             onTap: () => Navigator.of(context).push<void>(
               MaterialPageRoute<void>(
-                builder: (_) => const _DeveloperRosterPage(),
+                builder: (_) => const _DeveloperRosterPageV2(),
               ),
             ),
           ),
@@ -2887,6 +2940,776 @@ class _DeveloperRosterPage extends StatelessWidget {
                     ),
                   ],
                 ),
+              ),
+            ),
+            const SizedBox(height: 14),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _RelatedDocumentsPageV2 extends StatelessWidget {
+  const _RelatedDocumentsPageV2();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    return Scaffold(
+      backgroundColor: theme.brightness == Brightness.dark
+          ? Colors.black
+          : const Color(0xFFF2F2F7),
+      appBar: AppBar(title: const Text('相关文档')),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+        children: [
+          _ProfileSurfacePanel(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '文档中心',
+                  style: theme.textTheme.headlineSmall?.copyWith(
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  '这里提供项目文档入口。进入后可以使用右侧目录快速定位，并通过右上角菜单下载 PDF 或 Word 版本。',
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: colorScheme.onSurfaceVariant,
+                    height: 1.6,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          for (final document in _relatedDocumentEntries) ...[
+            _RelatedDocumentCardV2(document: document),
+            const SizedBox(height: 14),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _RelatedDocumentCardV2 extends StatelessWidget {
+  const _RelatedDocumentCardV2({required this.document});
+
+  final _DocumentEntry document;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final supportsPdf = document.pdfAssetPath != null;
+    final supportsWord = document.docxAssetPath != null;
+    final supportLabel = supportsPdf && supportsWord
+        ? '支持 PDF / Word 下载'
+        : supportsPdf
+            ? '支持 PDF 下载'
+            : supportsWord
+                ? '支持 Word 下载'
+                : '暂无下载附件';
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: _profileSectionColor(context),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: () => Navigator.of(context).push<void>(
+          MaterialPageRoute<void>(
+            builder: (_) => _DocumentReaderPageV2(document: document),
+          ),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(Icons.menu_book_outlined, color: colorScheme.primary),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      document.title,
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                  const Icon(Icons.chevron_right),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Text(
+                document.subtitle,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: colorScheme.onSurfaceVariant,
+                  height: 1.55,
+                ),
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  _MetaChip(label: '更新时间 ${document.updatedAt}'),
+                  _MetaChip(label: '${document.sections.length} 个目录项'),
+                  _MetaChip(label: supportLabel),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DocumentReaderPageV2 extends StatefulWidget {
+  const _DocumentReaderPageV2({
+    required this.document,
+    this.initialSectionId,
+  });
+
+  final _DocumentEntry document;
+  final String? initialSectionId;
+
+  @override
+  State<_DocumentReaderPageV2> createState() => _DocumentReaderPageV2State();
+}
+
+class _DocumentReaderPageV2State extends State<_DocumentReaderPageV2> {
+  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
+  late final Map<String, GlobalKey> _sectionKeys = <String, GlobalKey>{
+    for (final section in widget.document.sections)
+      section.id: GlobalKey(debugLabel: 'v2_${section.id}'),
+  };
+
+  @override
+  void initState() {
+    super.initState();
+    final initialSectionId = widget.initialSectionId;
+    if (initialSectionId != null && initialSectionId.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          _jumpToSection(initialSectionId);
+        }
+      });
+    }
+  }
+
+  Future<void> _saveAssetFile({
+    required String assetPath,
+    required String fileName,
+    required String formatLabel,
+  }) async {
+    try {
+      final data = await rootBundle.load(assetPath);
+      final bytes = data.buffer.asUint8List();
+      final savedPath = await FilePicker.platform.saveFile(
+        dialogTitle: '下载 $fileName',
+        fileName: fileName,
+        bytes: bytes,
+      );
+      if (!mounted || savedPath == null) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('$formatLabel 已保存到：$savedPath')),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('未找到文件资源：$assetPath')),
+      );
+    }
+  }
+
+  void _jumpToSection(String sectionId) {
+    final targetContext = _sectionKeys[sectionId]?.currentContext;
+    if (targetContext == null) return;
+    Scrollable.ensureVisible(
+      targetContext,
+      alignment: 0.08,
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOut,
+    );
+  }
+
+  void _openSectionFromSidebar(String sectionId) {
+    Navigator.of(context).maybePop();
+    Future.delayed(const Duration(milliseconds: 180), () {
+      if (mounted) {
+        _jumpToSection(sectionId);
+      }
+    });
+  }
+
+  Widget _buildSectionSidebar(
+    BuildContext context,
+    _DocumentEntry document, {
+    bool forDrawer = false,
+  }) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final panel = _ProfileSurfacePanel(
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.toc_outlined, color: colorScheme.primary),
+              const SizedBox(width: 10),
+              Text(
+                '目录',
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Expanded(
+            child: ListView.separated(
+              itemCount: document.sections.length,
+              separatorBuilder: (_, __) => const SizedBox(height: 8),
+              itemBuilder: (context, index) {
+                final section = document.sections[index];
+                return ListTile(
+                  tileColor: colorScheme.surfaceContainerHighest,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  leading: const Icon(Icons.subdirectory_arrow_right),
+                  title: Text(section.title),
+                  subtitle: Text(
+                    section.summary,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  onTap: () => forDrawer
+                      ? _openSectionFromSidebar(section.id)
+                      : _jumpToSection(section.id),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+    if (forDrawer) {
+      return SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: SizedBox.expand(child: panel),
+        ),
+      );
+    }
+    return panel;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final document = widget.document;
+    final resolvedPdfAssetPath =
+        _resolveDocumentAssetPath(context, document.pdfAssetPath);
+    final resolvedDocxAssetPath =
+        _resolveDocumentAssetPath(context, document.docxAssetPath);
+    final isWideLayout = MediaQuery.sizeOf(context).width >= 960;
+
+    final contentChildren = <Widget>[
+      _ProfileSurfacePanel(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              document.title,
+              style: theme.textTheme.headlineSmall?.copyWith(
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              document.subtitle,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: colorScheme.onSurfaceVariant,
+                height: 1.6,
+              ),
+            ),
+            const SizedBox(height: 14),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                _MetaChip(label: '更新时间 ${document.updatedAt}'),
+                if (resolvedPdfAssetPath != null)
+                  _MetaChip(
+                      label: 'PDF: ${resolvedPdfAssetPath.split('/').last}'),
+                if (resolvedDocxAssetPath != null)
+                  _MetaChip(
+                    label: 'Word: ${resolvedDocxAssetPath.split('/').last}',
+                  ),
+                if (resolvedPdfAssetPath == null &&
+                    resolvedDocxAssetPath == null)
+                  const _MetaChip(label: '暂无可下载文件'),
+              ],
+            ),
+          ],
+        ),
+      ),
+      const SizedBox(height: 14),
+      if (!isWideLayout) ...[
+        _ProfileSurfacePanel(
+          child: Row(
+            children: [
+              Icon(Icons.toc_outlined, color: colorScheme.primary),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  '可以点击右上角的目录按钮，快速定位到想看的章节。',
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: colorScheme.onSurfaceVariant,
+                    height: 1.55,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+      ],
+    ];
+
+    for (final section in document.sections) {
+      contentChildren.add(
+        Container(
+          key: _sectionKeys[section.id],
+          child: _ProfileSurfacePanel(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  section.title,
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  section.summary,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    height: 1.6,
+                    color: colorScheme.onSurface,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  '后续如果你希望这里直接展示正文，可以继续在 `_relatedDocumentEntries` 里补充对应章节内容，或接入 DOCX/PDF 解析器。',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colorScheme.onSurfaceVariant,
+                    height: 1.5,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      contentChildren.add(const SizedBox(height: 14));
+    }
+
+    final contentList = ListView(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+      children: contentChildren,
+    );
+
+    return Scaffold(
+      key: _scaffoldKey,
+      backgroundColor: theme.brightness == Brightness.dark
+          ? Colors.black
+          : const Color(0xFFF2F2F7),
+      endDrawer: isWideLayout
+          ? null
+          : Drawer(
+              backgroundColor:
+                  theme.brightness == Brightness.dark ? Colors.black : null,
+              child: _buildSectionSidebar(context, document, forDrawer: true),
+            ),
+      appBar: AppBar(
+        title: Text(document.title),
+        actions: [
+          if (!isWideLayout)
+            IconButton(
+              tooltip: '目录',
+              onPressed: () => _scaffoldKey.currentState?.openEndDrawer(),
+              icon: const Icon(Icons.toc_outlined),
+            ),
+          if (resolvedPdfAssetPath != null || resolvedDocxAssetPath != null)
+            PopupMenuButton<_DocumentDownloadType>(
+              tooltip: '更多',
+              onSelected: (type) {
+                switch (type) {
+                  case _DocumentDownloadType.pdf:
+                    if (resolvedPdfAssetPath == null) return;
+                    _saveAssetFile(
+                      assetPath: resolvedPdfAssetPath,
+                      fileName: resolvedPdfAssetPath.split('/').last,
+                      formatLabel: 'PDF',
+                    );
+                  case _DocumentDownloadType.word:
+                    if (resolvedDocxAssetPath == null) return;
+                    _saveAssetFile(
+                      assetPath: resolvedDocxAssetPath,
+                      fileName: resolvedDocxAssetPath.split('/').last,
+                      formatLabel: 'Word',
+                    );
+                }
+              },
+              itemBuilder: (context) => [
+                if (resolvedPdfAssetPath != null)
+                  const PopupMenuItem<_DocumentDownloadType>(
+                    value: _DocumentDownloadType.pdf,
+                    child: Text('PDF下载'),
+                  ),
+                if (resolvedDocxAssetPath != null)
+                  const PopupMenuItem<_DocumentDownloadType>(
+                    value: _DocumentDownloadType.word,
+                    child: Text('Word下载'),
+                  ),
+              ],
+            ),
+        ],
+      ),
+      body: isWideLayout
+          ? Row(
+              children: [
+                Expanded(child: contentList),
+                SizedBox(
+                  width: 300,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(0, 16, 16, 16),
+                    child: _buildSectionSidebar(context, document),
+                  ),
+                ),
+              ],
+            )
+          : contentList,
+    );
+  }
+}
+
+class _RewardDeveloperPageV2 extends StatefulWidget {
+  const _RewardDeveloperPageV2();
+
+  @override
+  State<_RewardDeveloperPageV2> createState() => _RewardDeveloperPageV2State();
+}
+
+class _RewardDeveloperPageV2State extends State<_RewardDeveloperPageV2> {
+  Future<void> _saveQrCode(_DonationMethod method) async {
+    try {
+      final data = await rootBundle.load(method.assetPath);
+      final bytes = data.buffer.asUint8List();
+      if (PlatformInfo.isWeb) {
+        await FilePicker.platform.saveFile(
+          dialogTitle: '保存收款码',
+          fileName: method.fileName,
+          bytes: bytes,
+        );
+      } else {
+        await Gal.putImageBytes(bytes, album: 'NikuChat');
+      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('${method.title} 收款码已保存')),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('未找到 ${method.title} 收款码，请先放入 ${method.assetHint}'),
+        ),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    return Scaffold(
+      backgroundColor: isDark ? Colors.black : const Color(0xFFF2F2F7),
+      appBar: AppBar(title: const Text('打赏开发者')),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+        children: [
+          _ProfileSurfacePanel(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: colorScheme.surfaceContainerHighest,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    '更新时间：$_rewardDeveloperUpdatedAt',
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      color: colorScheme.onSurfaceVariant,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  '感谢你愿意支持这个项目。',
+                  style: theme.textTheme.headlineSmall?.copyWith(
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  '你可以在这里放微信、支付宝或其他收款方式。页面已经预留了二维码展示、保存到相册和后续新增方式的位置。',
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: colorScheme.onSurfaceVariant,
+                    height: 1.6,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          for (final method in _activeDonationMethods) ...[
+            _DonationMethodCardV2(
+              method: method,
+              onSave: () => _saveQrCode(method),
+            ),
+            const SizedBox(height: 14),
+          ],
+          _ProfileSurfacePanel(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      Icons.account_balance_wallet_outlined,
+                      color: colorScheme.primary,
+                    ),
+                    const SizedBox(width: 10),
+                    Text(
+                      '其他收款方式',
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  '后续你可以在这里补充虚拟货币、银行卡或其他支持方式。',
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: colorScheme.onSurfaceVariant,
+                    height: 1.6,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  '预留位置：_activeDonationMethods 常量下方的 “Future donation methods” 注释区。',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          _ProfileSurfacePanel(
+            child: Text(
+              '打赏完全自愿，仅代表你愿意支持开发者。\n\n'
+              '打赏不是购买服务，不包含会员、客服、技术支持、功能承诺、可用性保障或退款承诺。\n\n'
+              '本项目按“现状”提供，官方服务不面向中国大陆地区用户承诺支持或可用性。请确认自身行为合法合规后再打赏。',
+              style: theme.textTheme.bodyMedium?.copyWith(
+                height: 1.75,
+                color: colorScheme.onSurface,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DonationMethodCardV2 extends StatelessWidget {
+  const _DonationMethodCardV2({
+    required this.method,
+    required this.onSave,
+  });
+
+  final _DonationMethod method;
+  final VoidCallback onSave;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    return _ProfileSurfacePanel(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.qr_code_2_outlined, color: colorScheme.primary),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  method.title,
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Text(
+            method.subtitle,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: colorScheme.onSurfaceVariant,
+              height: 1.55,
+            ),
+          ),
+          if (method.details != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              method.details!,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: colorScheme.onSurfaceVariant,
+                height: 1.5,
+              ),
+            ),
+          ],
+          const SizedBox(height: 14),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(18),
+            child: ColoredBox(
+              color: colorScheme.surfaceContainerHighest,
+              child: AspectRatio(
+                aspectRatio: 1,
+                child: Image.asset(
+                  method.assetPath,
+                  fit: BoxFit.contain,
+                  errorBuilder: (context, error, stackTrace) {
+                    return Padding(
+                      padding: const EdgeInsets.all(18),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            Icons.image_not_supported_outlined,
+                            size: 42,
+                            color: colorScheme.onSurfaceVariant,
+                          ),
+                          const SizedBox(height: 12),
+                          Text(
+                            '未找到二维码图片',
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            method.assetHint,
+                            textAlign: TextAlign.center,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              onPressed: onSave,
+              icon: const Icon(Icons.download_outlined),
+              label: const Text('保存收款码到相册'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DeveloperRosterPageV2 extends StatelessWidget {
+  const _DeveloperRosterPageV2();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    return Scaffold(
+      backgroundColor: theme.brightness == Brightness.dark
+          ? Colors.black
+          : const Color(0xFFF2F2F7),
+      appBar: AppBar(title: const Text('开发者名单')),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+        children: [
+          _ProfileSurfacePanel(
+            child: Text(
+              '这里展示当前项目的开发团队成员。',
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: colorScheme.onSurfaceVariant,
+                height: 1.6,
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+          for (final developer in _developerRoster) ...[
+            _ProfileSurfacePanel(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    developer.name,
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  _MetaChip(label: developer.role),
+                  const SizedBox(height: 12),
+                  Text(
+                    developer.summary,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: colorScheme.onSurfaceVariant,
+                      height: 1.6,
+                    ),
+                  ),
+                ],
               ),
             ),
             const SizedBox(height: 14),
