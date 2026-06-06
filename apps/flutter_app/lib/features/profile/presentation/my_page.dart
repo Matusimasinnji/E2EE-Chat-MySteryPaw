@@ -47,25 +47,31 @@ const List<int> _autoDownloadSizeOptions = <int>[
 ];
 
 const String _rewardDeveloperUpdatedAt = '2026-06-06';
-const String _developerWebsiteUrl = 'https://example.com';
+const String _developerWebsiteUrl = 'https://mysterypaw.dpdns.org';
 const int _mailModeDocumentIndex = 0;
 const String _mailModeDocumentSectionId = 'non_commitments';
 
 const List<_DeveloperProfile> _developerRoster = <_DeveloperProfile>[
   _DeveloperProfile(
     name: 'MysteryPaw Team',
-    role: '项目维护',
-    summary: '团队名称展示位，可替换为真实团队名或个人名。',
+    role: '项目团队',
+    summary:
+        'MysteryPaw 团队负责匿爪项目的整体维护和更新迭代，欢迎访问我们的官网 https://mysterypaw.dpdns.org 了解更多信息。',
   ),
   _DeveloperProfile(
-    name: '开发者 A',
-    role: '待填写',
-    summary: '在这里替换为真实开发者姓名、职责或简介。',
+    name: '明时',
+    role: '开发',
+    summary: '主体开发及相关测试。',
   ),
   _DeveloperProfile(
-    name: '开发者 B',
-    role: '待填写',
-    summary: '在这里替换为真实开发者姓名、职责或简介。',
+    name: 'KursliMeow',
+    role: '总监',
+    summary: '负责项目的前期部分筹划以及改进建议提出，参与所有内测并反馈改进。',
+  ),
+  _DeveloperProfile(
+    name: 'Amosed',
+    role: '测试',
+    summary: '负责匿爪的大部分前期测试以及bug反馈，以及老系统设备测试。',
   ),
 ];
 
@@ -1128,7 +1134,8 @@ class _SecuritySectionState extends ConsumerState<_SecuritySection> {
                       title: '附件自动下载',
                       subtitle: widget.autoDownloadText(autoDownloadBytes),
                       leading: const Icon(Icons.download_for_offline_outlined),
-                      onTap: userId == null ? null : widget.onChooseAutoDownload,
+                      onTap:
+                          userId == null ? null : widget.onChooseAutoDownload,
                     );
                   },
                 ),
@@ -2087,8 +2094,9 @@ class _RelatedDocumentsPage extends StatelessWidget {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     return Scaffold(
-      backgroundColor:
-          theme.brightness == Brightness.dark ? Colors.black : const Color(0xFFF2F2F7),
+      backgroundColor: theme.brightness == Brightness.dark
+          ? Colors.black
+          : const Color(0xFFF2F2F7),
       appBar: AppBar(title: const Text('相关文档')),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
@@ -2266,8 +2274,9 @@ class _DocumentReaderPageState extends State<_DocumentReaderPage> {
     final colorScheme = theme.colorScheme;
     final document = widget.document;
     return Scaffold(
-      backgroundColor:
-          theme.brightness == Brightness.dark ? Colors.black : const Color(0xFFF2F2F7),
+      backgroundColor: theme.brightness == Brightness.dark
+          ? Colors.black
+          : const Color(0xFFF2F2F7),
       appBar: AppBar(
         title: Text(document.title),
         actions: [
@@ -2833,8 +2842,9 @@ class _DeveloperRosterPage extends StatelessWidget {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     return Scaffold(
-      backgroundColor:
-          theme.brightness == Brightness.dark ? Colors.black : const Color(0xFFF2F2F7),
+      backgroundColor: theme.brightness == Brightness.dark
+          ? Colors.black
+          : const Color(0xFFF2F2F7),
       appBar: AppBar(title: const Text('开发者名单')),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
@@ -2843,7 +2853,7 @@ class _DeveloperRosterPage extends StatelessWidget {
             child: Padding(
               padding: const EdgeInsets.all(18),
               child: Text(
-                '名单维护位置：`_developerRoster` 常量。后续你只需要改这里的名字、职责和简介，不用再动页面结构。',
+                '',
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: colorScheme.onSurfaceVariant,
                   height: 1.6,
@@ -3210,8 +3220,7 @@ class _StorageDetailsPageV2State extends ConsumerState<_StorageDetailsPageV2> {
                         : '${_fmt(data.updateApkBytes)}（${data.updateApkCount} 个）',
                 leading: const Icon(Icons.system_update_outlined),
                 trailing: TextButton(
-                  onPressed:
-                      data.updateApkBytes == 0 ? null : _clearUpdateApks,
+                  onPressed: data.updateApkBytes == 0 ? null : _clearUpdateApks,
                   child: const Text('删除'),
                 ),
               ),
