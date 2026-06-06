@@ -1,96 +1,83 @@
-// ignore_for_file: unused_element, unused_element_parameter
+import 'dart:convert';
 
+import 'package:archive/archive.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:xml/xml.dart';
 
 import '../../../i18n/app_language.dart';
 
-const List<_RelatedDocumentEntry> _sharedRelatedDocumentEntries =
-    <_RelatedDocumentEntry>[
-  _RelatedDocumentEntry(
+const List<RelatedDocumentDefinition> relatedDocumentDefinitions =
+    <RelatedDocumentDefinition>[
+  RelatedDocumentDefinition(
+    id: 'disclaimer_service_boundary',
     title: '免责声明与服务边界',
     subtitle: '项目定位、非承诺事项、地区边界与使用前提',
     updatedAt: '2026-06-06',
-    pdfAssetPath: null,
-    docxAssetPath: null,
-    sections: <_RelatedDocumentSection>[
-      _RelatedDocumentSection(
+    pdfAssetPath: 'assets/about/disclaimer_service_boundary.pdf',
+    docxAssetPath: 'assets/about/disclaimer_service_boundary.docx',
+    anchors: <RelatedDocumentAnchor>[
+      RelatedDocumentAnchor(
         id: 'positioning',
-        title: '1. 项目定位',
-        summary: '说明项目当前阶段、适用范围和整体定位。',
+        keywords: <String>['项目定位', '項目定位', 'projectpositioning'],
+        fallbackHeadingIndex: 1,
       ),
-      _RelatedDocumentSection(
+      RelatedDocumentAnchor(
         id: 'non_commitments',
-        title: '2. 非承诺事项',
-        summary: '列出不构成会员、客服、技术支持、功能承诺等边界。',
+        keywords: <String>['非承诺', '非承諾', 'noncommitments'],
+        fallbackHeadingIndex: 2,
       ),
-      _RelatedDocumentSection(
+      RelatedDocumentAnchor(
         id: 'regional_scope',
-        title: '3. 地区服务边界',
-        summary: '说明官方服务对中国大陆地区用户不承诺支持或可用性。',
+        keywords: <String>['地区服务边界', '地區服務邊界', 'regionalscope'],
+        fallbackHeadingIndex: 3,
       ),
-      _RelatedDocumentSection(
+      RelatedDocumentAnchor(
         id: 'compliance',
-        title: '4. 合规与自担风险',
-        summary: '提醒用户确认自身行为合法合规，并自行承担相应责任。',
+        keywords: <String>['合规', '合規', 'compliance'],
+        fallbackHeadingIndex: 4,
       ),
     ],
   ),
-  _RelatedDocumentEntry(
+  RelatedDocumentDefinition(
+    id: 'nikua_whitepaper',
     title: '匿爪白皮书',
-    subtitle: '产品目标、架构原则、安全边界与后续规划',
+    subtitle: '产品目标、架构边界、安全说明与路线图',
     updatedAt: '2026-06-06',
     pdfAssetPath: 'assets/about/nikua_whitepaper.pdf',
     docxAssetPath: 'assets/about/nikua_whitepaper.docx',
-    sections: <_RelatedDocumentSection>[
-      _RelatedDocumentSection(
+    anchors: <RelatedDocumentAnchor>[
+      RelatedDocumentAnchor(
         id: 'vision',
-        title: '1. 产品目标',
-        summary: '说明产品想解决的问题、目标人群和设计取向。',
+        keywords: <String>['摘要', '產品目標', '产品目标', 'vision'],
+        fallbackHeadingIndex: 0,
       ),
-      _RelatedDocumentSection(
+      RelatedDocumentAnchor(
         id: 'architecture',
-        title: '2. 架构与数据流',
-        summary: '介绍 Flutter 客户端、Worker 后端与同步/附件机制。',
+        keywords: <String>['系统架构', '系統架構', 'architecture'],
+        fallbackHeadingIndex: 3,
       ),
-      _RelatedDocumentSection(
+      RelatedDocumentAnchor(
         id: 'security',
-        title: '3. 安全边界',
-        summary: '解释当前 E2EE 范围、服务端职责和不应过度承诺的部分。',
+        keywords: <String>['隐私保护', '隱私保護', '安全', 'security'],
+        fallbackHeadingIndex: 8,
       ),
-      _RelatedDocumentSection(
+      RelatedDocumentAnchor(
         id: 'roadmap',
-        title: '4. 路线与限制',
-        summary: '记录当前限制、已知问题和后续演进方向。',
+        keywords: <String>['路线图', '路線圖', 'roadmap'],
+        fallbackHeadingIndex: 15,
       ),
     ],
   ),
 ];
 
-String? _resolveSharedDocumentAssetPath(
-    BuildContext context, String? assetPath) {
-  if (assetPath == null || assetPath.isEmpty) return null;
-  if (!assetPath.contains('assets/about/nikua_whitepaper.')) {
-    return assetPath;
-  }
-  final locale = Localizations.localeOf(context);
-  final suffix = switch (AppLanguage.resolve(locale)) {
-    AppLanguage.simplifiedChinese => '',
-    AppLanguage.traditionalChinese => '_zh-Hant',
-    AppLanguage.english => '_en',
-    AppLanguage.japanese => '_ja',
-  };
-  if (suffix.isEmpty) return assetPath;
-  final dotIndex = assetPath.lastIndexOf('.');
-  if (dotIndex <= 0) return assetPath;
-  return '${assetPath.substring(0, dotIndex)}$suffix${assetPath.substring(dotIndex)}';
-}
-
-Color _sharedDocumentSurfaceColor(BuildContext context) {
-  return Theme.of(context).brightness == Brightness.dark
-      ? const Color(0xFF1C1C1E)
-      : Colors.white;
+Future<void> openRelatedDocumentsHome(BuildContext context) async {
+  await Navigator.of(context).push<void>(
+    MaterialPageRoute<void>(
+      builder: (_) => const RelatedDocumentsHomePage(),
+    ),
+  );
 }
 
 Future<void> openRelatedDocumentChapter(
@@ -98,304 +85,113 @@ Future<void> openRelatedDocumentChapter(
   required int documentIndex,
   required String sectionId,
 }) async {
-  if (documentIndex < 0 ||
-      documentIndex >= _sharedRelatedDocumentEntries.length) {
+  if (documentIndex < 0 || documentIndex >= relatedDocumentDefinitions.length) {
     return;
   }
   await Navigator.of(context).push<void>(
     MaterialPageRoute<void>(
-      builder: (_) => _RelatedDocumentReaderPageV2(
-        document: _sharedRelatedDocumentEntries[documentIndex],
+      builder: (_) => RelatedDocumentPage(
+        definition: relatedDocumentDefinitions[documentIndex],
         initialSectionId: sectionId,
       ),
     ),
   );
 }
 
-class _RelatedDocumentReaderPage extends StatefulWidget {
-  const _RelatedDocumentReaderPage({
-    required this.document,
-    this.initialSectionId,
-  });
-
-  final _RelatedDocumentEntry document;
-  final String? initialSectionId;
-
-  @override
-  State<_RelatedDocumentReaderPage> createState() =>
-      _RelatedDocumentReaderPageState();
-}
-
-class _RelatedDocumentReaderPageState
-    extends State<_RelatedDocumentReaderPage> {
-  late final Map<String, GlobalKey> _sectionKeys = <String, GlobalKey>{
-    for (final section in widget.document.sections)
-      section.id: GlobalKey(debugLabel: section.id),
-  };
-
-  @override
-  void initState() {
-    super.initState();
-    final initialSectionId = widget.initialSectionId;
-    if (initialSectionId != null && initialSectionId.isNotEmpty) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) {
-          _jumpToSection(initialSectionId);
-        }
-      });
-    }
-  }
-
-  Future<void> _saveAssetFile({
-    required String assetPath,
-    required String fileName,
-    required String formatLabel,
-  }) async {
-    try {
-      final data = await rootBundle.load(assetPath);
-      final bytes = data.buffer.asUint8List();
-      final savedPath = await FilePicker.platform.saveFile(
-        dialogTitle: '下载$fileName',
-        fileName: fileName,
-        bytes: bytes,
-      );
-      if (!mounted || savedPath == null) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('$formatLabel已保存到：$savedPath')),
-      );
-    } catch (_) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('未找到文件资源：$assetPath')),
-      );
-    }
-  }
-
-  void _jumpToSection(String sectionId) {
-    final key = _sectionKeys[sectionId];
-    final targetContext = key?.currentContext;
-    if (targetContext == null) return;
-    Scrollable.ensureVisible(
-      targetContext,
-      alignment: 0.08,
-      duration: const Duration(milliseconds: 220),
-      curve: Curves.easeOut,
-    );
-  }
+class RelatedDocumentsHomePage extends StatelessWidget {
+  const RelatedDocumentsHomePage({super.key});
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    final document = widget.document;
     return Scaffold(
       backgroundColor: theme.brightness == Brightness.dark
           ? Colors.black
           : const Color(0xFFF2F2F7),
-      appBar: AppBar(
-        title: Text(document.title),
-        actions: [
-          PopupMenuButton<_RelatedDocumentDownloadType>(
-            tooltip: '更多',
-            onSelected: (type) {
-              switch (type) {
-                case _RelatedDocumentDownloadType.pdf:
-                  _saveAssetFile(
-                    assetPath: document.pdfAssetPath ?? '',
-                    fileName: document.pdfFileName,
-                    formatLabel: 'PDF',
-                  );
-                case _RelatedDocumentDownloadType.word:
-                  _saveAssetFile(
-                    assetPath: document.docxAssetPath ?? '',
-                    fileName: document.docxFileName,
-                    formatLabel: 'Word',
-                  );
-              }
-            },
-            itemBuilder: (context) => const [
-              PopupMenuItem<_RelatedDocumentDownloadType>(
-                value: _RelatedDocumentDownloadType.pdf,
-                child: Text('PDF下载'),
-              ),
-              PopupMenuItem<_RelatedDocumentDownloadType>(
-                value: _RelatedDocumentDownloadType.word,
-                child: Text('Word下载'),
-              ),
-            ],
-          ),
-        ],
-      ),
+      appBar: AppBar(title: const Text('相关文档')),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
         children: [
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(18),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    document.title,
-                    style: theme.textTheme.headlineSmall?.copyWith(
-                      fontWeight: FontWeight.w800,
-                    ),
+          _SurfacePanel(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '文档中心',
+                  style: theme.textTheme.headlineSmall?.copyWith(
+                    fontWeight: FontWeight.w800,
                   ),
-                  const SizedBox(height: 10),
-                  Text(
-                    document.subtitle,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: colorScheme.onSurfaceVariant,
-                      height: 1.6,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 14),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(18),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '目录',
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  for (final section in document.sections)
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: const Icon(Icons.subdirectory_arrow_right),
-                      title: Text(section.title),
-                      subtitle: Text(section.summary),
-                      onTap: () => _jumpToSection(section.id),
-                    ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 14),
-          for (final section in document.sections) ...[
-            Card(
-              key: _sectionKeys[section.id],
-              child: Padding(
-                padding: const EdgeInsets.all(18),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      section.title,
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    Text(
-                      section.summary,
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        height: 1.6,
-                        color: colorScheme.onSurface,
-                      ),
-                    ),
-                  ],
                 ),
+                const SizedBox(height: 10),
+                Text(
+                  '页面正文会直接读取文档资源中的 Word 内容，目录也会根据 Word 标题自动生成。右上角菜单可下载 PDF 或 Word。',
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: colorScheme.onSurfaceVariant,
+                    height: 1.6,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          for (var index = 0;
+              index < relatedDocumentDefinitions.length;
+              index++)
+            Padding(
+              padding: EdgeInsets.only(
+                bottom: index == relatedDocumentDefinitions.length - 1 ? 0 : 14,
+              ),
+              child: _RelatedDocumentCard(
+                definition: relatedDocumentDefinitions[index],
               ),
             ),
-            const SizedBox(height: 14),
-          ],
         ],
       ),
     );
   }
 }
 
-class _SharedDocumentSurfacePanel extends StatelessWidget {
-  const _SharedDocumentSurfacePanel({
-    required this.child,
-    this.padding = const EdgeInsets.all(18),
-  });
-
-  final Widget child;
-  final EdgeInsetsGeometry padding;
-
-  @override
-  Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: _sharedDocumentSurfaceColor(context),
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Padding(
-        padding: padding,
-        child: child,
-      ),
-    );
-  }
-}
-
-class _RelatedDocumentReaderPageV2 extends StatefulWidget {
-  const _RelatedDocumentReaderPageV2({
-    required this.document,
+class RelatedDocumentPage extends StatefulWidget {
+  const RelatedDocumentPage({
+    super.key,
+    required this.definition,
     this.initialSectionId,
   });
 
-  final _RelatedDocumentEntry document;
+  final RelatedDocumentDefinition definition;
   final String? initialSectionId;
 
   @override
-  State<_RelatedDocumentReaderPageV2> createState() =>
-      _RelatedDocumentReaderPageV2State();
+  State<RelatedDocumentPage> createState() => _RelatedDocumentPageState();
 }
 
-class _RelatedDocumentReaderPageV2State
-    extends State<_RelatedDocumentReaderPageV2> {
+class _RelatedDocumentPageState extends State<RelatedDocumentPage> {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
-  late final Map<String, GlobalKey> _sectionKeys = <String, GlobalKey>{
-    for (final section in widget.document.sections)
-      section.id: GlobalKey(debugLabel: 'shared_${section.id}'),
-  };
+  final Map<String, GlobalKey> _sectionKeys = <String, GlobalKey>{};
+  Future<ResolvedRelatedDocument>? _future;
+  String? _localeCacheKey;
+  bool _didJumpToInitialSection = false;
 
   @override
-  void initState() {
-    super.initState();
-    final initialSectionId = widget.initialSectionId;
-    if (initialSectionId != null && initialSectionId.isNotEmpty) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) {
-          _jumpToSection(initialSectionId);
-        }
-      });
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final locale = Localizations.localeOf(context);
+    final localeCacheKey =
+        '${widget.definition.id}:${locale.languageCode}:${locale.scriptCode ?? ''}:${locale.countryCode ?? ''}';
+    if (_future == null || _localeCacheKey != localeCacheKey) {
+      _localeCacheKey = localeCacheKey;
+      _future = _loadResolvedDocument(context, widget.definition);
+      _didJumpToInitialSection = false;
+      _sectionKeys.clear();
     }
   }
 
-  Future<void> _saveAssetFile({
-    required String assetPath,
-    required String fileName,
-    required String formatLabel,
-  }) async {
-    try {
-      final data = await rootBundle.load(assetPath);
-      final bytes = data.buffer.asUint8List();
-      final savedPath = await FilePicker.platform.saveFile(
-        dialogTitle: '涓嬭浇$fileName',
-        fileName: fileName,
-        bytes: bytes,
-      );
-      if (!mounted || savedPath == null) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('$formatLabel宸蹭繚瀛樺埌锛?savedPath')),
-      );
-    } catch (_) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('鏈壘鍒版枃浠惰祫婧愶細$assetPath')),
-      );
-    }
+  GlobalKey _keyForSection(String sectionId) {
+    return _sectionKeys.putIfAbsent(
+      sectionId,
+      () => GlobalKey(debugLabel: 'doc_section_$sectionId'),
+    );
   }
 
   void _jumpToSection(String sectionId) {
@@ -409,23 +205,52 @@ class _RelatedDocumentReaderPageV2State
     );
   }
 
-  void _openSectionFromSidebar(String sectionId) {
-    Navigator.of(context).maybePop();
-    Future.delayed(const Duration(milliseconds: 180), () {
+  void _scheduleInitialJump(ResolvedRelatedDocument document) {
+    final initialSectionId = widget.initialSectionId;
+    if (_didJumpToInitialSection ||
+        initialSectionId == null ||
+        initialSectionId.isEmpty ||
+        document.sections.every((section) => section.id != initialSectionId)) {
+      return;
+    }
+    _didJumpToInitialSection = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
-        _jumpToSection(sectionId);
+        _jumpToSection(initialSectionId);
       }
     });
   }
 
-  Widget _buildSectionSidebar(
-    BuildContext context,
-    _RelatedDocumentEntry document, {
-    bool forDrawer = false,
-  }) {
+  Future<void> _saveAssetFile({
+    required String assetPath,
+    required String fileName,
+    required String formatLabel,
+  }) async {
+    try {
+      final data = await rootBundle.load(assetPath);
+      final bytes = data.buffer.asUint8List();
+      final savedPath = await FilePicker.platform.saveFile(
+        dialogTitle: '下载 $fileName',
+        fileName: fileName,
+        bytes: bytes,
+      );
+      if (!mounted || savedPath == null) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('$formatLabel 已保存到：$savedPath')),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('未找到文件资源：$assetPath')),
+      );
+    }
+  }
+
+  Widget _buildSidebar(ResolvedRelatedDocument document,
+      {bool forDrawer = false}) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    final panel = _SharedDocumentSurfacePanel(
+    final child = _SurfacePanel(
       padding: const EdgeInsets.all(14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -435,7 +260,7 @@ class _RelatedDocumentReaderPageV2State
               Icon(Icons.toc_outlined, color: colorScheme.primary),
               const SizedBox(width: 10),
               Text(
-                '鐩綍',
+                '目录',
                 style: theme.textTheme.titleMedium?.copyWith(
                   fontWeight: FontWeight.w800,
                 ),
@@ -444,69 +269,194 @@ class _RelatedDocumentReaderPageV2State
           ),
           const SizedBox(height: 12),
           Expanded(
-            child: ListView.separated(
-              itemCount: document.sections.length,
-              separatorBuilder: (_, __) => const SizedBox(height: 8),
-              itemBuilder: (context, index) {
-                final section = document.sections[index];
-                return ListTile(
-                  tileColor: colorScheme.surfaceContainerHighest,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
+            child: document.sections.isEmpty
+                ? Center(
+                    child: Text(
+                      '当前文档没有识别到标题结构',
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  )
+                : ListView.separated(
+                    itemCount: document.sections.length,
+                    separatorBuilder: (_, __) => const SizedBox(height: 8),
+                    itemBuilder: (context, index) {
+                      final section = document.sections[index];
+                      final indent = ((section.level - 1).clamp(0, 3)) * 10.0;
+                      return Padding(
+                        padding: EdgeInsets.only(left: indent),
+                        child: ListTile(
+                          tileColor: colorScheme.surfaceContainerHighest,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          leading: const Icon(Icons.subdirectory_arrow_right),
+                          title: Text(section.title),
+                          onTap: () {
+                            if (forDrawer) {
+                              Navigator.of(context).maybePop();
+                              Future.delayed(
+                                const Duration(milliseconds: 180),
+                                () {
+                                  if (mounted) {
+                                    _jumpToSection(section.id);
+                                  }
+                                },
+                              );
+                            } else {
+                              _jumpToSection(section.id);
+                            }
+                          },
+                        ),
+                      );
+                    },
                   ),
-                  leading: const Icon(Icons.subdirectory_arrow_right),
-                  title: Text(section.title),
-                  subtitle: Text(
-                    section.summary,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  onTap: () => forDrawer
-                      ? _openSectionFromSidebar(section.id)
-                      : _jumpToSection(section.id),
-                );
-              },
-            ),
           ),
         ],
       ),
     );
-    if (forDrawer) {
-      return SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: SizedBox.expand(child: panel),
+
+    if (!forDrawer) return child;
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: SizedBox.expand(child: child),
+      ),
+    );
+  }
+
+  List<PopupMenuEntry<_RelatedDownloadType>> _buildDownloadMenuItems(
+    ResolvedRelatedDocument document,
+  ) {
+    return <PopupMenuEntry<_RelatedDownloadType>>[
+      if (document.resolvedPdfAssetPath != null)
+        const PopupMenuItem<_RelatedDownloadType>(
+          value: _RelatedDownloadType.pdf,
+          child: Text('PDF下载'),
         ),
-      );
-    }
-    return panel;
+      if (document.resolvedDocxAssetPath != null)
+        const PopupMenuItem<_RelatedDownloadType>(
+          value: _RelatedDownloadType.word,
+          child: Text('Word下载'),
+        ),
+    ];
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-    final document = widget.document;
-    final resolvedPdfAssetPath =
-        _resolveSharedDocumentAssetPath(context, document.pdfAssetPath);
-    final resolvedDocxAssetPath =
-        _resolveSharedDocumentAssetPath(context, document.docxAssetPath);
-    final isWideLayout = MediaQuery.sizeOf(context).width >= 960;
+    return FutureBuilder<ResolvedRelatedDocument>(
+      future: _future,
+      builder: (context, snapshot) {
+        final document = snapshot.data;
+        if (document != null) {
+          _scheduleInitialJump(document);
+        }
+        final isWideLayout = MediaQuery.sizeOf(context).width >= 960;
+        return Scaffold(
+          key: _scaffoldKey,
+          backgroundColor: theme.brightness == Brightness.dark
+              ? Colors.black
+              : const Color(0xFFF2F2F7),
+          endDrawer: document == null || isWideLayout
+              ? null
+              : Drawer(
+                  backgroundColor:
+                      theme.brightness == Brightness.dark ? Colors.black : null,
+                  child: _buildSidebar(document, forDrawer: true),
+                ),
+          appBar: AppBar(
+            title: Text(widget.definition.title),
+            actions: [
+              if (document != null && !isWideLayout)
+                IconButton(
+                  tooltip: '目录',
+                  onPressed: () => _scaffoldKey.currentState?.openEndDrawer(),
+                  icon: const Icon(Icons.toc_outlined),
+                ),
+              if (document != null &&
+                  (document.resolvedPdfAssetPath != null ||
+                      document.resolvedDocxAssetPath != null))
+                PopupMenuButton<_RelatedDownloadType>(
+                  tooltip: '更多',
+                  onSelected: (type) {
+                    switch (type) {
+                      case _RelatedDownloadType.pdf:
+                        final path = document.resolvedPdfAssetPath;
+                        if (path == null) return;
+                        _saveAssetFile(
+                          assetPath: path,
+                          fileName: path.split('/').last,
+                          formatLabel: 'PDF',
+                        );
+                      case _RelatedDownloadType.word:
+                        final path = document.resolvedDocxAssetPath;
+                        if (path == null) return;
+                        _saveAssetFile(
+                          assetPath: path,
+                          fileName: path.split('/').last,
+                          formatLabel: 'Word',
+                        );
+                    }
+                  },
+                  itemBuilder: (context) => _buildDownloadMenuItems(document),
+                ),
+            ],
+          ),
+          body: snapshot.connectionState != ConnectionState.done
+              ? const Center(child: CircularProgressIndicator())
+              : snapshot.hasError
+                  ? _DocumentLoadError(
+                      title: widget.definition.title,
+                      message: '文档解析失败，请检查 Word 文件是否损坏。',
+                    )
+                  : document == null
+                      ? _DocumentLoadError(
+                          title: widget.definition.title,
+                          message: '未加载到文档内容。',
+                        )
+                      : _DocumentView(
+                          document: document,
+                          keyForSection: _keyForSection,
+                          sidebar:
+                              isWideLayout ? _buildSidebar(document) : null,
+                        ),
+        );
+      },
+    );
+  }
+}
 
+class _DocumentView extends StatelessWidget {
+  const _DocumentView({
+    required this.document,
+    required this.keyForSection,
+    this.sidebar,
+  });
+
+  final ResolvedRelatedDocument document;
+  final GlobalKey Function(String sectionId) keyForSection;
+  final Widget? sidebar;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
     final contentChildren = <Widget>[
-      _SharedDocumentSurfacePanel(
+      _SurfacePanel(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              document.title,
+              document.definition.title,
               style: theme.textTheme.headlineSmall?.copyWith(
                 fontWeight: FontWeight.w800,
               ),
             ),
             const SizedBox(height: 10),
             Text(
-              document.subtitle,
+              document.definition.subtitle,
               style: theme.textTheme.bodyMedium?.copyWith(
                 color: colorScheme.onSurfaceVariant,
                 height: 1.6,
@@ -517,25 +467,25 @@ class _RelatedDocumentReaderPageV2State
               spacing: 8,
               runSpacing: 8,
               children: [
-                if (resolvedPdfAssetPath != null)
-                  _SharedMetaChip(
-                    label: 'PDF: ${resolvedPdfAssetPath.split('/').last}',
+                _MetaChip(label: '更新时间 ${document.definition.updatedAt}'),
+                if (document.resolvedPdfAssetPath != null)
+                  _MetaChip(
+                    label:
+                        'PDF: ${document.resolvedPdfAssetPath!.split('/').last}',
                   ),
-                if (resolvedDocxAssetPath != null)
-                  _SharedMetaChip(
-                    label: 'Word: ${resolvedDocxAssetPath.split('/').last}',
+                if (document.resolvedDocxAssetPath != null)
+                  _MetaChip(
+                    label:
+                        'Word: ${document.resolvedDocxAssetPath!.split('/').last}',
                   ),
-                if (resolvedPdfAssetPath == null &&
-                    resolvedDocxAssetPath == null)
-                  const _SharedMetaChip(label: '暂无可下载文件'),
               ],
             ),
           ],
         ),
       ),
       const SizedBox(height: 14),
-      if (!isWideLayout) ...[
-        _SharedDocumentSurfacePanel(
+      if (sidebar == null)
+        _SurfacePanel(
           child: Row(
             children: [
               Icon(Icons.toc_outlined, color: colorScheme.primary),
@@ -552,37 +502,64 @@ class _RelatedDocumentReaderPageV2State
             ],
           ),
         ),
-        const SizedBox(height: 14),
-      ],
-    ];
-
-    for (final section in document.sections) {
-      contentChildren.add(
-        Container(
-          key: _sectionKeys[section.id],
-          child: _SharedDocumentSurfacePanel(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  section.title,
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  section.summary,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    height: 1.6,
-                    color: colorScheme.onSurface,
-                  ),
-                ),
-              ],
+      if (sidebar == null) const SizedBox(height: 14),
+      if (!document.hasRenderableContent)
+        _SurfacePanel(
+          child: Text(
+            document.missingDocx
+                ? '当前没有可读取的 Word 文件。把对应的 .docx 放到资源目录后，这里会自动展示真实正文。'
+                : '文档中没有解析出可展示的正文内容。',
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: colorScheme.onSurfaceVariant,
+              height: 1.7,
             ),
           ),
         ),
-      );
+    ];
+
+    final headingBlocks = document.blocks
+        .whereType<RelatedDocumentParagraphBlock>()
+        .where((block) => block.sectionId != null)
+        .toList(growable: false);
+    var headingIndex = 0;
+    for (final block in document.blocks) {
+      if (block is RelatedDocumentParagraphBlock) {
+        final key =
+            block.sectionId == null ? null : keyForSection(block.sectionId!);
+        final isHeading = block.headingLevel != null;
+        contentChildren.add(
+          Container(
+            key: key,
+            child: _SurfacePanel(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    block.text,
+                    style: _paragraphTextStyle(
+                      theme,
+                      headingLevel: block.headingLevel,
+                    ),
+                  ),
+                  if (isHeading &&
+                      headingBlocks.isNotEmpty &&
+                      headingIndex < headingBlocks.length - 1)
+                    const SizedBox(height: 4),
+                ],
+              ),
+            ),
+          ),
+        );
+        if (isHeading) {
+          headingIndex += 1;
+        }
+      } else if (block is RelatedDocumentTableBlock) {
+        contentChildren.add(
+          _SurfacePanel(
+            child: _DocumentTable(block: block),
+          ),
+        );
+      }
       contentChildren.add(const SizedBox(height: 14));
     }
 
@@ -591,83 +568,247 @@ class _RelatedDocumentReaderPageV2State
       children: contentChildren,
     );
 
-    return Scaffold(
-      key: _scaffoldKey,
-      backgroundColor: theme.brightness == Brightness.dark
-          ? Colors.black
-          : const Color(0xFFF2F2F7),
-      endDrawer: isWideLayout
-          ? null
-          : Drawer(
-              backgroundColor:
-                  theme.brightness == Brightness.dark ? Colors.black : null,
-              child: _buildSectionSidebar(context, document, forDrawer: true),
-            ),
-      appBar: AppBar(
-        title: Text(document.title),
-        actions: [
-          if (!isWideLayout)
-            IconButton(
-              tooltip: '目录',
-              onPressed: () => _scaffoldKey.currentState?.openEndDrawer(),
-              icon: const Icon(Icons.toc_outlined),
-            ),
-          if (resolvedPdfAssetPath != null || resolvedDocxAssetPath != null)
-            PopupMenuButton<_RelatedDocumentDownloadType>(
-              tooltip: '更多',
-              onSelected: (type) {
-                switch (type) {
-                  case _RelatedDocumentDownloadType.pdf:
-                    if (resolvedPdfAssetPath == null) return;
-                    _saveAssetFile(
-                      assetPath: resolvedPdfAssetPath,
-                      fileName: resolvedPdfAssetPath.split('/').last,
-                      formatLabel: 'PDF',
-                    );
-                  case _RelatedDocumentDownloadType.word:
-                    if (resolvedDocxAssetPath == null) return;
-                    _saveAssetFile(
-                      assetPath: resolvedDocxAssetPath,
-                      fileName: resolvedDocxAssetPath.split('/').last,
-                      formatLabel: 'Word',
-                    );
-                }
-              },
-              itemBuilder: (context) => [
-                if (resolvedPdfAssetPath != null)
-                  const PopupMenuItem<_RelatedDocumentDownloadType>(
-                    value: _RelatedDocumentDownloadType.pdf,
-                    child: Text('PDF下载'),
-                  ),
-                if (resolvedDocxAssetPath != null)
-                  const PopupMenuItem<_RelatedDocumentDownloadType>(
-                    value: _RelatedDocumentDownloadType.word,
-                    child: Text('Word下载'),
-                  ),
-              ],
-            ),
-        ],
-      ),
-      body: isWideLayout
-          ? Row(
-              children: [
-                Expanded(child: contentList),
-                SizedBox(
-                  width: 300,
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(0, 16, 16, 16),
-                    child: _buildSectionSidebar(context, document),
-                  ),
-                ),
-              ],
-            )
-          : contentList,
+    if (sidebar == null) return contentList;
+    return Row(
+      children: [
+        Expanded(child: contentList),
+        SizedBox(
+          width: 300,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(0, 16, 16, 16),
+            child: sidebar,
+          ),
+        ),
+      ],
     );
   }
 }
 
-class _SharedMetaChip extends StatelessWidget {
-  const _SharedMetaChip({required this.label});
+class _DocumentLoadError extends StatelessWidget {
+  const _DocumentLoadError({
+    required this.title,
+    required this.message,
+  });
+
+  final String title;
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: _SurfacePanel(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.description_outlined,
+                size: 40,
+                color: colorScheme.onSurfaceVariant,
+              ),
+              const SizedBox(height: 12),
+              Text(
+                title,
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                message,
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: colorScheme.onSurfaceVariant,
+                  height: 1.6,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _RelatedDocumentCard extends StatelessWidget {
+  const _RelatedDocumentCard({required this.definition});
+
+  final RelatedDocumentDefinition definition;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    return FutureBuilder<ResolvedRelatedDocumentAssets>(
+      future: _resolveDocumentAssets(context, definition),
+      builder: (context, snapshot) {
+        final assets = snapshot.data;
+        final supportLabel = switch ((
+          assets?.resolvedPdfAssetPath != null,
+          assets?.resolvedDocxAssetPath != null
+        )) {
+          (true, true) => '支持 PDF / Word',
+          (true, false) => '支持 PDF',
+          (false, true) => '支持 Word',
+          _ => '等待资源文件',
+        };
+        return DecoratedBox(
+          decoration: BoxDecoration(
+            color: _surfaceColor(context),
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(16),
+            onTap: () => Navigator.of(context).push<void>(
+              MaterialPageRoute<void>(
+                builder: (_) => RelatedDocumentPage(definition: definition),
+              ),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(18),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(Icons.menu_book_outlined,
+                          color: colorScheme.primary),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          definition.title,
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                      const Icon(Icons.chevron_right),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    definition.subtitle,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: colorScheme.onSurfaceVariant,
+                      height: 1.55,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      _MetaChip(label: '更新时间 ${definition.updatedAt}'),
+                      _MetaChip(label: supportLabel),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _DocumentTable extends StatelessWidget {
+  const _DocumentTable({required this.block});
+
+  final RelatedDocumentTableBlock block;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final maxColumns = block.rows.fold<int>(
+      0,
+      (max, row) => row.length > max ? row.length : max,
+    );
+    final normalizedRows = block.rows
+        .map(
+          (row) => row.length == maxColumns
+              ? row
+              : <String>[
+                  ...row,
+                  ...List<String>.filled(maxColumns - row.length, '')
+                ],
+        )
+        .toList(growable: false);
+
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minWidth: 520),
+        child: Table(
+          border: TableBorder.all(
+            color: colorScheme.outlineVariant,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+          columnWidths: {
+            for (var index = 0; index < maxColumns; index++)
+              index: const IntrinsicColumnWidth(),
+          },
+          children: [
+            for (var rowIndex = 0; rowIndex < normalizedRows.length; rowIndex++)
+              TableRow(
+                decoration: BoxDecoration(
+                  color: rowIndex == 0
+                      ? colorScheme.surfaceContainerHighest
+                      : Colors.transparent,
+                ),
+                children: [
+                  for (final cell in normalizedRows[rowIndex])
+                    Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Text(
+                        cell,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          fontWeight:
+                              rowIndex == 0 ? FontWeight.w700 : FontWeight.w500,
+                          height: 1.55,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SurfacePanel extends StatelessWidget {
+  const _SurfacePanel({
+    required this.child,
+    this.padding = const EdgeInsets.all(18),
+  });
+
+  final Widget child;
+  final EdgeInsetsGeometry padding;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: _surfaceColor(context),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Padding(
+        padding: padding,
+        child: child,
+      ),
+    );
+  }
+}
+
+class _MetaChip extends StatelessWidget {
+  const _MetaChip({required this.label});
 
   final String label;
 
@@ -691,37 +832,386 @@ class _SharedMetaChip extends StatelessWidget {
   }
 }
 
-enum _RelatedDocumentDownloadType { pdf, word }
-
-class _RelatedDocumentEntry {
-  const _RelatedDocumentEntry({
+class RelatedDocumentDefinition {
+  const RelatedDocumentDefinition({
+    required this.id,
     required this.title,
     required this.subtitle,
     required this.updatedAt,
     required this.pdfAssetPath,
     required this.docxAssetPath,
-    required this.sections,
+    this.anchors = const <RelatedDocumentAnchor>[],
   });
 
+  final String id;
   final String title;
   final String subtitle;
   final String updatedAt;
   final String? pdfAssetPath;
   final String? docxAssetPath;
-  final List<_RelatedDocumentSection> sections;
-
-  String get pdfFileName => (pdfAssetPath ?? '').split('/').last;
-  String get docxFileName => (docxAssetPath ?? '').split('/').last;
+  final List<RelatedDocumentAnchor> anchors;
 }
 
-class _RelatedDocumentSection {
-  const _RelatedDocumentSection({
+class RelatedDocumentAnchor {
+  const RelatedDocumentAnchor({
+    required this.id,
+    this.keywords = const <String>[],
+    this.fallbackHeadingIndex,
+  });
+
+  final String id;
+  final List<String> keywords;
+  final int? fallbackHeadingIndex;
+}
+
+class ResolvedRelatedDocumentAssets {
+  const ResolvedRelatedDocumentAssets({
+    required this.resolvedPdfAssetPath,
+    required this.resolvedDocxAssetPath,
+  });
+
+  final String? resolvedPdfAssetPath;
+  final String? resolvedDocxAssetPath;
+}
+
+class ResolvedRelatedDocument extends ResolvedRelatedDocumentAssets {
+  const ResolvedRelatedDocument({
+    required super.resolvedPdfAssetPath,
+    required super.resolvedDocxAssetPath,
+    required this.definition,
+    required this.blocks,
+    required this.sections,
+  });
+
+  final RelatedDocumentDefinition definition;
+  final List<RelatedDocumentBlock> blocks;
+  final List<RelatedDocumentSection> sections;
+
+  bool get missingDocx => resolvedDocxAssetPath == null;
+  bool get hasRenderableContent => blocks.isNotEmpty;
+}
+
+class RelatedDocumentSection {
+  const RelatedDocumentSection({
     required this.id,
     required this.title,
-    required this.summary,
+    required this.level,
   });
 
   final String id;
   final String title;
-  final String summary;
+  final int level;
+}
+
+sealed class RelatedDocumentBlock {
+  const RelatedDocumentBlock();
+}
+
+class RelatedDocumentParagraphBlock extends RelatedDocumentBlock {
+  const RelatedDocumentParagraphBlock({
+    required this.text,
+    this.headingLevel,
+    this.sectionId,
+  });
+
+  final String text;
+  final int? headingLevel;
+  final String? sectionId;
+}
+
+class RelatedDocumentTableBlock extends RelatedDocumentBlock {
+  const RelatedDocumentTableBlock({required this.rows});
+
+  final List<List<String>> rows;
+}
+
+enum _RelatedDownloadType { pdf, word }
+
+const String _wordNamespace =
+    'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+
+Future<ResolvedRelatedDocument> _loadResolvedDocument(
+  BuildContext context,
+  RelatedDocumentDefinition definition,
+) async {
+  final assets = await _resolveDocumentAssets(context, definition);
+  final resolvedDocxAssetPath = assets.resolvedDocxAssetPath;
+  if (resolvedDocxAssetPath == null) {
+    return ResolvedRelatedDocument(
+      resolvedPdfAssetPath: assets.resolvedPdfAssetPath,
+      resolvedDocxAssetPath: null,
+      definition: definition,
+      blocks: const <RelatedDocumentBlock>[],
+      sections: const <RelatedDocumentSection>[],
+    );
+  }
+
+  final data = await rootBundle.load(resolvedDocxAssetPath);
+  final bytes = data.buffer.asUint8List();
+  final parsed = _parseDocx(bytes, definition);
+  return ResolvedRelatedDocument(
+    resolvedPdfAssetPath: assets.resolvedPdfAssetPath,
+    resolvedDocxAssetPath: resolvedDocxAssetPath,
+    definition: definition,
+    blocks: parsed.blocks,
+    sections: parsed.sections,
+  );
+}
+
+Future<ResolvedRelatedDocumentAssets> _resolveDocumentAssets(
+  BuildContext context,
+  RelatedDocumentDefinition definition,
+) async {
+  final language = AppLanguage.resolve(Localizations.localeOf(context));
+  return ResolvedRelatedDocumentAssets(
+    resolvedPdfAssetPath:
+        await _resolveLocalizedAssetPath(language, definition.pdfAssetPath),
+    resolvedDocxAssetPath:
+        await _resolveLocalizedAssetPath(language, definition.docxAssetPath),
+  );
+}
+
+Future<String?> _resolveLocalizedAssetPath(
+  AppLanguage language,
+  String? baseAssetPath,
+) async {
+  if (baseAssetPath == null || baseAssetPath.isEmpty) return null;
+  final assetKeys = await _loadAssetManifestKeys();
+  final suffix = switch (language) {
+    AppLanguage.simplifiedChinese => '',
+    AppLanguage.traditionalChinese => '_zh-Hant',
+    AppLanguage.english => '_en',
+    AppLanguage.japanese => '_ja',
+  };
+  final candidates = <String>[
+    if (suffix.isNotEmpty) _appendAssetSuffix(baseAssetPath, suffix),
+    baseAssetPath,
+  ];
+  for (final candidate in candidates) {
+    if (assetKeys.contains(candidate)) {
+      return candidate;
+    }
+  }
+  return null;
+}
+
+Future<Set<String>> _loadAssetManifestKeys() async {
+  if (_assetManifestKeysFuture != null) {
+    return _assetManifestKeysFuture!;
+  }
+  _assetManifestKeysFuture = () async {
+    try {
+      final raw = await rootBundle.loadString('AssetManifest.json');
+      final decoded = jsonDecode(raw);
+      if (decoded is Map<String, dynamic>) {
+        return decoded.keys.toSet();
+      }
+    } catch (_) {}
+    return <String>{};
+  }();
+  return _assetManifestKeysFuture!;
+}
+
+Future<Set<String>>? _assetManifestKeysFuture;
+
+String _appendAssetSuffix(String path, String suffix) {
+  final dotIndex = path.lastIndexOf('.');
+  if (dotIndex <= 0) return path;
+  return '${path.substring(0, dotIndex)}$suffix${path.substring(dotIndex)}';
+}
+
+_ParsedDocx _parseDocx(
+  List<int> bytes,
+  RelatedDocumentDefinition definition,
+) {
+  final archive = ZipDecoder().decodeBytes(bytes, verify: false);
+  final documentFile = archive.files.firstWhere(
+    (file) => file.name == 'word/document.xml',
+    orElse: () => throw StateError('word/document.xml not found'),
+  );
+  final xmlBytes = documentFile.content as List<int>;
+  final xml = utf8.decode(xmlBytes);
+  final doc = XmlDocument.parse(xml);
+  final body = doc.rootElement
+      .findAllElements(
+        'body',
+        namespace: _wordNamespace,
+      )
+      .first;
+
+  final blocks = <RelatedDocumentBlock>[];
+  final sections = <RelatedDocumentSection>[];
+  final usedSectionIds = <String>{};
+  var headingIndex = 0;
+
+  for (final child in body.childElements) {
+    if (child.name.local == 'p') {
+      final paragraphText = _extractParagraphText(child);
+      if (paragraphText.isEmpty) continue;
+      final headingLevel = _extractHeadingLevel(child);
+      String? sectionId;
+      if (headingLevel != null) {
+        sectionId = _resolveSectionId(
+          definition,
+          paragraphText,
+          headingIndex,
+          usedSectionIds,
+        );
+        sections.add(
+          RelatedDocumentSection(
+            id: sectionId,
+            title: paragraphText,
+            level: headingLevel,
+          ),
+        );
+        headingIndex += 1;
+      }
+      blocks.add(
+        RelatedDocumentParagraphBlock(
+          text: paragraphText,
+          headingLevel: headingLevel,
+          sectionId: sectionId,
+        ),
+      );
+      continue;
+    }
+
+    if (child.name.local == 'tbl') {
+      final rows = _extractTableRows(child);
+      if (rows.isEmpty) continue;
+      blocks.add(RelatedDocumentTableBlock(rows: rows));
+    }
+  }
+
+  return _ParsedDocx(blocks: blocks, sections: sections);
+}
+
+String _extractParagraphText(XmlElement paragraph) {
+  final buffer = StringBuffer();
+  for (final node in paragraph.descendants.whereType<XmlNode>()) {
+    if (node is! XmlElement) continue;
+    if (node.name.local == 't') {
+      buffer.write(node.innerText);
+    } else if (node.name.local == 'tab') {
+      buffer.write('  ');
+    } else if (node.name.local == 'br' || node.name.local == 'cr') {
+      buffer.write('\n');
+    }
+  }
+  return _normalizeBlockText(buffer.toString());
+}
+
+List<List<String>> _extractTableRows(XmlElement table) {
+  final rows = <List<String>>[];
+  for (final row in table.findElements('tr', namespace: _wordNamespace)) {
+    final cells = <String>[];
+    for (final cell in row.findElements('tc', namespace: _wordNamespace)) {
+      final paragraphs = cell
+          .findElements('p', namespace: _wordNamespace)
+          .map(_extractParagraphText)
+          .where((text) => text.isNotEmpty)
+          .toList(growable: false);
+      final text = paragraphs.join('\n');
+      cells.add(text);
+    }
+    if (cells.any((cell) => cell.trim().isNotEmpty)) {
+      rows.add(cells);
+    }
+  }
+  return rows;
+}
+
+int? _extractHeadingLevel(XmlElement paragraph) {
+  final styleElement = paragraph
+      .findAllElements('pStyle', namespace: _wordNamespace)
+      .cast<XmlElement?>()
+      .firstWhere((_) => true, orElse: () => null);
+  final styleValue = styleElement?.getAttribute(
+    'val',
+    namespace: _wordNamespace,
+  );
+  if (styleValue == null) return null;
+  final match = RegExp(r'heading([1-6])', caseSensitive: false).firstMatch(
+    styleValue,
+  );
+  return match == null ? null : int.tryParse(match.group(1)!);
+}
+
+String _resolveSectionId(
+  RelatedDocumentDefinition definition,
+  String headingText,
+  int headingIndex,
+  Set<String> usedSectionIds,
+) {
+  final normalizedHeading = _normalizeLookupKey(headingText);
+  for (final anchor in definition.anchors) {
+    final matchedByKeyword = anchor.keywords.any(
+      (keyword) => normalizedHeading.contains(_normalizeLookupKey(keyword)),
+    );
+    final matchedByOrder = anchor.fallbackHeadingIndex == headingIndex;
+    if (matchedByKeyword || matchedByOrder) {
+      return _dedupeSectionId(anchor.id, usedSectionIds);
+    }
+  }
+  return _dedupeSectionId('section_${headingIndex + 1}', usedSectionIds);
+}
+
+String _dedupeSectionId(String baseId, Set<String> usedSectionIds) {
+  if (!usedSectionIds.contains(baseId)) {
+    usedSectionIds.add(baseId);
+    return baseId;
+  }
+  var suffix = 2;
+  while (usedSectionIds.contains('${baseId}_$suffix')) {
+    suffix += 1;
+  }
+  final nextId = '${baseId}_$suffix';
+  usedSectionIds.add(nextId);
+  return nextId;
+}
+
+String _normalizeLookupKey(String value) {
+  return value.toLowerCase().replaceAll(
+        RegExp(r'[^a-z0-9\u4e00-\u9fff\u3040-\u30ff]+'),
+        '',
+      );
+}
+
+String _normalizeBlockText(String text) {
+  final lines = text
+      .split('\n')
+      .map((line) => line.replaceAll(RegExp(r'\s+'), ' ').trim())
+      .where((line) => line.isNotEmpty)
+      .toList(growable: false);
+  return lines.join('\n');
+}
+
+TextStyle? _paragraphTextStyle(
+  ThemeData theme, {
+  required int? headingLevel,
+}) {
+  if (headingLevel == null) {
+    return theme.textTheme.bodyMedium?.copyWith(height: 1.7);
+  }
+  return switch (headingLevel) {
+    1 => theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
+    2 => theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+    _ => theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+  };
+}
+
+Color _surfaceColor(BuildContext context) {
+  return Theme.of(context).brightness == Brightness.dark
+      ? const Color(0xFF1C1C1E)
+      : Colors.white;
+}
+
+class _ParsedDocx {
+  const _ParsedDocx({
+    required this.blocks,
+    required this.sections,
+  });
+
+  final List<RelatedDocumentBlock> blocks;
+  final List<RelatedDocumentSection> sections;
 }

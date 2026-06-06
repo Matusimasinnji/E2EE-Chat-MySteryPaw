@@ -38,6 +38,7 @@ import '../../settings/presentation/widgets/settings_group.dart';
 import '../../update/update_service.dart';
 import '../data/version_check_provider.dart';
 import '../data/version_check_service.dart';
+import 'related_document_reader.dart';
 import 'profile_navigation_state.dart';
 
 const List<int> _autoDownloadSizeOptions = <int>[
@@ -835,11 +836,8 @@ class MyPage extends ConsumerWidget {
                     title: strings.aboutTitle,
                     child: _AboutSection(
                       onCheckUpdate: () => _checkUpdate(context, ref),
-                      onOpenRelatedDocuments: () => _openSection(
-                        context,
-                        ref,
-                        const _RelatedDocumentsPageV2(),
-                      ),
+                      onOpenRelatedDocuments: () =>
+                          openRelatedDocumentsHome(context),
                       onOpenRewardDeveloper: () => _openSection(
                         context,
                         ref,
@@ -1796,13 +1794,11 @@ class _MailModeConsentSheetState extends State<_MailModeConsentSheet> {
   }
 
   void _openMailModeDocument() {
-    final document = _relatedDocumentEntries[_mailModeDocumentIndex];
-    Navigator.of(context).push<void>(
-      MaterialPageRoute<void>(
-        builder: (_) => _DocumentReaderPageV2(
-          document: document,
-          initialSectionId: _mailModeDocumentSectionId,
-        ),
+    unawaited(
+      openRelatedDocumentChapter(
+        context,
+        documentIndex: _mailModeDocumentIndex,
+        sectionId: _mailModeDocumentSectionId,
       ),
     );
   }
