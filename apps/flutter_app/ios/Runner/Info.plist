@@ -45,7 +45,7 @@
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Choose photos and videos for encrypted chat attachments.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>Save captured media when gallery sync is enabled.</string>
+	<string>用于将收款码保存到相册。</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Unlock the app with Face ID.</string>
 	<key>UIApplicationSceneManifest</key>

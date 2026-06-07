@@ -51,6 +51,7 @@ const List<int> _autoDownloadSizeOptions = <int>[
 ];
 
 const String _rewardDeveloperUpdatedAt = '2026-06-06';
+const String _usdtEthAddress = '0x47e5Feff614A1362F4FBF5d7305429fecB21e144';
 const String _developerWebsiteUrl = 'https://mysterypaw.dpdns.org';
 const int _mailModeDocumentIndex = 0;
 const String _mailModeDocumentSectionId = 'non_commitments';
@@ -3412,30 +3413,68 @@ class _RewardDeveloperPageV2 extends StatefulWidget {
 
 class _RewardDeveloperPageV2State extends State<_RewardDeveloperPageV2> {
   Future<void> _saveQrCode(_DonationMethod method) async {
+    late final Uint8List bytes;
+
     try {
       final data = await rootBundle.load(method.assetPath);
-      final bytes = data.buffer.asUint8List();
-      if (PlatformInfo.isWeb) {
-        await FilePicker.platform.saveFile(
-          dialogTitle: '保存收款码',
-          fileName: method.fileName,
-          bytes: bytes,
-        );
-      } else {
-        await Gal.putImageBytes(bytes, album: 'NikuChat');
-      }
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('${method.title} 收款码已保存')),
-      );
+      bytes = data.buffer.asUint8List();
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('未找到 ${method.title} 收款码，请先放入 ${method.assetHint}'),
+          content: Text('???${method.title}??????${method.assetHint}'),
         ),
       );
+      return;
     }
+
+    try {
+      if (PlatformInfo.isWeb) {
+        final savedPath = await FilePicker.platform.saveFile(
+          dialogTitle: '?????',
+          fileName: method.fileName,
+          bytes: bytes,
+        );
+        if (!mounted || savedPath == null) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('${method.title}??????')),
+        );
+        return;
+      }
+
+      final hasAccess = await Gal.hasAccess(toAlbum: true);
+      final allowed = hasAccess || await Gal.requestAccess(toAlbum: true);
+      if (!allowed) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('????????????????')),
+        );
+        return;
+      }
+
+      await Gal.putImageBytes(
+        bytes,
+        album: 'NikuChat',
+        name: method.fileName.split('.').first,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('${method.title}?????????')),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('${method.title}??????????????????')),
+      );
+    }
+  }
+
+  Future<void> _copyUsdtAddress() async {
+    await Clipboard.setData(const ClipboardData(text: _usdtEthAddress));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('USDT ?????')),
+    );
   }
 
   @override
@@ -3445,7 +3484,7 @@ class _RewardDeveloperPageV2State extends State<_RewardDeveloperPageV2> {
     final isDark = theme.brightness == Brightness.dark;
     return Scaffold(
       backgroundColor: isDark ? Colors.black : const Color(0xFFF2F2F7),
-      appBar: AppBar(title: const Text('打赏开发者')),
+      appBar: AppBar(title: const Text('?????')),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
         children: [
@@ -3463,7 +3502,7 @@ class _RewardDeveloperPageV2State extends State<_RewardDeveloperPageV2> {
                     borderRadius: BorderRadius.circular(999),
                   ),
                   child: Text(
-                    '更新时间：$_rewardDeveloperUpdatedAt',
+                    '?????$_rewardDeveloperUpdatedAt',
                     style: theme.textTheme.labelLarge?.copyWith(
                       color: colorScheme.onSurfaceVariant,
                       fontWeight: FontWeight.w700,
@@ -3472,14 +3511,14 @@ class _RewardDeveloperPageV2State extends State<_RewardDeveloperPageV2> {
                 ),
                 const SizedBox(height: 16),
                 Text(
-                  '感谢你愿意支持这个项目。',
+                  '????????????',
                   style: theme.textTheme.headlineSmall?.copyWith(
                     fontWeight: FontWeight.w800,
                   ),
                 ),
                 const SizedBox(height: 10),
                 Text(
-                  '你可以在这里放微信、支付宝或其他收款方式。页面已经预留了二维码展示、保存到相册和后续新增方式的位置。',
+                  '???????????? USDT ETH ????????????????????????????????',
                   style: theme.textTheme.bodyMedium?.copyWith(
                     color: colorScheme.onSurfaceVariant,
                     height: 1.6,
@@ -3496,19 +3535,19 @@ class _RewardDeveloperPageV2State extends State<_RewardDeveloperPageV2> {
             ),
             const SizedBox(height: 14),
           ],
+          _CryptoDonationCard(onCopy: _copyUsdtAddress),
+          const SizedBox(height: 14),
           _ProfileSurfacePanel(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
                   children: [
-                    Icon(
-                      Icons.account_balance_wallet_outlined,
-                      color: colorScheme.primary,
-                    ),
+                    Icon(Icons.info_outline_rounded,
+                        color: colorScheme.primary),
                     const SizedBox(width: 10),
                     Text(
-                      '其他收款方式',
+                      '????',
                       style: theme.textTheme.titleMedium?.copyWith(
                         fontWeight: FontWeight.w800,
                       ),
@@ -3517,17 +3556,10 @@ class _RewardDeveloperPageV2State extends State<_RewardDeveloperPageV2> {
                 ),
                 const SizedBox(height: 12),
                 Text(
-                  '后续你可以在这里补充虚拟货币、银行卡或其他支持方式。',
+                  '??????????? USDT ETH ???',
                   style: theme.textTheme.bodyMedium?.copyWith(
                     color: colorScheme.onSurfaceVariant,
                     height: 1.6,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  '预留位置：_activeDonationMethods 常量下方的 “Future donation methods” 注释区。',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: colorScheme.onSurfaceVariant,
                   ),
                 ),
               ],
@@ -3543,6 +3575,87 @@ class _RewardDeveloperPageV2State extends State<_RewardDeveloperPageV2> {
                 height: 1.75,
                 color: colorScheme.onSurface,
               ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CryptoDonationCard extends StatelessWidget {
+  const _CryptoDonationCard({required this.onCopy});
+
+  final VoidCallback onCopy;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    return _ProfileSurfacePanel(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                Icons.account_balance_wallet_outlined,
+                color: colorScheme.primary,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'USDT',
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'ETH 网络 / ERC-20',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: colorScheme.surfaceContainerHighest,
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: SelectableText(
+              _usdtEthAddress,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                fontFamily: 'monospace',
+                height: 1.6,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+          FilledButton.icon(
+            onPressed: onCopy,
+            icon: const Icon(Icons.copy_rounded),
+            label: const Text('复制地址'),
+          ),
+          const SizedBox(height: 14),
+          Text(
+            '请仅通过 ETH / ERC-20 网络转入 USDT。\n'
+            '请勿向此地址转入 NFT。\n'
+            '转账前请仔细核对地址与网络，因网络选择错误或误转 NFT 造成的损失由转账方自行承担。',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: colorScheme.onSurfaceVariant,
+              height: 1.65,
             ),
           ),
         ],
@@ -3623,7 +3736,7 @@ class _DonationMethodCardV2 extends StatelessWidget {
                           ),
                           const SizedBox(height: 12),
                           Text(
-                            '未找到二维码图片',
+                            '????????',
                             style: theme.textTheme.titleSmall?.copyWith(
                               fontWeight: FontWeight.w700,
                             ),
@@ -3650,7 +3763,7 @@ class _DonationMethodCardV2 extends StatelessWidget {
             child: FilledButton.icon(
               onPressed: onSave,
               icon: const Icon(Icons.download_outlined),
-              label: const Text('保存收款码到相册'),
+              label: const Text('????????'),
             ),
           ),
         ],
