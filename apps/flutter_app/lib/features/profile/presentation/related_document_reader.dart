@@ -194,14 +194,22 @@ class _RelatedDocumentPageState extends State<RelatedDocumentPage> {
     );
   }
 
-  void _jumpToSection(String sectionId) {
+  void _jumpToSection(String sectionId, {bool allowRetry = true}) {
     final targetContext = _sectionKeys[sectionId]?.currentContext;
-    if (targetContext == null) return;
+    if (targetContext == null) {
+      if (!allowRetry) return;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          _jumpToSection(sectionId, allowRetry: false);
+        }
+      });
+      return;
+    }
     Scrollable.ensureVisible(
       targetContext,
       alignment: 0.08,
-      duration: const Duration(milliseconds: 220),
-      curve: Curves.easeOut,
+      duration: const Duration(milliseconds: 280),
+      curve: Curves.easeOutCubic,
     );
   }
 
@@ -321,7 +329,13 @@ class _RelatedDocumentPageState extends State<RelatedDocumentPage> {
     return SafeArea(
       child: Padding(
         padding: const EdgeInsets.all(12),
-        child: SizedBox.expand(child: child),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(22),
+          child: Material(
+            color: _surfaceColor(context),
+            child: SizedBox.expand(child: child),
+          ),
+        ),
       ),
     );
   }
@@ -362,8 +376,7 @@ class _RelatedDocumentPageState extends State<RelatedDocumentPage> {
           endDrawer: document == null || isWideLayout
               ? null
               : Drawer(
-                  backgroundColor:
-                      theme.brightness == Brightness.dark ? Colors.black : null,
+                  backgroundColor: _surfaceColor(context),
                   child: _buildSidebar(document, forDrawer: true),
                 ),
           appBar: AppBar(
@@ -559,9 +572,14 @@ class _DocumentView extends StatelessWidget {
       contentChildren.add(const SizedBox(height: 14));
     }
 
-    final contentList = ListView(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
-      children: contentChildren,
+    final contentList = SingleChildScrollView(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: contentChildren,
+        ),
+      ),
     );
 
     if (sidebar == null) return contentList;
@@ -790,11 +808,10 @@ class _SurfacePanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: _surfaceColor(context),
-        borderRadius: BorderRadius.circular(16),
-      ),
+    return Material(
+      color: _surfaceColor(context),
+      borderRadius: BorderRadius.circular(16),
+      clipBehavior: Clip.antiAlias,
       child: Padding(
         padding: padding,
         child: child,
