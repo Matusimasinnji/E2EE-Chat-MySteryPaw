@@ -15,8 +15,8 @@ const List<RelatedDocumentDefinition> relatedDocumentDefinitions =
     title: '免责声明与服务边界',
     subtitle: '项目定位、非承诺事项、地区边界与使用前提',
     updatedAt: '2026-06-06',
-    pdfAssetPath: 'assets/about/disclaimer_service_boundary.pdf',
-    docxAssetPath: 'assets/about/disclaimer_service_boundary.docx',
+    pdfAssetPath: 'assets/about/nikua_whitepaper_zh-Hant.pdf',
+    docxAssetPath: 'assets/about/nikua_whitepaper_zh-Hant.docx',
     anchors: <RelatedDocumentAnchor>[
       RelatedDocumentAnchor(
         id: 'positioning',
@@ -1015,6 +1015,11 @@ Future<Set<String>> _loadAssetManifestKeys() async {
 Future<Set<String>>? _assetManifestKeysFuture;
 
 String _appendAssetSuffix(String path, String suffix) {
+  if (path.contains('_zh-Hant.') ||
+      path.contains('_en.') ||
+      path.contains('_ja.')) {
+    return path;
+  }
   final dotIndex = path.lastIndexOf('.');
   if (dotIndex <= 0) return path;
   return '${path.substring(0, dotIndex)}$suffix${path.substring(dotIndex)}';
