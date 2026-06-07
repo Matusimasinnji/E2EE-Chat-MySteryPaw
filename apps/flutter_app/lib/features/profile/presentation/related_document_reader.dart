@@ -15,8 +15,8 @@ const List<RelatedDocumentDefinition> relatedDocumentDefinitions =
     title: '免责声明与服务边界',
     subtitle: '项目定位、非承诺事项、地区边界与使用前提',
     updatedAt: '2026-06-06',
-    pdfAssetPath: 'assets/about/nikua_whitepaper_zh-Hant.pdf',
-    docxAssetPath: 'assets/about/nikua_whitepaper_zh-Hant.docx',
+    pdfAssetPath: 'assets/about/disclaimer_service_boundary.pdf',
+    docxAssetPath: 'assets/about/disclaimer_service_boundary.docx',
     anchors: <RelatedDocumentAnchor>[
       RelatedDocumentAnchor(
         id: 'positioning',
@@ -292,7 +292,7 @@ class _RelatedDocumentPageState extends State<RelatedDocumentPage> {
                             borderRadius: BorderRadius.circular(14),
                           ),
                           leading: const Icon(Icons.subdirectory_arrow_right),
-                          title: Text(section.title),
+                          title: Text(_normalizeSectionTitle(section.title)),
                           onTap: () {
                             if (forDrawer) {
                               Navigator.of(context).maybePop();
@@ -443,6 +443,7 @@ class _DocumentView extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final groupedSections = _groupDocumentBlocks(document);
     final contentChildren = <Widget>[
       _SurfacePanel(
         child: Column(
@@ -517,49 +518,44 @@ class _DocumentView extends StatelessWidget {
         ),
     ];
 
-    final headingBlocks = document.blocks
-        .whereType<RelatedDocumentParagraphBlock>()
-        .where((block) => block.sectionId != null)
-        .toList(growable: false);
-    var headingIndex = 0;
-    for (final block in document.blocks) {
-      if (block is RelatedDocumentParagraphBlock) {
-        final key =
-            block.sectionId == null ? null : keyForSection(block.sectionId!);
-        final isHeading = block.headingLevel != null;
-        contentChildren.add(
-          Container(
-            key: key,
-            child: _SurfacePanel(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
+    for (final section in groupedSections) {
+      final key =
+          section.sectionId == null ? null : keyForSection(section.sectionId!);
+      contentChildren.add(
+        Container(
+          key: key,
+          child: _SurfacePanel(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (section.title != null) ...[
                   Text(
-                    block.text,
+                    section.title!,
                     style: _paragraphTextStyle(
                       theme,
-                      headingLevel: block.headingLevel,
+                      headingLevel: section.headingLevel,
                     ),
                   ),
-                  if (isHeading &&
-                      headingBlocks.isNotEmpty &&
-                      headingIndex < headingBlocks.length - 1)
-                    const SizedBox(height: 4),
+                  const SizedBox(height: 12),
                 ],
-              ),
+                for (var index = 0; index < section.blocks.length; index++) ...[
+                  if (section.blocks[index]
+                      case final RelatedDocumentParagraphBlock paragraph)
+                    Text(
+                      paragraph.text,
+                      style: _paragraphTextStyle(theme, headingLevel: null),
+                    )
+                  else if (section.blocks[index]
+                      case final RelatedDocumentTableBlock table)
+                    _DocumentTable(block: table),
+                  if (index < section.blocks.length - 1)
+                    const SizedBox(height: 14),
+                ],
+              ],
             ),
           ),
-        );
-        if (isHeading) {
-          headingIndex += 1;
-        }
-      } else if (block is RelatedDocumentTableBlock) {
-        contentChildren.add(
-          _SurfacePanel(
-            child: _DocumentTable(block: block),
-          ),
-        );
-      }
+        ),
+      );
       contentChildren.add(const SizedBox(height: 14));
     }
 
@@ -903,6 +899,20 @@ class RelatedDocumentSection {
   final int level;
 }
 
+class _GroupedDocumentSection {
+  const _GroupedDocumentSection({
+    required this.title,
+    required this.sectionId,
+    required this.headingLevel,
+    required this.blocks,
+  });
+
+  final String? title;
+  final String? sectionId;
+  final int? headingLevel;
+  final List<RelatedDocumentBlock> blocks;
+}
+
 sealed class RelatedDocumentBlock {
   const RelatedDocumentBlock();
 }
@@ -987,12 +997,28 @@ Future<String?> _resolveLocalizedAssetPath(
     if (suffix.isNotEmpty) _appendAssetSuffix(baseAssetPath, suffix),
     baseAssetPath,
   ];
+  if (assetKeys.isNotEmpty) {
+    for (final candidate in candidates) {
+      if (assetKeys.contains(candidate)) {
+        return candidate;
+      }
+    }
+  }
   for (final candidate in candidates) {
-    if (assetKeys.contains(candidate)) {
+    if (await _assetCanLoad(candidate)) {
       return candidate;
     }
   }
   return null;
+}
+
+Future<bool> _assetCanLoad(String assetPath) async {
+  try {
+    await rootBundle.load(assetPath);
+    return true;
+  } catch (_) {
+    return false;
+  }
 }
 
 Future<Set<String>> _loadAssetManifestKeys() async {
@@ -1065,7 +1091,7 @@ _ParsedDocx _parseDocx(
         sections.add(
           RelatedDocumentSection(
             id: sectionId,
-            title: paragraphText,
+            title: _normalizeSectionTitle(paragraphText),
             level: headingLevel,
           ),
         );
@@ -1191,6 +1217,10 @@ String _normalizeBlockText(String text) {
   return lines.join('\n');
 }
 
+String _normalizeSectionTitle(String text) {
+  return text.replaceAll('\n', ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
+}
+
 TextStyle? _paragraphTextStyle(
   ThemeData theme, {
   required int? headingLevel,
@@ -1219,4 +1249,43 @@ class _ParsedDocx {
 
   final List<RelatedDocumentBlock> blocks;
   final List<RelatedDocumentSection> sections;
+}
+
+List<_GroupedDocumentSection> _groupDocumentBlocks(
+  ResolvedRelatedDocument document,
+) {
+  final grouped = <_GroupedDocumentSection>[];
+  String? currentTitle;
+  String? currentSectionId;
+  int? currentHeadingLevel;
+  var currentBlocks = <RelatedDocumentBlock>[];
+
+  void flush() {
+    if (currentTitle == null && currentBlocks.isEmpty) return;
+    grouped.add(
+      _GroupedDocumentSection(
+        title: currentTitle,
+        sectionId: currentSectionId,
+        headingLevel: currentHeadingLevel,
+        blocks: List<RelatedDocumentBlock>.from(currentBlocks),
+      ),
+    );
+    currentTitle = null;
+    currentSectionId = null;
+    currentHeadingLevel = null;
+    currentBlocks = <RelatedDocumentBlock>[];
+  }
+
+  for (final block in document.blocks) {
+    if (block is RelatedDocumentParagraphBlock && block.headingLevel != null) {
+      flush();
+      currentTitle = _normalizeSectionTitle(block.text);
+      currentSectionId = block.sectionId;
+      currentHeadingLevel = block.headingLevel;
+      continue;
+    }
+    currentBlocks.add(block);
+  }
+  flush();
+  return grouped;
 }
