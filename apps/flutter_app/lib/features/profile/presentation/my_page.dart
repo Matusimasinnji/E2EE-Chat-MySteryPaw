@@ -144,17 +144,17 @@ const List<_DocumentEntry> _relatedDocumentEntries = <_DocumentEntry>[
 const List<_DonationMethod> _activeDonationMethods = <_DonationMethod>[
   _DonationMethod(
     title: '微信',
-    subtitle: '将你的微信收款码图片放到这个路径后即可显示',
+    subtitle: '',
     assetPath: 'assets/about/donate_wechat.png',
     assetHint: 'assets/about/donate_wechat.png',
-    details: '建议放 1:1 的静态收款码图片，便于用户保存后直接识别。',
+    details: '',
   ),
   _DonationMethod(
     title: '支付宝',
-    subtitle: '将你的支付宝收款码图片放到这个路径后即可显示',
+    subtitle: '',
     assetPath: 'assets/about/donate_alipay.png',
     assetHint: 'assets/about/donate_alipay.png',
-    details: '建议放 1:1 的静态收款码图片，便于用户保存后直接识别。',
+    details: '',
   ),
 ];
 

@@ -1,7 +1,0 @@
-{
-  "versionName": "0.8.14",
-  "versionCode": 7,
-  "apkUrl": "https://downloads.mysterypaw.dpdns.org/0.8.14.apk",
-  "sha256": "",
-  "releaseNotes": "新增了邮箱模式，应用锁功能，网页链接打开功能，公钥导出，媒体拍摄，导出/入加密包等一系列更新，修复了已知问题，更新了技术栈，建议所有用户安装，否则可能无法正常使用APP。"
-}
