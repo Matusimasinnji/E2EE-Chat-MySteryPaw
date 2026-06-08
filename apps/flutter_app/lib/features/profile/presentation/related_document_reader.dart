@@ -15,6 +15,100 @@ const List<RelatedDocumentDefinition> relatedDocumentDefinitions =
     title: '免责声明与服务边界',
     subtitle: '项目定位、非承诺事项、地区边界与使用前提',
     updatedAt: '2026-06-06',
+    pdfAssetPath: null,
+    docxAssetPath: 'assets/about/mysterypaw_disclaimer_service_boundary.docx',
+    anchors: <RelatedDocumentAnchor>[
+      RelatedDocumentAnchor(
+        id: 'positioning',
+        keywords: <String>['项目定位', 'projectpositioning'],
+        fallbackHeadingIndex: 0,
+      ),
+      RelatedDocumentAnchor(
+        id: 'non_commitments',
+        keywords: <String>['非承诺', 'noncommitments'],
+        fallbackHeadingIndex: 0,
+      ),
+      RelatedDocumentAnchor(
+        id: 'regional_scope',
+        keywords: <String>['地区服务边界', 'regionalscope'],
+        fallbackHeadingIndex: 0,
+      ),
+      RelatedDocumentAnchor(
+        id: 'compliance',
+        keywords: <String>['合规', 'compliance'],
+        fallbackHeadingIndex: 0,
+      ),
+    ],
+  ),
+  RelatedDocumentDefinition(
+    id: 'nikua_whitepaper',
+    title: '匿爪白皮书',
+    subtitle: '产品目标、架构边界、安全说明与路线图',
+    updatedAt: '2026-06-06',
+    pdfAssetPath: 'assets/about/nikua_whitepaper.pdf',
+    docxAssetPath: 'assets/about/nikua_whitepaper.docx',
+    anchors: <RelatedDocumentAnchor>[
+      RelatedDocumentAnchor(
+        id: 'vision',
+        keywords: <String>['摘要', '产品目标', 'vision'],
+        fallbackHeadingIndex: 0,
+      ),
+      RelatedDocumentAnchor(
+        id: 'architecture',
+        keywords: <String>['系统总览', '架构', 'architecture'],
+        fallbackHeadingIndex: 3,
+      ),
+      RelatedDocumentAnchor(
+        id: 'security',
+        keywords: <String>['隐私保护', '安全', 'security'],
+        fallbackHeadingIndex: 8,
+      ),
+      RelatedDocumentAnchor(
+        id: 'roadmap',
+        keywords: <String>['路线图', 'roadmap'],
+        fallbackHeadingIndex: 15,
+      ),
+    ],
+  ),
+  RelatedDocumentDefinition(
+    id: 'user_whitepaper',
+    title: '普通用户版白皮书',
+    subtitle: '面向普通用户的安全与隐私说明',
+    updatedAt: '2026-06-06',
+    pdfAssetPath: null,
+    docxAssetPath: 'assets/about/MySteryPaw_E2EE_普通用户版安全与隐私白皮书.docx',
+    anchors: <RelatedDocumentAnchor>[
+      RelatedDocumentAnchor(
+        id: 'user_overview',
+        keywords: <String>['普通用户', '安全与隐私', '用户版'],
+        fallbackHeadingIndex: 0,
+      ),
+    ],
+  ),
+  RelatedDocumentDefinition(
+    id: 'partial_security_risks',
+    title: '部分安全风险提示',
+    subtitle: '邮箱模式、自定义后端 API 与部分使用风险提示',
+    updatedAt: '2026-06-06',
+    pdfAssetPath: null,
+    docxAssetPath: 'assets/about/部分安全风险提示.docx',
+    anchors: <RelatedDocumentAnchor>[
+      RelatedDocumentAnchor(
+        id: 'risk_overview',
+        keywords: <String>['安全风险', '风险提示', '邮箱模式', '后端 API', 'API'],
+        fallbackHeadingIndex: 0,
+      ),
+    ],
+  ),
+];
+
+const List<RelatedDocumentDefinition> legacyRelatedDocumentDefinitions =
+    <RelatedDocumentDefinition>[
+  RelatedDocumentDefinition(
+    id: 'disclaimer_service_boundary',
+    title: '免责声明与服务边界',
+    subtitle: '项目定位、非承诺事项、地区边界与使用前提',
+    updatedAt: '2026-06-06',
     pdfAssetPath: 'assets/about/disclaimer_service_boundary.pdf',
     docxAssetPath: 'assets/about/disclaimer_service_boundary.docx',
     anchors: <RelatedDocumentAnchor>[
@@ -1129,6 +1223,29 @@ _ParsedDocx _parseDocx(
       if (rows.isEmpty) continue;
       blocks.add(RelatedDocumentTableBlock(rows: rows));
     }
+  }
+
+  if (sections.isEmpty && blocks.isNotEmpty) {
+    final sectionId = definition.anchors.isEmpty
+        ? 'document_start'
+        : definition.anchors.first.id;
+    return _ParsedDocx(
+      blocks: <RelatedDocumentBlock>[
+        RelatedDocumentParagraphBlock(
+          text: definition.title,
+          headingLevel: 1,
+          sectionId: sectionId,
+        ),
+        ...blocks,
+      ],
+      sections: <RelatedDocumentSection>[
+        RelatedDocumentSection(
+          id: sectionId,
+          title: '全文',
+          level: 1,
+        ),
+      ],
+    );
   }
 
   return _ParsedDocx(blocks: blocks, sections: sections);

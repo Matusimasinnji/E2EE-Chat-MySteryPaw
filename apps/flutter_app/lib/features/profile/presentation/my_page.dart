@@ -53,8 +53,8 @@ const List<int> _autoDownloadSizeOptions = <int>[
 const String _rewardDeveloperUpdatedAt = '2026-06-06';
 const String _usdtEthAddress = '0x47e5Feff614A1362F4FBF5d7305429fecB21e144';
 const String _developerWebsiteUrl = 'https://mysterypaw.dpdns.org';
-const int _mailModeDocumentIndex = 0;
-const String _mailModeDocumentSectionId = 'non_commitments';
+const int _mailModeDocumentIndex = 3;
+const String _mailModeDocumentSectionId = 'risk_overview';
 
 const List<_DeveloperProfile> _developerRoster = <_DeveloperProfile>[
   _DeveloperProfile(
@@ -2875,7 +2875,7 @@ class _DeveloperInfoPage extends StatelessWidget {
           ),
           const SettingsRow(
             title: '联系邮箱',
-            subtitle: 'dev@example.com',
+            subtitle: 'mysterypaw@mingshi.uk',
             leading: Icon(Icons.mail_outline),
           ),
         ],
@@ -3422,7 +3422,7 @@ class _RewardDeveloperPageV2State extends State<_RewardDeveloperPageV2> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('???${method.title}??????${method.assetHint}'),
+          content: Text('未找到${method.title}收款码资源：${method.assetHint}'),
         ),
       );
       return;
@@ -3431,13 +3431,13 @@ class _RewardDeveloperPageV2State extends State<_RewardDeveloperPageV2> {
     try {
       if (PlatformInfo.isWeb) {
         final savedPath = await FilePicker.platform.saveFile(
-          dialogTitle: '?????',
+          dialogTitle: '保存收款码',
           fileName: method.fileName,
           bytes: bytes,
         );
         if (!mounted || savedPath == null) return;
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('${method.title}??????')),
+          SnackBar(content: Text('${method.title}收款码已保存')),
         );
         return;
       }
@@ -3447,7 +3447,7 @@ class _RewardDeveloperPageV2State extends State<_RewardDeveloperPageV2> {
       if (!allowed) {
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('????????????????')),
+          const SnackBar(content: Text('没有相册写入权限，无法保存收款码')),
         );
         return;
       }
@@ -3459,12 +3459,12 @@ class _RewardDeveloperPageV2State extends State<_RewardDeveloperPageV2> {
       );
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('${method.title}?????????')),
+        SnackBar(content: Text('${method.title}收款码已保存到相册')),
       );
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('${method.title}??????????????????')),
+        SnackBar(content: Text('${method.title}收款码保存失败，请检查相册权限后重试')),
       );
     }
   }
@@ -3473,7 +3473,7 @@ class _RewardDeveloperPageV2State extends State<_RewardDeveloperPageV2> {
     await Clipboard.setData(const ClipboardData(text: _usdtEthAddress));
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('USDT ?????')),
+      const SnackBar(content: Text('USDT 地址已复制')),
     );
   }
 
@@ -3484,7 +3484,7 @@ class _RewardDeveloperPageV2State extends State<_RewardDeveloperPageV2> {
     final isDark = theme.brightness == Brightness.dark;
     return Scaffold(
       backgroundColor: isDark ? Colors.black : const Color(0xFFF2F2F7),
-      appBar: AppBar(title: const Text('?????')),
+      appBar: AppBar(title: const Text('打赏开发者')),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
         children: [
@@ -3502,7 +3502,7 @@ class _RewardDeveloperPageV2State extends State<_RewardDeveloperPageV2> {
                     borderRadius: BorderRadius.circular(999),
                   ),
                   child: Text(
-                    '?????$_rewardDeveloperUpdatedAt',
+                    '更新时间：$_rewardDeveloperUpdatedAt',
                     style: theme.textTheme.labelLarge?.copyWith(
                       color: colorScheme.onSurfaceVariant,
                       fontWeight: FontWeight.w700,
@@ -3511,14 +3511,14 @@ class _RewardDeveloperPageV2State extends State<_RewardDeveloperPageV2> {
                 ),
                 const SizedBox(height: 16),
                 Text(
-                  '????????????',
+                  '感谢你愿意支持这个项目。',
                   style: theme.textTheme.headlineSmall?.copyWith(
                     fontWeight: FontWeight.w800,
                   ),
                 ),
                 const SizedBox(height: 10),
                 Text(
-                  '???????????? USDT ETH ????????????????????????????????',
+                  '你可以通过微信、支付宝或 USDT ETH 网络自愿支持开发者。虚拟货币转账不可撤销，请务必确认网络和地址。',
                   style: theme.textTheme.bodyMedium?.copyWith(
                     color: colorScheme.onSurfaceVariant,
                     height: 1.6,
@@ -3547,7 +3547,7 @@ class _RewardDeveloperPageV2State extends State<_RewardDeveloperPageV2> {
                         color: colorScheme.primary),
                     const SizedBox(width: 10),
                     Text(
-                      '????',
+                      '当前支持',
                       style: theme.textTheme.titleMedium?.copyWith(
                         fontWeight: FontWeight.w800,
                       ),
@@ -3556,7 +3556,7 @@ class _RewardDeveloperPageV2State extends State<_RewardDeveloperPageV2> {
                 ),
                 const SizedBox(height: 12),
                 Text(
-                  '??????????? USDT ETH ???',
+                  '目前支持微信、支付宝和 USDT ETH 网络。',
                   style: theme.textTheme.bodyMedium?.copyWith(
                     color: colorScheme.onSurfaceVariant,
                     height: 1.6,
@@ -3736,7 +3736,7 @@ class _DonationMethodCardV2 extends StatelessWidget {
                           ),
                           const SizedBox(height: 12),
                           Text(
-                            '????????',
+                            '未找到二维码图片',
                             style: theme.textTheme.titleSmall?.copyWith(
                               fontWeight: FontWeight.w700,
                             ),
@@ -3763,7 +3763,7 @@ class _DonationMethodCardV2 extends StatelessWidget {
             child: FilledButton.icon(
               onPressed: onSave,
               icon: const Icon(Icons.download_outlined),
-              label: const Text('????????'),
+              label: const Text('保存收款码到相册'),
             ),
           ),
         ],

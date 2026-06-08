@@ -9,6 +9,21 @@ def keystorePropertiesFile = rootProject.file("key.properties")
 if (keystorePropertiesFile.exists()) {
     keystorePropertiesFile.withInputStream { keystoreProperties.load(it) }
 }
+def isReleaseBuild = gradle.startParameter.taskNames.any { taskName ->
+    taskName.toLowerCase().contains("release")
+}
+def requiredKeystoreProperties = ["storePassword", "keyPassword", "keyAlias", "storeFile"]
+if (isReleaseBuild) {
+    if (!keystorePropertiesFile.exists()) {
+        throw new GradleException("Missing android/key.properties for release signing. See android/key.properties.example.")
+    }
+    def missingKeystoreProperties = requiredKeystoreProperties.findAll { key ->
+        !keystoreProperties.containsKey(key) || keystoreProperties[key].toString().trim().isEmpty()
+    }
+    if (!missingKeystoreProperties.isEmpty()) {
+        throw new GradleException("Missing release signing properties: ${missingKeystoreProperties.join(', ')}")
+    }
+}
 
 android {
     namespace = "com.e2eechat.mobile"
@@ -40,8 +55,6 @@ android {
                 keyPassword = keystoreProperties["keyPassword"]
                 storeFile = file(keystoreProperties["storeFile"])
                 storePassword = keystoreProperties["storePassword"]
-            } else {
-                initWith signingConfigs.debug
             }
         }
     }

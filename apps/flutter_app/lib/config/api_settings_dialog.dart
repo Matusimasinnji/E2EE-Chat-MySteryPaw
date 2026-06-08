@@ -15,8 +15,8 @@ import '../i18n/app_strings.dart';
 import 'api_base_url_controller.dart';
 
 const _apiDrawerHeightFactor = 0.97;
-const int _customApiDocumentIndex = 0;
-const String _customApiDocumentSectionId = 'positioning';
+const int _customApiDocumentIndex = 3;
+const String _customApiDocumentSectionId = 'risk_overview';
 
 Future<void> showApiBaseUrlDialog(
   BuildContext context,

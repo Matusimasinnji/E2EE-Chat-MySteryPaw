@@ -235,8 +235,7 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
                           onPressed: _index == 0
                               ? null
                               : () => _controller.previousPage(
-                                    duration:
-                                        const Duration(milliseconds: 220),
+                                    duration: const Duration(milliseconds: 220),
                                     curve: Curves.easeOut,
                                   ),
                           child: Text(

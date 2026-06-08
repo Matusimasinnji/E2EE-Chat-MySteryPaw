@@ -21,6 +21,8 @@ build/
 # Android signing
 *.jks
 *.keystore
+*.p12
+*.pem
 key.properties
 android/key.properties
 apps/flutter_app/android/key.properties
