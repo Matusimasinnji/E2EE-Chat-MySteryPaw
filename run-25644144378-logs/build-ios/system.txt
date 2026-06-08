@@ -1,8 +1,0 @@
-2026-05-11T00:32:06.9420000Z Requested labels: macos-15
-2026-05-11T00:32:06.9420000Z Job defined at: Matusimasinnji/E2EE-Chat-2605101739/.github/workflows/ios-sideload.yml@refs/heads/main
-2026-05-11T00:32:06.9420000Z Waiting for a runner to pick up this job...
-2026-05-11T00:32:06.9400000Z Evaluating build-ios.if
-2026-05-11T00:32:06.9400000Z Evaluating: success()
-2026-05-11T00:32:06.9400000Z Result: true
-2026-05-11T00:32:07.4040000Z Job is waiting for a hosted runner to come online.
-2026-05-11T00:32:07.4040000Z Job is about to start running on the hosted runner: GitHub Actions 1000000023

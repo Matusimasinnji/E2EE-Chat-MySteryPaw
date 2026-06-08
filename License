@@ -1,0 +1,79 @@
+MySteryPaw Attribution License v1.0
+
+Copyright (c) 2026 MysteryPaw Team / Matusimasinnji
+
+Original Project:
+https://github.com/Matusimasinnji/E2EE-Chat-MySteryPaw
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files, to use, copy, modify,
+merge, publish, distribute, sublicense, and/or sell copies of the software,
+subject to the following conditions:
+
+1. Attribution Requirement
+
+Any copy, modification, distribution, fork, derivative work, public deployment,
+or redistributed version of this project must clearly retain the following
+attribution information:
+
+- Original project name: MySteryPaw / E2EE-Chat-MySteryPaw
+- Original project address:
+  https://github.com/Matusimasinnji/E2EE-Chat-MySteryPaw
+- Original copyright notice:
+  Copyright (c) 2026 MysteryPaw Team / Matusimasinnji
+- A copy of this license
+
+The above attribution must not be removed, hidden, or deliberately weakened.
+
+2. Modified Versions
+
+If you modify this project, you must make it clear that your version is modified
+from the original project.
+
+Modified versions must not claim to be the official MySteryPaw release unless
+they are explicitly authorized by the original project maintainer.
+
+You may not use the project name, logo, domain name, developer identity, or
+other identifying materials in a way that falsely suggests official endorsement,
+official operation, partnership, certification, or maintenance by the original
+project.
+
+3. No Warranty
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE, SECURITY, AVAILABILITY, RELIABILITY,
+NON-INFRINGEMENT, OR SUITABILITY FOR ANY SPECIFIC USE.
+
+The authors and copyright holders shall not be liable for any claim, damages,
+data loss, service interruption, security incident, legal dispute, compliance
+risk, or other liability arising from the use, deployment, modification,
+distribution, or inability to use the software.
+
+4. Security and Service Boundary
+
+This project may involve encryption, communication, file transfer, self-hosted
+backend services, third-party infrastructure, or experimental features.
+
+The existence of this project does not constitute a guarantee of production
+security, end-to-end confidentiality, service availability, data recoverability,
+technical support, maintenance, update continuity, or legal compliance in any
+jurisdiction.
+
+Users, deployers, modifiers, and redistributors are solely responsible for
+evaluating security risks, local laws, platform rules, third-party rights, and
+their own compliance obligations.
+
+5. Third-Party Components
+
+This license applies only to the original code and documentation provided by
+this project, unless otherwise stated.
+
+Third-party libraries, SDKs, frameworks, fonts, icons, images, services, or
+other dependencies may be subject to their own licenses, terms, and restrictions.
+You are responsible for complying with those separate terms.
+
+6. Reservation of Rights
+
+Except for the permissions expressly granted under this license, all rights not
+expressly granted are reserved by the copyright holders.
