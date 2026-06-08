@@ -51,7 +51,7 @@ const List<int> _autoDownloadSizeOptions = <int>[
 ];
 
 const String _rewardDeveloperUpdatedAt = '2026-06-06';
-const String _usdtEthAddress = '0x47e5Feff614A1362F4FBF5d7305429fecB21e144';
+const String _usdtEthAddress = '0xb8D0364EC828bdf4aB6A05a52B363421dD2A42E6';
 const String _developerWebsiteUrl = 'https://mysterypaw.dpdns.org';
 const int _mailModeDocumentIndex = 3;
 const String _mailModeDocumentSectionId = 'risk_overview';
