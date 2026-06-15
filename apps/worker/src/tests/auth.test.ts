@@ -165,6 +165,49 @@ describe("auth routes", () => {
     });
   });
 
+  it("rejects cookie-authenticated requests with Origin null", async () => {
+    const db = new TestD1Database();
+    const app = createApp();
+    const env = createTestEnv(db);
+
+    const register = await app.request(
+      "/auth/register",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(registerBody)
+      },
+      env
+    );
+
+    const cookie = register.headers.get("Set-Cookie");
+    expect(cookie).toBeTruthy();
+
+    const response = await app.request(
+      "/auth/logout",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Origin: "null",
+          Cookie: cookie ?? ""
+        },
+        body: "{}"
+      },
+      env
+    );
+    const body = (await response.json()) as ApiBody;
+
+    expect(response.status).toBe(403);
+    expect(body).toMatchObject({
+      ok: false,
+      error: {
+        code: "CSRF_ORIGIN_DENIED",
+        message: "Request origin is not allowed."
+      }
+    });
+  });
+
   it("rejects protected routes without a session", async () => {
     const response = await createApp().request("/me", {}, createTestEnv(new TestD1Database()));
     const body = (await response.json()) as ApiBody;
